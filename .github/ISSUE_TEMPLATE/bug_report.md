@@ -1,47 +1,35 @@
 ---
-name: Bug report
-about: Create a report to help us improve
+name: Amiga ROM bug report
+about: Report a compatibility problem or regression in AROS_ROM
 title: ''
 labels: 'bug'
 assignees: ''
 
 ---
 
-**Describe the bug**
-A clear and concise description of what the bug is.
+**Problem**
+Describe the observed behavior and what you expected instead.
 
-**To Reproduce**
-Steps to reproduce the behavior:
-1. Go to '...'
-2. Click on '....'
-3. Scroll down to '....'
-4. See error
+**Reproduction**
+Provide exact steps, software names and versions, and any required configuration.
+If possible, describe the result with an original Amiga ROM or a known-good
+AROS_ROM revision.
 
-**Expected behaviour**
-A clear and concise description of what you expected to happen.
+**ROM revision**
+Provide the source commit ID and identify both ROM images used. Include build
+options and ROM checksums when available.
 
-**Screenshots**
-If applicable, add screenshots to help explain your problem.
+**Amiga configuration**
+- Amiga model or emulator name and version:
+- CPU and FPU:
+- Chipset (OCS/ECS/AGA):
+- Chip RAM and other RAM:
+- Storage, CD image and revision, expansions, and other relevant hardware:
+- Display mode and PAL/NTSC:
 
-**Architecture**
- - Amiga (including UAE, Vampire cards)
- - pc (native)
- - linux (hosted)
- - Raspberry Pi
- - mingw
- - darwin
- - other:
- 
-**CPU**
- - i386
- - x86_64
- - m68k
- - arm
- - ppc
- - other:
+**Regression**
+If this worked before, identify the last working and first failing revisions.
 
-**Version**
-Provide the Git ID from AboutAROS (call menu Wanderer>AROS>About)
-
-**Additional context**
-Add any other context about the problem here.
+**Evidence**
+Attach relevant serial logs, screenshots, audio/video captures, or a minimal
+reproducer. Note any graphics, audio, input, loading-time, or memory differences.

@@ -1,6 +1,6 @@
 # Pull Request Process
 
-This document describes the process for submitting pull requests to AROS. Please also read
+This document describes the process for submitting pull requests to AROS_ROM. Please also read
 [CONTRIBUTING.md](CONTRIBUTING.md) for general guidance on contributing to the project.
 
 ## Scope of a pull request
@@ -56,33 +56,28 @@ AROS itself.
 3. Make sure to bump the version numbers in any modules where required and update the appropriate
    README or other documentation if applicable.
 
-4. Build the affected components and run any relevant tests before submitting the pull request.
-   Bug fixes should, where practical, include a regression test or provide details of how the
-   problem was reproduced and how the fix was verified.
+4. Build the affected components and run relevant tests before submitting the pull request.
+   Add regression tests for every bug fix and feature implementation. Tests must check observable
+   behavior. For fixes, demonstrate failure before the change and success afterward where feasible.
+   Register tests beneath their component test group with normal and quick targets, not directly
+   beneath the global test target. Select native hardware tests through target build rules.
 
-5. Test changes on different AROS targets where practical. In particular, changes should be tested
-   on different combinations of 32-bit and 64-bit, and big-endian (BE) and little-endian (LE)
-   targets where the affected code supports them.
+5. Validate the affected Amiga configurations. Record the source revision, ROM images, CPU,
+   chipset, memory layout, peripherals, software, and emulator or hardware used where relevant.
+   For changes affecting ROM components, build the ROM and check its size and boot behavior.
+   Check graphics, audio, input, loading, and memory use when the change can affect them.
+   State any configurations or scenarios that remain untested.
 
-   At a minimum, contributors should consider the following target combinations:
+   Preserve classic Amiga ABI details, including structure layout, alignment, register calling
+   conventions, and byte order. Host tools must still work on their supported build hosts.
+   Testing other AROS architectures is useful when relevant, but is not a requirement for an
+   Amiga ROM change.
 
-   * 32-bit little-endian (LE)
-   * 64-bit little-endian (LE)
-   * 32-bit big-endian (BE)
-   * 64-bit big-endian (BE)
-
-   It is understood that contributors may not have access to every target. If a change cannot be
-   tested on all relevant targets, please state which targets were tested and which could not be
-   tested in the pull request.
-
-   Take particular care with code that may be affected by architecture differences, including
-   pointer sizes, integer sizes, structure layout and alignment, ABI details, and byte order.
-   Do not assume that all AROS targets have the same pointer size, alignment requirements,
-   structure layout, or endianness.
-
-6. Check that the change does not introduce unnecessary compiler-specific behaviour or assumptions
-   about the underlying architecture. Architecture-specific code should be clearly identified
-   and isolated where practical.
+6. Keep target-specific implementations in the appropriate `arch/<target>/` code, selected by
+   architecture build rules. Do not implement platform behavior with CPU conditionals in generic
+   code: an m68k CPU alone does not identify Amiga hardware or AmigaOS. Use generic defaults with
+   Amiga architecture overrides for hardware interfaces and preferences. Before submitting,
+   inspect generic-file changes for target-specific conditionals and dependencies.
 
 7. Update documentation, examples, or other supporting files where a change affects user-visible
    behaviour, interfaces, configuration, or developer usage.

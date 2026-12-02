@@ -1,340 +1,93 @@
-[![AROS Logo](http://aros.org/images/toplogo.png?v=1.0)](http://developers.aros.org)
-# AROS Git Repository [![Codacy Badge](https://app.codacy.com/project/badge/Grade/8dd5a86f87064c14ba75f291c045e788)](https://app.codacy.com/gh/aros-development-team/AROS/dashboard)
+# AROS_ROM
 
-> This is the main repository for active development of the AROS Operating System.
-> The repository contains the main Operating System components, SDK and Build System.
+AROS_ROM is a fork of [AROS](https://github.com/aros-development-team/AROS)
+focused on Amiga 68k compatibility and a ROM for classic Amiga hardware.
 
+Classic software compatibility, reliable ROM booting, and the memory constraints
+of Amiga machines guide development here. Changes made for other architectures,
+64-bit systems, or SMP must not dictate the behavior or footprint of the Amiga
+ROM.
 
-## Nightly Test Builds
+## Priorities
 
+- Preserve the classic Amiga APIs, ABI, structure layouts, and hardware behavior
+  needed by existing applications and games.
+- Improve ROM booting and compatibility on Amiga systems, including CD32.
+- Keep ROM size, Chip RAM use, other memory use, and 68k performance under review.
+- Add reproducible regression coverage for fixes and new features, including
+  graphics, audio, input, and loading behavior where relevant.
 
-* Builds are scheduled to run starting at 00:00 UTC. LLVM builds generally start 2hrs later.
-* The builds are made using the scripts/azure-pipelines.yml file. Further details can be found in that file.
-* GCC 6.5.0 builds are configured using default toolchain settings. Newer GCC builds may also use newer versions of binutils.
-* The main AROS target and distfiles are built for each arch.
-* The builds are downloadable via http://www.aros.org/nightly1.html [![Download AROS Research Operating System](https://img.shields.io/sourceforge/dt/aros.svg)](http://www.aros.org/nightly1.html).
+The initial import retains the complete upstream source tree and history.
+Other architecture sources remain while their relationships with the Amiga build
+are assessed; their presence does not make them development targets of this fork.
 
-<table>
-  <tr>
-    <td style="text-align:center">BUILD Arch</td>
-    <td colspan=9 style="text-align:center"><em>Status</em></td>
-  </tr>
-  <tr>
-    <td rowspan=2 style="text-align:center"><code>Toolchain</code></td>
-    <td colspan=6 style="text-align:center">GNU</td>
-    <td colspan=3 style="text-align:center">LLVM</td>
-  </tr>
-  <tr>
-    <td style="text-align:center">6.5.0</td>
-    <td style="text-align:center">9.5.0</td>
-    <td style="text-align:center">10.5.0</td>
-    <td style="text-align:center">13.5.0</td>
-    <td style="text-align:center">15.2.0</td>
-    <td style="text-align:center">16.2.0</td>
-    <td style="text-align:center">11.0.0</td>
-    <td style="text-align:center">20.1.0</td>
-    <td style="text-align:center">23.1.0</td>
-  </tr>
-  <tr>
-    <td>amiga-m68k</td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=14&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-amiga-m68k?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-  </tr>
-  <tr>
-    <td>pc-i386</td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=16&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-pc-i386?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-  </tr>
-  <tr>
-    <td>pc-x86_64</td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=17&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-pc-x86_64?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=40&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-pc-x86_64-llvm?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-  </tr>
-  <tr>
-    <td>pc-x86_64-smp</td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=15&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-pc-x86_64-smp?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=42&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-pc-x86_64-smp-llvm?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-  </tr>
-  <tr>
-    <td>raspi-armhf</td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=19&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-raspi-armhf?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=43&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-raspi-armhf-llvm?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-  </tr>
-  <tr>
-    <td>raspi-aarch64</td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=44&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-raspi-aarch64-llvm?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-  </tr>
-  <tr>
-    <td>raspi-aarch64-smp</td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=47&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-raspi-aarch64-smp-llvm?branchName=master"></a>
-    </td>
-  </tr>
-  <tr>
-    <td>sam440-ppc</td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=20&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-sam440-ppc?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-  </tr>
-  <tr>
-    <td>sbi-riscv64</td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=45&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-sbi-riscv64?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=46&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-sbi-riscv64-llvm?branchName=master"></a>
-    </td>
-  </tr>
-    <tr>
-    <td>sbi-riscv64-smp</td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=48&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-sbi-riscv64-smp?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-  </tr>
-  <tr>
-    <td>linux-i386</td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=21&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-linux-i386?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=41&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-linux-i386-llvm?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-  </tr>
-  <tr>
-    <td>linux-x86_64</td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=18&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-linux-x86_64-gnu?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=26&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-linux-x86_64-llvm?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-  </tr>
-  <tr>
-    <td>linux-arm</td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=29&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-linux-arm?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-  </tr>
-  <tr>
-    <td>linux-armhf</td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=28&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-linux-armhf?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-  </tr>
-  <tr>
-    <td>darwin-i386</td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=24&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-darwin-i386?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-  </tr>
-  <tr>
-    <td>darwin-x86_64</td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=22&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-darwin-x86_64?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-  </tr>
-  <tr>
-    <td>darwin-ppc</td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=25&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-darwin-ppc?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-  </tr>
-  <tr>
-    <td>mingw32-i386</td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=23&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-mingw32-i386?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-  </tr>
-  <tr>
-    <td>mingw32-x86_64</td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center">
-      <a href="https://dev.azure.com/aros-development-team/AROS/_build/latest?definitionId=30&branchName=master"><img alt="Build Status" src="https://dev.azure.com/aros-development-team/AROS/_apis/build/status/aros-development-team.AROS-mingw32-x86_64?branchName=master"></a>
-    </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-    <td style="text-align:center"> --- </td>
-  </tr>
-</table>
+## Relationship with upstream
 
-## Incorporated components
+The starting point is upstream `master` at
+[`06b625d7f2a965aed05efcedad02493273697243`](https://github.com/aros-development-team/AROS/commit/06b625d7f2a965aed05efcedad02493273697243),
+imported on 2026-12-02. The repository's original README commit is also preserved.
+This import establishes the baseline; it does not claim that existing upstream
+compatibility problems have been fixed.
 
-AROS contains a number of projects that have been donated to the codebase, you can find links to them here.
+Upstream changes will be selected and reviewed for their value to the Amiga ROM,
+with regression checks appropriate to the affected components. Tracking upstream
+is not an automatic merge policy. Remaining Amiga compatibility fixes will be
+brought in separately so that each change can be reviewed and verified.
 
+## Getting the source
 
-* [![AHI](https://github.com/aros-development-team/AROS/blob/master/images/Logos/AHI.png?raw=true)](../master/workbench/devs/AHI/README.md) - The de-facto standard retargetable audio system for AROS, AmigaOS, and MorphOS.
+```sh
+git clone --recurse-submodules https://github.com/CopperlineHQ/AROS_ROM.git
+cd AROS_ROM
+git remote add upstream https://github.com/aros-development-team/AROS.git
+```
 
-* [Poseidon](../master/rom/usb/README.md) - Modular USB host stack for Amiga-like systems.
+For an existing checkout, initialize its submodules with
+`git submodule update --init --recursive`.
 
+## Building an Amiga ROM
 
+The inherited AROS build system uses the `amiga-m68k` target. Use GNU Make 4.0
+or newer (`gmake` below), a host C/C++ toolchain, and the host dependencies
+required by AROS configure. On macOS, ensure GNU Make also provides the `make`
+command on `PATH`, because nested builds invoke it by that name.
 
-## Contributing
+Configure and build in a separate build directory:
 
-Please see the [CONTRIBUTING.md](CONTRIBUTING.md) file for details on joining the GitHub organization, and guidelines on contributing to the AROS project.
+```sh
+mkdir -p build-amiga-m68k
+cd build-amiga-m68k
+../configure --target=amiga-m68k --with-serial-debug=yes
+gmake -j8 includes
+gmake -j8 kernel-link-amiga-m68k
+```
 
-## License
+To reuse an installed AROS m68k cross-toolchain, add
+`--with-aros-toolchain-install=/absolute/path/to/toolchain-m68k` to configure.
+Builds may download toolchain sources and other required inputs. Host-specific
+setup still follows the inherited AROS build system.
 
-This project is licensed under the APL License - see the [LICENSE](LICENSE) file for details
+The ROM images are generated beneath the build directory:
 
-## Acknowledgments
+```text
+bin/amiga-m68k/AROS/boot/amiga/aros-rom.bin
+bin/amiga-m68k/AROS/boot/amiga/aros-ext.bin
+```
 
-AROS contains parts built upon external components - see the [ACKNOWLEDGEMENTS](ACKNOWLEDGEMENTS) file for details
+A successful build is only the first validation step. ROM behavior must also be
+checked with relevant Amiga software on hardware or an emulator, recording the
+machine configuration and exact ROM revision.
 
+## Contributing and reporting problems
+
+Use this repository's [issues](https://github.com/CopperlineHQ/AROS_ROM/issues)
+and [pull requests](https://github.com/CopperlineHQ/AROS_ROM/pulls).
+See [CONTRIBUTING.md](CONTRIBUTING.md), [PULL_REQUESTS.md](PULL_REQUESTS.md),
+and [AGENTS.md](AGENTS.md) for the contribution and regression requirements.
+
+## License and acknowledgments
+
+The inherited licenses, copyright notices, and attribution remain in effect.
+See [LICENSE](LICENSE), [LICENSE.GPL](LICENSE.GPL),
+[LICENSE.LGPL](LICENSE.LGPL), [LICENSE.Author](LICENSE.Author), and individual
+component notices. See [ACKNOWLEDGEMENTS](ACKNOWLEDGEMENTS) for acknowledgments.

@@ -1,19 +1,31 @@
-# Contributing to AROS
+# Contributing to AROS_ROM
 
-## Applying for access
+## Project focus
 
-In the first instance you should show interest in the project by forking and providing pull requests
-for patches to improve AROS. You should also join the [slack channel](https://arosdevteam.slack.com) or developer mailing list, and request to officially
-join the GitHub organization if you are interested in being directly involved in the project, or would
-like to collaborate.
+AROS_ROM develops a ROM focused on classic Amiga 68k compatibility. Contributions
+should improve compatibility, reliability, memory use, ROM size, performance, or
+the tools and tests needed to verify those properties.
+
+The inherited source tree contains other targets, but this fork does not require
+feature parity with 64-bit, SMP, or other platform development. Keep Amiga hardware
+behavior in the Amiga architecture code and use the existing architecture build
+rules to select it.
 
 ## Contributions
 
-When contributing to this repository, please first discuss the change you wish to make on the 
-developer mailing list in the first instance, and via issue, email, or any other method with
-the core developer team of this repository before making a change. For small fixes and straightforward
-changes, prior discussion may not be necessary, but contributors are encouraged to ask if they are
-unsure about the appropriate approach.
+Fork [CopperlineHQ/AROS_ROM](https://github.com/CopperlineHQ/AROS_ROM) and submit
+pull requests against its `main` branch. Discuss substantial design changes in
+this repository's issues before implementation. Small fixes can be submitted
+directly with a clear reproducer and validation results.
+
+Add regression tests for every bug fix and feature. Where feasible, demonstrate
+that a fix's test fails before the change and passes afterward. Register tests
+beneath their component group, with normal and quick targets; select native
+hardware tests through the appropriate target build rules.
+
+When importing an upstream fix, identify its original commit and retain its
+authorship. Explain why it is relevant to the Amiga ROM and validate its behavior
+here. Upstream changes are selected individually rather than merged automatically.
 
 Please keep contributions focused on a single logical change where possible, and avoid including
 unrelated formatting, refactoring, or other changes in the same contribution.
@@ -104,6 +116,6 @@ members of the project's leadership.
 This Code of Conduct is adapted from the [Contributor Covenant][homepage], version 1.4,
 available at [http://contributor-covenant.org/version/1/4][version]
 
-[contact]: http://www.aros.org/contact.html
+[contact]: https://github.com/CopperlineHQ
 [homepage]: http://contributor-covenant.org
 [version]: http://contributor-covenant.org/version/1/4/
