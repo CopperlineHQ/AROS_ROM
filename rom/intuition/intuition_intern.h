@@ -1092,6 +1092,8 @@ extern void LoadDefaultPreferences(struct IntuitionBase * IntuitionBase);
 /* Architecture defaults; overridden by the target build. */
 struct ExtSprite;
 extern void InitDefaultPreferences(struct Preferences *prefs);
+extern ULONG FindLegacyScreenMode(const struct NewScreen *screen,
+    struct IntuitionBase *IntuitionBase);
 extern void PreparePointerSprite(struct ExtSprite *sprite, struct BitMap *bitmap,
     BOOL legacy, IPTR width, struct IntuitionBase *IntuitionBase);
 extern BOOL SetDisplayPointerShape(OOP_Object *display,

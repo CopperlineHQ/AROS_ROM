@@ -27,6 +27,9 @@ FILES := \
 
 EXEDIR := $(AROS_TESTS)/intuition
 
+#MM- test-intuition : test-intuition-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)
+#MM- test-intuition-quick : test-intuition-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)-quick
+
 %build_progs mmake=test-intuition \
     files=$(FILES) targetdir=$(EXEDIR)
 

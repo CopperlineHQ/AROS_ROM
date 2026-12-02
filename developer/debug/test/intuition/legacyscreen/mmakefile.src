@@ -1,0 +1,13 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+USER_CFLAGS := -noposixc
+USER_LDFLAGS := -static
+
+# Selected through the Intuition component's native Amiga test group.
+#MM test-intuition-legacyscreen : includes linklibs
+
+%build_progs mmake=test-intuition-legacyscreen \
+    files=legacyscreen targetdir=$(AROS_TESTS)/intuition/legacyscreen
+
+%common

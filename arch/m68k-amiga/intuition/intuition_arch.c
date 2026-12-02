@@ -3,11 +3,14 @@
 */
 
 #include <exec/memory.h>
+#include <graphics/displayinfo.h>
+#include <graphics/modeid.h>
 #include <graphics/monitor.h>
 #include <graphics/sprite.h>
 #include <hidd/amigavideo.h>
 #include <hidd/gfx.h>
 #include <proto/exec.h>
+#include <proto/graphics.h>
 
 #include "intuition_intern.h"
 
@@ -15,6 +18,29 @@ void InitDefaultPreferences(struct Preferences *prefs)
 {
     prefs->ViewInitX = STANDARD_VIEW_X;
     prefs->ViewInitY = STANDARD_VIEW_Y;
+}
+
+ULONG FindLegacyScreenMode(const struct NewScreen *screen,
+    struct IntuitionBase *IntuitionBase)
+{
+    struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
+    struct DimensionInfo dimensions;
+    DisplayInfoHandle info;
+    ULONG mode = screen->ViewModes &
+        (HIRES | SUPERHIRES | LACE | HAM | EXTRA_HALFBRITE | DUALPF | PFBA);
+
+    /* A classic screen may scroll beyond its display. Its bitmap dimensions
+     * must not promote the resolution or exclude a 320-wide HAM/EHB mode. */
+    if (mode & SUPERHIRES)
+        mode |= HIRES;
+    mode |= (GfxBase->DisplayFlags & PAL) ? PAL_MONITOR_ID : NTSC_MONITOR_ID;
+    info = FindDisplayInfo(mode);
+    if (screen->Depth <= 0 || !info || ModeNotAvailable(mode) ||
+        !GetDisplayInfoData(info, (APTR)&dimensions, sizeof(dimensions),
+            DTAG_DIMS, mode) || screen->Depth > dimensions.MaxDepth)
+        return INVALID_ID;
+
+    return mode;
 }
 
 void PreparePointerSprite(struct ExtSprite *sprite, struct BitMap *bitmap,

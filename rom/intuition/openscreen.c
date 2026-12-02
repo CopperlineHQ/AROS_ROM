@@ -1041,6 +1041,11 @@ static const char THIS_FILE[] = __FILE__;
 
 #endif
 
+    /* Plain NewScreen calls may have target-specific legacy mode semantics.
+     * Extended/tag-based requests retain the existing selection path. */
+    if (modeid == INVALID_ID && !(newScreen->Type & NS_EXTENDED))
+        modeid = FindLegacyScreenMode(&ns, IntuitionBase);
+
     /*
      * AROS: Got OpenScreenTags modeid without monitor, promote to chipset default
      * (if present).

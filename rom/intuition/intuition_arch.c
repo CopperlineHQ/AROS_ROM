@@ -3,6 +3,7 @@
 */
 
 #include <graphics/sprite.h>
+#include <graphics/modeid.h>
 #include <hidd/gfx.h>
 
 #include "intuition_intern.h"
@@ -10,6 +11,12 @@
 /* Targets may replace these defaults through build_archspecific. */
 void InitDefaultPreferences(struct Preferences *prefs)
 {
+}
+
+ULONG FindLegacyScreenMode(const struct NewScreen *screen,
+    struct IntuitionBase *IntuitionBase)
+{
+    return INVALID_ID;
 }
 
 void PreparePointerSprite(struct ExtSprite *sprite, struct BitMap *bitmap,
