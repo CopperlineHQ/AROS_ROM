@@ -28,6 +28,35 @@ static ULONG monitor(void)
     return (GfxBase->DisplayFlags & PAL) ? PAL_MONITOR_ID : NTSC_MONITOR_ID;
 }
 
+static BOOL bar_is_background(struct Screen *screen)
+{
+    struct RastPort pixels = screen->RastPort;
+    ULONG background;
+    WORD xs[3] = {0, screen->Width / 2, screen->Width - 1};
+    WORD ys[3] = {0, screen->BarHeight / 2, screen->BarHeight};
+    UWORD x, y;
+
+    WaitBlit();
+    WaitTOF();
+    WaitTOF();
+    /* Inspect displayed bitmap pixels, including the front title layer. */
+    pixels.Layer = NULL;
+    background = ReadPixel(&pixels, 0, screen->BarHeight + 2);
+    if (screen->Flags & SHOWTITLE) {
+        WORD limit = screen->Width < 128 ? screen->Width : 128;
+        for (y = 0; y <= screen->BarHeight; y++)
+            for (x = 0; x < limit; x++)
+                if (ReadPixel(&pixels, x, y) != background)
+                    return FALSE;
+        return TRUE;
+    }
+    for (y = 0; y < 3; y++)
+        for (x = 0; x < 3; x++)
+            if (ReadPixel(&pixels, xs[x], ys[y]) != background)
+                return FALSE;
+    return TRUE;
+}
+
 static void inspect(struct Screen *screen, WORD width, WORD height,
     UWORD depth, ULONG mode)
 {
@@ -43,6 +72,8 @@ static void inspect(struct Screen *screen, WORD width, WORD height,
         "preserve requested bitmap depth");
     check(GetBitMapAttr(screen->RastPort.BitMap, BMA_WIDTH) >= width,
         "allocate the complete virtual bitmap");
+    if (!(screen->Flags & SHOWTITLE))
+        check(bar_is_background(screen), "hidden title bar leaves the bitmap background intact");
     SetAPen(&screen->RastPort, 1);
     WritePixel(&screen->RastPort, width - 1, height - 1);
     WaitBlit();
@@ -87,6 +118,26 @@ int main(void)
         SA_DisplayID, monitor() | EXTRAHALFBRITE_KEY,
         SA_Quiet, TRUE, SA_ShowTitle, FALSE, TAG_DONE);
     inspect(screen, 384, 64, 6, monitor() | EXTRAHALFBRITE_KEY);
+
+    screen = OpenScreenTags(NULL,
+        SA_DisplayID, monitor() | LORES_KEY,
+        SA_Width, 320, SA_Height, 64, SA_Depth, 2,
+        SA_Title, (IPTR)"Legacy title",
+        SA_ShowTitle, FALSE, TAG_DONE);
+    check(screen != NULL, "open an unquiet screen with a hidden title bar");
+    if (screen) {
+        check(bar_is_background(screen), "SA_ShowTitle FALSE does not paint a bar");
+        ShowTitle(screen, TRUE);
+        /* ShowTitle queues an asynchronous Intuition action. */
+        {
+            UWORD frames;
+            for (frames = 0; frames < 50 && !(screen->Flags & SHOWTITLE); frames++)
+                WaitTOF();
+        }
+        check((screen->Flags & SHOWTITLE) && !bar_is_background(screen),
+            "ShowTitle TRUE paints a bar that was initially hidden");
+        CloseScreen(screen);
+    }
 
     screen = OpenScreenTags(NULL,
         SA_DisplayID, 0x12345678UL, SA_Width, 384, SA_Height, 64,

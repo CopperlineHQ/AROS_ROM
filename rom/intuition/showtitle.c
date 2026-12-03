@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2013, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
     Copyright (C) 2001-2003, The MorphOS Development Team. All Rights Reserved.
 */
 
@@ -109,6 +109,8 @@ static VOID int_showtitle(struct ShowTitleActionMsg *msg,
             AROS_ATOMIC_OR(screen->Flags, SHOWTITLE);
 
             CheckLayers(screen, IntuitionBase);
+            /* A screen opened without SHOWTITLE has never painted its bar. */
+            RenderScreenBar(screen, FALSE, IntuitionBase);
 
             UNLOCK_REFRESH(screen);
         }

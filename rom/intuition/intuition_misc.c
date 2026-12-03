@@ -505,7 +505,7 @@ void CreateScreenBar(struct Screen *scr, struct IntuitionBase *IntuitionBase)
     D(bug("[intuition] CreateScreenBar()\n"));
     
 #ifdef SKINS
-    if ((scr->Flags & SCREENQUIET) || (GetPrivScreen(scr)->SpecialFlags & SF_InvisibleBar))
+    if (!(scr->Flags & SHOWTITLE) || (scr->Flags & SCREENQUIET) || (GetPrivScreen(scr)->SpecialFlags & SF_InvisibleBar))
         front = FALSE;
 
     if (GetPrivScreen(scr)->SpecialFlags & SF_AppearingBar)
@@ -514,7 +514,7 @@ void CreateScreenBar(struct Screen *scr, struct IntuitionBase *IntuitionBase)
         ypos = - (scr->BarHeight + 1);
     }
 #else
-    if (scr->Flags & SCREENQUIET) front = FALSE;
+    if (!(scr->Flags & SHOWTITLE) || (scr->Flags & SCREENQUIET)) front = FALSE;
 #endif
     D(bug("[intuition] CreateScreenBar: Got initial flags\n"));
 
@@ -551,7 +551,7 @@ void CreateScreenBar(struct Screen *scr, struct IntuitionBase *IntuitionBase)
             D(bug("[intuition] CreateScreenBar: Adding BarLayer @ %p\n", scr->BarLayer));
             D(bug("[intuition] CreateScreenBar: Rastport @ %p, Font @ %p\n", scr->BarLayer->rp, ((struct IntScreen *)scr)->DInfo.dri_Font));
             SetFont(scr->BarLayer->rp, ((struct IntScreen *)scr)->DInfo.dri_Font);
-            if (!(scr->Flags & SCREENQUIET)) {
+            if ((scr->Flags & SHOWTITLE) && !(scr->Flags & SCREENQUIET)) {
                 D(bug("[intuition] CreateScreenBar: Rendering Bar  ...\n"));
                 RenderScreenBar(scr, FALSE, IntuitionBase);
             }
