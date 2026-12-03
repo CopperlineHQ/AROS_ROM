@@ -9,7 +9,7 @@ include $(SRCDIR)/config/aros.cfg
 #MM- test-host-quick : test-host-dosboot-quick
 #MM- test-host-dosboot : test-host-dosboot-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)
 #MM- test-host-dosboot-quick : test-host-dosboot-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)-quick
-#MM- test-host-dosboot-amiga-m68k : test-dosboot-bootlogo-host
-#MM- test-host-dosboot-amiga-m68k-quick : test-dosboot-bootlogo-host-quick
+#MM- test-host-dosboot-amiga-m68k : test-dosboot-bootlogo-host test-dosboot-bootdisk-host
+#MM- test-host-dosboot-amiga-m68k-quick : test-dosboot-bootlogo-host-quick test-dosboot-bootdisk-host-quick
 
 %common

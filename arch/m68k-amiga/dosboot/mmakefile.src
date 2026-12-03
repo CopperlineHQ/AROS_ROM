@@ -15,6 +15,6 @@ endif
 
 %build_archspecific \
   mainmmake=kernel-dosboot modname=dosboot maindir=rom/dosboot \
-  arch=amiga-m68k files="bootanim bootanim_nomedia bootlogo"
+  arch=amiga-m68k files="bootanim bootanim_nomedia bootdisk bootlogo"
 
 %common
