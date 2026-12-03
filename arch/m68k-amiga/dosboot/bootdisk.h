@@ -4,27 +4,36 @@
 /*
     Copyright (C) 2026, The AROS Development Team. All rights reserved.
 
-    Desc: Disk of the native boot screen, drawn with hardware sprites
+    Desc: Disks of the native boot screen, drawn with hardware sprites
 */
 
 #include <exec/types.h>
 
 /*
  * The disk is four three-colour sprites side by side. It waits below the
- * drive, slides up into the slot shutter first, a line per frame, and
- * stays in while the drive light is on. Then it is back below the drive.
+ * drive, slides up into the slot, a line per frame, and stays in while the
+ * drive light is on. Then the other disk waits below the drive: a floppy
+ * disk, which goes in shutter first, and a CD take turns.
  */
-#define BOOTDISK_WIDTH      64
-#define BOOTDISK_HEIGHT     48
-#define BOOTDISK_SPRITES    (BOOTDISK_WIDTH / 16)
+enum
+{
+    BOOTDISK_FLOPPY,
+    BOOTDISK_CD,
+    BOOTDISK_KINDS
+};
+
+#define BOOTDISK_WIDTH          64
+#define BOOTDISK_FLOPPY_HEIGHT  48
+#define BOOTDISK_CD_HEIGHT      64
+#define BOOTDISK_HEIGHT         64      /* the taller disk's */
+#define BOOTDISK_SPRITES        (BOOTDISK_WIDTH / 16)
 /* A sprite's DMA stream: control words, two words per line, end words */
-#define BOOTDISK_WORDS      (2 + 2 * BOOTDISK_HEIGHT + 2)
+#define BOOTDISK_WORDS          (2 + 2 * BOOTDISK_HEIGHT + 2)
 /*
- * The disk waits this many lines below the line where the slot swallows
- * it, and is in the drive once it has risen BOOTDISK_RISE lines.
+ * A disk waits this many lines below the line where the slot swallows it,
+ * with its top where the sprites were placed.
  */
-#define BOOTDISK_GAP        14
-#define BOOTDISK_RISE       (BOOTDISK_GAP + BOOTDISK_HEIGHT)
+#define BOOTDISK_GAP            14
 
 /* A rectangle of the picture, corners included */
 struct BootDiskRect
@@ -33,11 +42,11 @@ struct BootDiskRect
 };
 
 /*
- * The disk's picture in sprite colours, also for the playfield. Colour 0
- * is transparent: the cut corner.
+ * The floppy disk's picture in sprite colours, also for the playfield.
+ * Colour 0 is transparent: the cut corner.
  */
-#define BOOTDISK_RECTS      18
-extern const struct BootDiskRect bootdisk_rects[BOOTDISK_RECTS];
+#define BOOTDISK_FLOPPY_RECTS   18
+extern const struct BootDiskRect bootdisk_floppy[BOOTDISK_FLOPPY_RECTS];
 
 /* The position bits of a sprite's control words */
 struct BootSpritePos
@@ -52,15 +61,19 @@ struct BootDisk
     UWORD                *streams;  /* chip RAM, BOOTDISK_SPRITES streams */
     struct BootSpritePos  pos[BOOTDISK_SPRITES];    /* while waiting */
     UWORD                 tick;
-    UWORD                 cut;      /* picture lines left out of the streams */
-    UWORD                 image[BOOTDISK_SPRITES][2 * BOOTDISK_HEIGHT];
+    UWORD                 kind;     /* the disk going in */
+    UWORD                 cut;      /* its lines left out of the streams */
+    UWORD                 lines;    /* the picture lines in the streams */
+    UWORD                 image[BOOTDISK_KINDS][BOOTDISK_SPRITES]
+                               [2 * BOOTDISK_HEIGHT];
 };
 
 /*
- * Draw the disk into the image lines of streams, which are BOOTDISK_SPRITES
- * zeroed DMA streams of BOOTDISK_WORDS words, one after another. Their
- * control words are left for the caller: fill in bd->pos before the first
- * frame.
+ * Draw the disks, and put the floppy disk, which goes in first, into the
+ * image lines of streams: BOOTDISK_SPRITES zeroed DMA streams of
+ * BOOTDISK_WORDS words, one after another. Their control words are left
+ * for the caller: place the sprites for the floppy disk and fill in bd->pos
+ * before the first frame.
  */
 void bootdisk_Init(struct BootDisk *bd, UWORD *streams);
 

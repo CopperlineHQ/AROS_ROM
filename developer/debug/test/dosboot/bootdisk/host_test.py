@@ -7,7 +7,8 @@ frame and follows its sprite DMA streams the way the display does: the
 control words give the lines to show, and the two words after the last
 line shown are the next control words. Every frame must show the part of
 the disk below the drive's slot and nothing else, also when the display
-still reads the previous frame's control words.
+still reads the previous frame's control words. A floppy disk and a round
+CD take turns.
 """
 
 import argparse
@@ -46,61 +47,119 @@ checks = r'''
 #define CANARY      0xa5a5
 #define TOP         300     /* the disk crosses line 256 going in */
 #define SLOT        (TOP - BOOTDISK_GAP)  /* the first line out of the drive */
-#define HIDDEN      (SLOT - BOOTDISK_HEIGHT)
+#define HIDDEN      (SLOT - BOOTDISK_HEIGHT)    /* no line shows */
 #define HSTART      0x101   /* odd: the low bit is in the second word */
 #define LINES       512
 #define FRAMES      1000
 
+static const UWORD heights[BOOTDISK_KINDS] =
+{
+    BOOTDISK_FLOPPY_HEIGHT, BOOTDISK_CD_HEIGHT
+};
+
 static UWORD chip[BOOTDISK_SPRITES * BOOTDISK_WORDS + 16];
 static struct BootDisk bd;
-static UBYTE picture[BOOTDISK_HEIGHT][BOOTDISK_WIDTH];
-static UWORD expected[BOOTDISK_SPRITES][BOOTDISK_HEIGHT][2];
+static UBYTE picture[BOOTDISK_KINDS][BOOTDISK_HEIGHT][BOOTDISK_WIDTH];
+static UWORD expected[BOOTDISK_KINDS][BOOTDISK_SPRITES][BOOTDISK_HEIGHT][2];
+static int known[BOOTDISK_KINDS];
 static UBYTE showing[BOOTDISK_SPRITES][LINES];
 static UWORD shown[BOOTDISK_SPRITES][LINES][2];
 
-static void paint(void)
+/* The disk is solid inside an outline: colour 1 next to anything else. */
+static void outline(UWORD kind)
 {
-    UWORD i, x, y, s, cut;
+    UBYTE (*p)[BOOTDISK_WIDTH] = picture[kind];
+    UWORD x, y, h = heights[kind];
 
-    for (i = 0; i < BOOTDISK_RECTS; i++)
+    for (y = 0; y < h; y++)
+        for (x = 0; x < BOOTDISK_WIDTH; x++)
+            if (p[y][x] &&
+                (x == 0 || y == 0 || x == BOOTDISK_WIDTH - 1 || y == h - 1 ||
+                 !p[y - 1][x] || !p[y + 1][x] || !p[y][x - 1] ||
+                 !p[y][x + 1]))
+                assert(p[y][x] == 1);
+}
+
+/* The sprite words of a disk's picture */
+static void expect(UWORD kind)
+{
+    UWORD x, y;
+
+    for (y = 0; y < heights[kind]; y++)
     {
-        const struct BootDiskRect *r = &bootdisk_rects[i];
+        for (x = 0; x < BOOTDISK_WIDTH; x++)
+        {
+            UWORD *row = expected[kind][x >> 4][y];
+            UWORD bit = 0x8000 >> (x & 15);
+
+            row[0] = (picture[kind][y][x] & 1) ? row[0] | bit : row[0];
+            row[1] = (picture[kind][y][x] & 2) ? row[1] | bit : row[1];
+        }
+    }
+    known[kind] = 1;
+}
+
+static void floppy(void)
+{
+    UBYTE (*p)[BOOTDISK_WIDTH] = picture[BOOTDISK_FLOPPY];
+    UWORD i, x, y, cut;
+
+    for (i = 0; i < BOOTDISK_FLOPPY_RECTS; i++)
+    {
+        const struct BootDiskRect *r = &bootdisk_floppy[i];
 
         assert(r->colour <= 3);
         assert(r->x0 <= r->x1 && r->x1 < BOOTDISK_WIDTH);
-        assert(r->y0 <= r->y1 && r->y1 < BOOTDISK_HEIGHT);
+        assert(r->y0 <= r->y1 && r->y1 < BOOTDISK_FLOPPY_HEIGHT);
         for (y = r->y0; y <= r->y1; y++)
             for (x = r->x0; x <= r->x1; x++)
-                picture[y][x] = r->colour;
+                p[y][x] = r->colour;
     }
 
     /* The top right corner is cut off at 45 degrees, like a real disk's. */
     cut = 0;
-    while (cut < BOOTDISK_WIDTH && !picture[0][BOOTDISK_WIDTH - 1 - cut])
+    while (cut < BOOTDISK_WIDTH && !p[0][BOOTDISK_WIDTH - 1 - cut])
         cut++;
     assert(cut >= 3 && cut <= 8);
+    for (y = 0; y < BOOTDISK_FLOPPY_HEIGHT; y++)
+        for (x = 0; x < BOOTDISK_WIDTH; x++)
+            assert(!p[y][x] == (x + cut > BOOTDISK_WIDTH - 1 + y));
 
-    for (y = 0; y < BOOTDISK_HEIGHT; y++)
+    outline(BOOTDISK_FLOPPY);
+    expect(BOOTDISK_FLOPPY);
+}
+
+/* The CD is round, as wide as the floppy disk, with a hole in the middle. */
+static void disc(void)
+{
+    UBYTE (*p)[BOOTDISK_WIDTH] = picture[BOOTDISK_CD];
+    UWORD x, y, solid = 0, shiny = 0;
+
+    assert(BOOTDISK_CD_HEIGHT == BOOTDISK_WIDTH);
+    for (y = 0; y < BOOTDISK_CD_HEIGHT; y++)
     {
         for (x = 0; x < BOOTDISK_WIDTH; x++)
         {
-            /* Elsewhere, the disk is solid, inside an outline. */
-            int corner = x + cut > BOOTDISK_WIDTH - 1 + y;
+            /* Four times the squared distance from the middle */
+            LONG dx = 2 * x - (BOOTDISK_WIDTH - 1);
+            LONG dy = 2 * y - (BOOTDISK_CD_HEIGHT - 1);
+            LONG d = dx * dx + dy * dy;
 
-            assert((picture[y][x] == 0) == corner);
-            if (!corner &&
-                (x == 0 || y == 0 || x == BOOTDISK_WIDTH - 1 ||
-                 y == BOOTDISK_HEIGHT - 1 || !picture[y - 1][x] ||
-                 !picture[y][x + 1]))
-                assert(picture[y][x] == 1);
+            if (d >= 4 * 32 * 32 || d < 4 * 3 * 3)
+                assert(!p[y][x]);
+            else if (d < 4 * 31 * 31 && d >= 4 * 6 * 6)
+                assert(p[y][x]);
 
-            s = x >> 4;
-            if (picture[y][x] & 1)
-                expected[s][y][0] |= 0x8000 >> (x & 15);
-            if (picture[y][x] & 2)
-                expected[s][y][1] |= 0x8000 >> (x & 15);
+            /* The same shape either way up and either way round */
+            assert(!p[y][x] == !p[BOOTDISK_CD_HEIGHT - 1 - y][x]);
+            assert(!p[y][x] == !p[y][BOOTDISK_WIDTH - 1 - x]);
+
+            solid += p[y][x] != 0;
+            shiny += p[y][x] == 3;
         }
     }
+    assert(2 * shiny > solid);
+    outline(BOOTDISK_CD);
 }
 
 static UWORD vstart(UWORD pos, UWORD ctl)
@@ -148,20 +207,42 @@ static void display(UWORD s, const UWORD *posctl)
     }
 }
 
+/* Take a disk's picture from what the sprites show, with its top at top. */
+static void capture(UWORD kind, WORD top)
+{
+    UWORD s, x, y;
+
+    for (y = 0; y < heights[kind]; y++)
+    {
+        for (s = 0; s < BOOTDISK_SPRITES; s++)
+        {
+            assert(showing[s][top + y]);
+            for (x = 0; x < 16; x++)
+            {
+                UWORD bit = 0x8000 >> x;
+
+                picture[kind][y][16 * s + x] =
+                    ((shown[s][top + y][0] & bit) ? 1 : 0) |
+                    ((shown[s][top + y][1] & bit) ? 2 : 0);
+            }
+        }
+    }
+}
+
 /*
  * Does sprite s show the part of the disk below the slot, with the top of
  * the disk at line top, and nothing else? A late display may show blank
  * lines too.
  */
-static int shows(UWORD s, WORD top, int late)
+static int shows(UWORD s, WORD top, UWORD kind, int late)
 {
     WORD line;
 
     for (line = 0; line < LINES; line++)
     {
-        if (line >= SLOT && line >= top && line < top + BOOTDISK_HEIGHT)
+        if (line >= SLOT && line >= top && line < top + heights[kind])
         {
-            const UWORD *row = expected[s][line - top];
+            const UWORD *row = expected[kind][s][line - top];
 
             if (!showing[s][line] || shown[s][line][0] != row[0] ||
                 shown[s][line][1] != row[1])
@@ -211,22 +292,23 @@ static void positions(void)
     }
 }
 
-/* Where the top of the disk is this frame, or HIDDEN */
-static WORD locate(void)
+/* The last line sprite 0 shows, or -1 */
+static WORD bottom(void)
 {
-    WORD line, top = HIDDEN;
+    WORD line, last = -1;
 
     for (line = 0; line < LINES; line++)
         if (showing[0][line])
-            top = line - (BOOTDISK_HEIGHT - 1);
-    return top;
+            last = line;
+    return last;
 }
 
-static void animation(void)
+static UWORD animation(void)
 {
     UWORD previous[BOOTDISK_SPRITES][2];
-    UWORD frame, s, i;
+    UWORD frame, s, i, kind = BOOTDISK_FLOPPY, lastkind = kind;
     UWORD waiting = 0, going = 0, inside = 0, cycles = 0;
+    UWORD turns[BOOTDISK_KINDS] = { 0 };
     WORD top, last = TOP;
     BOOL lit;
 
@@ -237,12 +319,12 @@ static void animation(void)
     for (s = 0; s < BOOTDISK_SPRITES; s++)
     {
         UWORD *posctl = chip + s * BOOTDISK_WORDS;
-        UWORD h = HSTART + 16 * s;
+        UWORD h = HSTART + 16 * s, stop = TOP + BOOTDISK_FLOPPY_HEIGHT;
 
-        /* As MoveSprite() leaves them for the disk waiting at TOP */
+        /* As MoveSprite() leaves them for the floppy disk waiting at TOP */
         posctl[0] = (TOP << 8) | (h >> 1);
-        posctl[1] = ((TOP + BOOTDISK_HEIGHT) << 8) | ((TOP & 0x100) >> 6) |
-                    (((TOP + BOOTDISK_HEIGHT) & 0x100) >> 7) | (h & 1);
+        posctl[1] = (stop << 8) | ((TOP & 0x100) >> 6) |
+                    ((stop & 0x100) >> 7) | (h & 1);
         bootdisk_ReadSprite(&bd.pos[s], posctl);
     }
 
@@ -253,17 +335,36 @@ static void animation(void)
 
         lit = bootdisk_Animate(&bd);
 
-        display(0, chip);
-        top = locate();
+        for (s = 0; s < BOOTDISK_SPRITES; s++)
+            display(s, chip + s * BOOTDISK_WORDS);
+        top = bottom();
+        if (top < 0)
+            top = HIDDEN;
+        else
+        {
+            /* Once a disk is in, the other one comes. */
+            if (last == HIDDEN)
+                kind = (kind + 1) % BOOTDISK_KINDS;
+            top -= heights[kind] - 1;
+            if (!known[kind])
+            {
+                /* The first time, all of it waits. */
+                assert(top == TOP);
+                capture(kind, top);
+                disc();
+                expect(kind);
+            }
+        }
+
         for (s = 0; s < BOOTDISK_SPRITES; s++)
         {
             /* The disk shows below the slot, and nothing else. */
             display(s, chip + s * BOOTDISK_WORDS);
-            assert(shows(s, top, 0));
+            assert(shows(s, top, kind, 0));
 
             /* The interrupt was late: the display read the old words. */
             display(s, previous[s]);
-            assert(shows(s, top, 1) || shows(s, last, 1));
+            assert(shows(s, top, kind, 1) || shows(s, last, lastkind, 1));
 
             /* The streams keep their end. */
             assert(chip[s * BOOTDISK_WORDS + BOOTDISK_WORDS - 2] == 0);
@@ -280,6 +381,7 @@ static void animation(void)
             {
                 assert(last == HIDDEN && inside >= 50);
                 cycles++;
+                turns[kind]++;
                 waiting = going = inside = 0;
             }
             waiting++;
@@ -293,25 +395,32 @@ static void animation(void)
         }
         else
         {
-            assert(last == HIDDEN || last == HIDDEN + 1);
-            assert(inside > 0 || going == BOOTDISK_RISE - 1);
+            assert(last == HIDDEN || last == SLOT - heights[kind] + 1);
+            assert(inside > 0 || going == BOOTDISK_GAP + heights[kind] - 1);
             inside++;
         }
         last = top;
+        lastkind = kind;
     }
 
-    assert(cycles >= 3);
+    /* Both have been back more than once. */
+    assert(cycles >= 4);
+    for (i = 0; i < BOOTDISK_KINDS; i++)
+        assert(known[i] && turns[i] >= 2);
     for (i = 0; i < 16; i++)
         assert(chip[BOOTDISK_SPRITES * BOOTDISK_WORDS + i] == CANARY);
+    return cycles + 1;
 }
 
 int main(void)
 {
-    paint();
+    UWORD turns;
+
+    floppy();
     positions();
-    animation();
-    printf("Boot disk %ux%u in %u sprites: passed\n",
-           BOOTDISK_WIDTH, BOOTDISK_HEIGHT, BOOTDISK_SPRITES);
+    turns = animation();
+    printf("Floppy disk and CD in %u sprites, %u turns: passed\n",
+           BOOTDISK_SPRITES, turns);
     return 0;
 }
 

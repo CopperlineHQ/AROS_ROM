@@ -5,15 +5,15 @@
 */
 
 /*
- * In the style of the Kickstart 2.x insert-disk screen: a disk goes into
- * a disk drive, on a grey background, under the Copperline logo, with the
- * ROM version below. The drive is above the disk, which goes in shutter
- * first. It is a 320 pixel wide, 32 colour screen, so it works
- * on the original chipset.
+ * In the style of the Kickstart 2.x insert-disk screen: a floppy disk and
+ * a CD take turns going into a drive, on a grey background, under the
+ * Copperline logo, with the ROM version below. The drive is above the
+ * disks, and the floppy disk goes in shutter first. It is a 320 pixel
+ * wide, 32 colour screen, so it works on the original chipset.
  *
  * The logo is drawn with six pens; a user Copper list reloads four of them
  * on every row of the logo for the chrome gradient. Hardware sprites spark
- * along the copper line under the logo, slide the disk into the drive and
+ * along the copper line under the logo, slide the disks into the drive and
  * light the drive's light. A vertical blank interrupt moves them, so the
  * boot loop's timing is left alone.
  */
@@ -55,7 +55,7 @@
 #define LAYOUT_HEIGHT   200     /* centred on taller screens */
 
 #define LOGO_X          ((SCREEN_WIDTH - BOOTLOGO_WIDTH) / 2)
-#define LOGO_Y          12
+#define LOGO_Y          8
 #define LINE_X          32
 #define LINE_WIDTH      256     /* a power of two: the spark wraps around */
 #define LINE_Y          (LOGO_Y + BOOTLOGO_HEIGHT + 6)
@@ -86,7 +86,7 @@ static const UWORD palette[] =
     0x000, 0x000, 0x000, 0x000,
     /* Sprites 2 and 3, the spark and the lit drive light */
     0x000, 0xE73, 0xFB8, 0xFFF,
-    /* Sprites 4 to 7, the disk */
+    /* Sprites 4 to 7, the disks */
     0x000, 0x000, 0x444, 0xFFF,
     0x000, 0x000, 0x444, 0xFFF
 };
@@ -405,7 +405,7 @@ struct Screen *NoBootMediaScreen(struct DOSBootBase *DOSBootBase)
         bootdisk_Init(&bs->disk, data);
         for (i = 0; i < BOOTDISK_SPRITES; i++, data += BOOTDISK_WORDS)
         {
-            if (!PlaceSprite(bs, vp, DISK + i, data, BOOTDISK_HEIGHT,
+            if (!PlaceSprite(bs, vp, DISK + i, data, BOOTDISK_FLOPPY_HEIGHT,
                              left + DISK_X + 16 * i, top + DISK_Y, DOSBootBase))
                 break;
             bootdisk_ReadSprite(&bs->disk.pos[i], data);
@@ -428,11 +428,11 @@ struct Screen *NoBootMediaScreen(struct DOSBootBase *DOSBootBase)
     }
 
     /*
-     * Without all of its sprites, the disk waits below the drive. Those it
-     * has show the same picture.
+     * Without all of its sprites, the floppy disk waits below the drive.
+     * Those it has show the same picture.
      */
     if (!bs || (bs->got & GOT_DISK) != GOT_DISK)
-        DrawRects(rp, bootdisk_rects, BOOTDISK_RECTS, left + DISK_X,
+        DrawRects(rp, bootdisk_floppy, BOOTDISK_FLOPPY_RECTS, left + DISK_X,
                   top + DISK_Y, diskpen, DOSBootBase);
 
     return scr;
