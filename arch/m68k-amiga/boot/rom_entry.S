@@ -1,6 +1,7 @@
+#include "romversion.h"
 
-Version = 46
-Revision= 12
+Version = ROM_VERSION
+Revision= ROM_REVISION
 
 	.text
 
