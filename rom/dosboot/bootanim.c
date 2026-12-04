@@ -3,11 +3,15 @@
 */
 
 /*
- * This animation code draws a picture centered on the screen
- * and flashes a specified region once per second.
+ * The screen shown while no bootable medium is present. This animation
+ * code draws a picture centered on the screen and flashes a specified
+ * region once per second. Architectures can replace this file to show a
+ * screen of their own.
  */
 
 #include <aros/debug.h>
+#include <exec/memory.h>
+#include <intuition/intuition.h>
 #include <intuition/screens.h>
 #include <proto/exec.h>
 #include <proto/graphics.h>
@@ -45,7 +49,7 @@ void WriteChunkRegion(struct DOSBootBase *DOSBootBase,
                                     data + regx + (regy * width), width);
 }
 
-APTR anim_Init(struct Screen *scr, struct DOSBootBase *DOSBootBase)
+static APTR anim_Init(struct Screen *scr, struct DOSBootBase *DOSBootBase)
 {
     struct AnimData *ad;
 
@@ -81,7 +85,7 @@ void anim_Animate(struct Screen *scr, struct DOSBootBase *DOSBootBase)
     }
 }
 
-void anim_Stop(struct DOSBootBase *DOSBootBase)
+static void anim_Stop(struct DOSBootBase *DOSBootBase)
 {
     struct AnimData *ad = DOSBootBase->animData;
     if (ad)
@@ -93,4 +97,69 @@ void anim_Stop(struct DOSBootBase *DOSBootBase)
         }
         banm_Dispose(DOSBootBase);
     }
+}
+
+struct Screen *NoBootMediaScreen(struct DOSBootBase *DOSBootBase)
+{
+    /*
+     * Quiet: dosboot_Init() calls this on every pass of its retry loop,
+     * and a machine with no display driver must still keep retrying -
+     * the medium it is waiting for may not have enumerated yet.
+     */
+    struct Screen *scr = OpenBootScreenType(DOSBootBase, 640, 4, TRUE, TRUE);
+
+    if (scr)
+    {
+        /* Having a window allows us to control the shape of the mouse cursor
+           through Intuition functions. */
+        struct NewWindow nw =
+        {
+            0, 0,
+            scr->Width, scr->Height,
+            0, 0,
+            0,
+            WFLG_ACTIVATE | WFLG_BORDERLESS | WFLG_BACKDROP,
+            NULL,
+            NULL,
+            NULL,
+            scr,
+            NULL,
+            0, 0,
+            scr->Width, scr->Height,
+            CUSTOMSCREEN
+        };
+
+        DOSBootBase->bm_Window = OpenWindow(&nw);
+
+        /* Hide the mouse pointer immediately, before the (slower) animation
+           setup runs, so the default arrow doesn't linger over the screen. */
+        if (DOSBootBase->bm_Window)
+        {
+            DOSBootBase->blank_pointer = AllocMem(BOOT_POINTER_SIZE,
+                                                   MEMF_CHIP | MEMF_CLEAR);
+            if (DOSBootBase->blank_pointer)
+                SetPointer(DOSBootBase->bm_Window, DOSBootBase->blank_pointer,
+                           BOOT_POINTER_HEIGHT, 16, 0, 0);
+        }
+
+        if (!anim_Init(scr, DOSBootBase))
+        {
+            SetAPen(&scr->RastPort, 1);
+            Move(&scr->RastPort, 215, 120);
+            Text(&scr->RastPort, "No bootable media found...", 26);
+        }
+    }
+
+    return scr;
+}
+
+void CloseNoBootMediaScreen(struct DOSBootBase *DOSBootBase)
+{
+    if (DOSBootBase->bm_Screen)
+    {
+        CloseBootScreen(DOSBootBase->bm_Screen, DOSBootBase);
+        DOSBootBase->bm_Screen = NULL;
+    }
+
+    anim_Stop(DOSBootBase);
 }

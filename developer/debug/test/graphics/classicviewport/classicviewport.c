@@ -12,6 +12,8 @@
 #include <proto/graphics.h>
 #include <intuition/screens.h>
 #include <graphics/copper.h>
+#include <graphics/gfxbase.h>
+#include <graphics/monitor.h>
 #include <exec/memory.h>
 #include <string.h>
 
@@ -93,6 +95,88 @@ static void lazy_user_copper(struct Screen *screen)
     check(coppermove(&screen->ViewPort, 0x9c) == 0x8010,
           "display copper retains the requested interrupt");
     /* FreeVPortCopLists during CloseScreen owns the attached header/lists. */
+}
+
+/* The display copper instruction that moves value to reg. */
+static UWORD *copperfind(struct ViewPort *vp, UWORD reg, UWORD value)
+{
+    struct CopList *cl = vp->DspIns;
+    UWORD *p;
+    ULONG i;
+
+    if (!cl || !cl->CopLStart)
+        return NULL;
+    p = cl->CopLStart;
+    for (i = 0; i < (ULONG)cl->MaxCount; i++, p += 2)
+    {
+        if (p[0] == 0xffff && p[1] == 0xfffe)
+            break;
+        if (p[0] == reg && p[1] == value && p != cl->CopLStart)
+            return p;
+    }
+    return NULL;
+}
+
+/*
+ * A CWait() line is relative to the ViewPort, while its horizontal
+ * position is a raw beam position: the WAIT must keep both intact. Lines
+ * from 256 on also need a wait for the end of line 255 first.
+ */
+static void user_copper_waits(void)
+{
+    BOOL pal = (GfxBase->DisplayFlags & PAL) != 0;
+    struct Screen *screen = OpenScreenTags(NULL, SA_Width, 320,
+        SA_Height, pal ? 256 : 200, SA_Depth, 1, SA_Type, CUSTOMSCREEN,
+        SA_Quiet, TRUE, SA_ShowTitle, FALSE, TAG_DONE);
+    struct UCopList *ucl = NULL;
+    UWORD *p;
+
+    check(screen != NULL, "open user copper wait screen");
+    if (!screen)
+        return;
+    ucl = AllocMem(sizeof(*ucl), MEMF_PUBLIC | MEMF_CLEAR);
+    if (!ucl || !UCopperListInit(ucl, 5))
+    {
+        check(FALSE, "allocate user copper wait list");
+        if (ucl)
+            FreeMem(ucl, sizeof(*ucl));
+        CloseScreen(screen);
+        return;
+    }
+    /* Moves to the copper no-op register mark the waits. */
+    CWait(ucl, 50, 0x40);
+    CBump(ucl);
+    CMove(ucl, (APTR)0x00dff1fe, 0x1234);
+    CBump(ucl);
+    if (pal)
+    {
+        CWait(ucl, 256 - STANDARD_VIEW_Y, 0);
+        CBump(ucl);
+        CMove(ucl, (APTR)0x00dff1fe, 0x5678);
+        CBump(ucl);
+    }
+    CWait(ucl, 10000, 0xff);
+    CBump(ucl);
+
+    Forbid();
+    screen->ViewPort.UCopIns = ucl;
+    Permit();
+    check(MakeScreen(screen) == 0 && RethinkDisplay() == 0,
+          "rebuild display with user copper waits");
+
+    p = copperfind(&screen->ViewPort, 0x1fe, 0x1234);
+    check(p && p[-2] == (((STANDARD_VIEW_Y + 50) << 8) | 0x41) && p[-1] == 0xfffe,
+          "user copper wait keeps its line and horizontal position");
+    if (pal)
+    {
+        p = copperfind(&screen->ViewPort, 0x1fe, 0x5678);
+        check(p && p > screen->ViewPort.DspIns->CopLStart + 2 &&
+              p[-4] == 0xffdf && p[-3] == 0xfffe &&
+              p[-2] == 0x0001 && p[-1] == 0xfffe,
+              "user copper wait for line 256 follows the end of line 255");
+    }
+    bug("CLASSIC VIEWPORT USER COPPER WAITS: %s\n", pal ? "PAL" : "NTSC");
+    CloseScreen(screen);
 }
 
 int main(void)
@@ -196,6 +280,8 @@ int main(void)
               screen->RastPort.BitMap == &bitmap,
               "screen-buffer restore retains the selected header");
     }
+
+    user_copper_waits();
 
     ordinary = OpenScreenTags(NULL, SA_Width, 320, SA_Height, 100,
         SA_Depth, 3, SA_Type, CUSTOMSCREEN, SA_Quiet, TRUE,

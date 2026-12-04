@@ -1,0 +1,15 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+#
+#   Makefile for dosboot tests
+
+include $(SRCDIR)/config/aros.cfg
+
+# Host-side tests run on the build machine; the target selects them.
+#MM- test-host : test-host-dosboot
+#MM- test-host-quick : test-host-dosboot-quick
+#MM- test-host-dosboot : test-host-dosboot-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)
+#MM- test-host-dosboot-quick : test-host-dosboot-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)-quick
+#MM- test-host-dosboot-amiga-m68k : test-dosboot-bootlogo-host test-dosboot-bootdisk-host
+#MM- test-host-dosboot-amiga-m68k-quick : test-dosboot-bootlogo-host-quick test-dosboot-bootdisk-host-quick
+
+%common

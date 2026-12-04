@@ -13,14 +13,16 @@
 #include <proto/graphics.h>
 #include <proto/intuition.h>
 
-#include "bootanim.h"
+#include "dosboot_intern.h"
 
 /*
+ * Open a boot screen filling the display, Width pixels wide.
+ *
  * 'quiet' asks for NULL rather than an alert when the display database
  * has nothing to offer. AN_SysScrnType carries AT_DeadEnd, so a caller
  * that can carry on without a screen has to be able to opt out of it.
  */
-static struct Screen *OpenBootScreenType(struct DOSBootBase *DOSBootBase, BYTE MinDepth, BYTE SquarePixels, BOOL quiet)
+struct Screen *OpenBootScreenType(struct DOSBootBase *DOSBootBase, UWORD Width, BYTE MinDepth, BYTE SquarePixels, BOOL quiet)
 {
     UWORD height;
     ULONG mode;
@@ -33,14 +35,14 @@ static struct Screen *OpenBootScreenType(struct DOSBootBase *DOSBootBase, BYTE M
         Alert(AT_DeadEnd|AN_BootStrap|AG_OpenLib);
 
     height = 480;
-    mode = BestModeID(BIDTAG_DesiredWidth, 640, BIDTAG_DesiredHeight, height,
+    mode = BestModeID(BIDTAG_DesiredWidth, Width, BIDTAG_DesiredHeight, height,
         BIDTAG_Depth, MinDepth, TAG_DONE);
     if (mode == INVALID_ID)
         /* An NTSC-only display database (Amiga chipset without a PAL
            monitor) has no 480-line mode, so probe again with the smallest
            standard height. The result is only used to detect the monitor
            type; the real height is picked below. */
-        mode = BestModeID(BIDTAG_DesiredWidth, 640, BIDTAG_DesiredHeight, 200,
+        mode = BestModeID(BIDTAG_DesiredWidth, Width, BIDTAG_DesiredHeight, 200,
             BIDTAG_Depth, MinDepth, TAG_DONE);
     if (mode == INVALID_ID)
     {
@@ -63,7 +65,7 @@ static struct Screen *OpenBootScreenType(struct DOSBootBase *DOSBootBase, BYTE M
 
     /* We want the screen to occupy the whole display, so we find best maching
        mode ID and then open a screen with that mode */
-    mode = BestModeID(BIDTAG_DesiredWidth, 640, BIDTAG_DesiredHeight, height,
+    mode = BestModeID(BIDTAG_DesiredWidth, Width, BIDTAG_DesiredHeight, height,
         BIDTAG_Depth, MinDepth, TAG_DONE);
 
     if (mode != INVALID_ID)
@@ -84,61 +86,7 @@ static struct Screen *OpenBootScreenType(struct DOSBootBase *DOSBootBase, BYTE M
 struct Screen *OpenBootScreen(struct DOSBootBase *DOSBootBase)
 {
     /* Boot menu requires basic 4+ color screen */
-    return OpenBootScreenType(DOSBootBase, 2, FALSE, FALSE);
-}
-
-struct Screen *NoBootMediaScreen(struct DOSBootBase *DOSBootBase)
-{
-    /*
-     * Quiet: dosboot_Init() calls this on every pass of its retry loop,
-     * and a machine with no display driver must still keep retrying -
-     * the medium it is waiting for may not have enumerated yet.
-     */
-    struct Screen *scr = OpenBootScreenType(DOSBootBase, 4, TRUE, TRUE);
-
-    if (scr)
-    {
-        /* Having a window allows us to control the shape of the mouse cursor
-           through Intuition functions. */
-        struct NewWindow nw =
-        {
-            0, 0,
-            scr->Width, scr->Height,
-            0, 0,
-            0,
-            WFLG_ACTIVATE | WFLG_BORDERLESS | WFLG_BACKDROP,
-            NULL,
-            NULL,
-            NULL,
-            scr,
-            NULL,
-            0, 0,
-            scr->Width, scr->Height,
-            CUSTOMSCREEN
-        };
-
-        DOSBootBase->bm_Window = OpenWindow(&nw);
-
-        /* Hide the mouse pointer immediately, before the (slower) animation
-           setup runs, so the default arrow doesn't linger over the screen. */
-        if (DOSBootBase->bm_Window)
-        {
-            DOSBootBase->blank_pointer = AllocMem(BOOT_POINTER_SIZE,
-                                                   MEMF_CHIP | MEMF_CLEAR);
-            if (DOSBootBase->blank_pointer)
-                SetPointer(DOSBootBase->bm_Window, DOSBootBase->blank_pointer,
-                           BOOT_POINTER_HEIGHT, 16, 0, 0);
-        }
-
-        if (!anim_Init(scr, DOSBootBase))
-        {
-            SetAPen(&scr->RastPort, 1);
-            Move(&scr->RastPort, 215, 120);
-            Text(&scr->RastPort, "No bootable media found...", 26);
-        }
-    }
-
-    return scr;
+    return OpenBootScreenType(DOSBootBase, 640, 2, FALSE, FALSE);
 }
 
 void CloseBootScreen(struct Screen *scr, struct DOSBootBase *DOSBootBase)
@@ -154,15 +102,4 @@ void CloseBootScreen(struct Screen *scr, struct DOSBootBase *DOSBootBase)
 
     CloseLibrary(&IntuitionBase->LibNode);
     CloseLibrary(&GfxBase->LibNode);
-}
-
-void CloseNoBootMediaScreen(struct DOSBootBase *DOSBootBase)
-{
-    if (DOSBootBase->bm_Screen)
-    {
-        CloseBootScreen(DOSBootBase->bm_Screen, DOSBootBase);
-        DOSBootBase->bm_Screen = NULL;
-    }
-
-    anim_Stop(DOSBootBase);
 }

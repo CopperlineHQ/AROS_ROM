@@ -1,0 +1,15 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+
+# Plays the native Amiga boot screen's disk animation through a model of
+# the sprite DMA, with the production code.
+
+#MM
+test-dosboot-bootdisk-host:
+	$(PYTHON) $(SRCDIR)/$(CURDIR)/host_test.py --cc "$(HOST_CC)"
+
+#MM
+test-dosboot-bootdisk-host-quick: test-dosboot-bootdisk-host
+
+%common

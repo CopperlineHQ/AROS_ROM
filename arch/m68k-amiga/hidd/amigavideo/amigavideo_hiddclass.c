@@ -1650,27 +1650,37 @@ void AmigaVideo_ParseCopperlist(struct amigavideo_staticdata *csd, struct amigab
                 case COPPER_WAIT:
                     {
                         D(bug("[AmigaVideo:Hidd] %s:     CWAIT v0x%02x,h0x%02x\n", __func__, copIns->u3.u4.u1.VWaitPos, copIns->u3.u4.u2.HWaitPos);)
+                        /*
+                         * The line is relative to the ViewPort, but the
+                         * horizontal position is a raw beam position in
+                         * colour clocks, as on Kickstart. The first WAIT
+                         * word holds the low eight bits of the line, then
+                         * bits 7-1 of the horizontal position.
+                         */
                         UWORD   movey = csd->starty + copIns->u3.u4.u1.VWaitPos + (bmdata->topedge >> bmdata->interlace),
-                                movex = csd->startx + copIns->u3.u4.u2.HWaitPos;
+                                wait = (movey << 8) | (copIns->u3.u4.u2.HWaitPos & 0xFE) | 0x1;
 
                         /* If its the end of the user copperlist, or the displayheight of the bitmap,  bail out.. */
                         if (!((copIns->u3.u4.u1.VWaitPos == 10000) && (copIns->u3.u4.u2.HWaitPos == 0xFF)) &&
                             (copIns->u3.u4.u1.VWaitPos < (bmdata->displayheight >> bmdata->interlace)))
                         {
-                            if (!passed && (movey > 256))
+                            /* Lines from 256 on need a wait for the end of
+                               line 255 first: the WAIT has only eight bits
+                               of the line. */
+                            if (!passed && (movey > 255))
                             {
                                 COPPEROUT(copl, 0xFFDF, 0xFFFE)
                             }
-                            COPPEROUT(copl, (movey << 8) | (movex << 1) | 0x1, 0xFFFE)
+                            COPPEROUT(copl, wait, 0xFFFE)
                             if (cops)
                             {
-                                if (!passed && (movey > 256))
+                                if (!passed && (movey > 255))
                                 {
                                     COPPEROUT(cops, 0xFFDF, 0xFFFE)
                                 }
-                                COPPEROUT(cops, (movey << 8) | (movex << 1) | 0x1, 0xFFFE)
+                                COPPEROUT(cops, wait, 0xFFFE)
                             }
-                            if (!passed && (movey > 256))
+                            if (!passed && (movey > 255))
                             {
                                 passed = TRUE;
                             }
