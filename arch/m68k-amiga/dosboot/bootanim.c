@@ -5,17 +5,11 @@
 */
 
 /*
- * In the style of the Kickstart 2.x insert-disk screen: a floppy disk and
- * a CD take turns going into a drive, on a grey background, under the
- * Copperline logo, with the ROM version below. The drive is above the
- * disks, and the floppy disk goes in shutter first. It is a 320 pixel
- * wide, 32 colour screen, so it works on the original chipset.
- *
- * The logo is drawn with six pens; a user Copper list reloads four of them
- * on every row of the logo for the chrome gradient. Hardware sprites spark
- * along the copper line under the logo, slide the disks into the drive and
- * light the drive's light. A vertical blank interrupt moves them, so the
- * boot loop's timing is left alone.
+ * A hires chrome logo above a twilight skyline. The playfield uses three
+ * bitplanes on OCS. A user Copper list colours the logo, the sky
+ * and the grid, and sets the hardware sprite colours. The stars, spark,
+ * drive light and alternating disks move at vertical blank, independently
+ * of the boot loop.
  */
 
 #include <aros/asmcall.h>
@@ -37,8 +31,7 @@
 
 #include "dosboot_intern.h"
 #include "romversion.h"
-#include "bootlogo.h"
-#include "bootdisk.h"
+#include "bootscene.h"
 
 #define STR(x)          #x
 #define XSTR(x)         STR(x)
@@ -50,65 +43,36 @@
 #endif
 #define CREDIT          "Based on AROS"
 
-#define SCREEN_WIDTH    320
-#define SCREEN_DEPTH    5
-#define LAYOUT_HEIGHT   200     /* centred on taller screens */
-
-#define LOGO_X          ((SCREEN_WIDTH - BOOTLOGO_WIDTH) / 2)
-#define LOGO_Y          8
-#define LINE_X          32
-#define LINE_WIDTH      256     /* a power of two: the spark wraps around */
-#define LINE_Y          (LOGO_Y + BOOTLOGO_HEIGHT + 6)
-#define DRIVE_X         (DISK_X - 28)
-#define DRIVE_Y         (LINE_Y + 8)
-#define SLOT_SWALLOW    9       /* the slot's line that swallows the disk */
-#define LED_X           (DRIVE_X + 102) /* inside its window, with a */
-#define LED_Y           (DRIVE_Y + 12)  /* margin for sprite alignment */
-#define DISK_X          ((SCREEN_WIDTH - BOOTDISK_WIDTH) / 2)
-#define DISK_Y          (DRIVE_Y + SLOT_SWALLOW + BOOTDISK_GAP) /* waiting */
-#define TITLE_Y         (DISK_Y + BOOTDISK_HEIGHT + 10)
-#define CREDIT_Y        (TITLE_Y + 12)
-
-/* Pens 2 to 5 are also the logo's, with these colours below the logo */
-enum
-{
-    PEN_BACK, PEN_BLACK, PEN_WHITE, PEN_LIGHT, PEN_DARK, PEN_SHADE,
-    PEN_LINE
-};
-
-static const UWORD palette[] =
-{
-    0xAAA, 0x000, 0xFFF, 0xDDD, 0x444, 0x666,
-    /* The copper line, from its ends to its middle */
-    0x998, 0xA87, 0xB76, 0xC75, 0xD74, 0xE73, 0xF84, 0xFA6,
-    0x000, 0x000,   /* unused */
-    /* Sprites 0 and 1, the hidden pointer */
-    0x000, 0x000, 0x000, 0x000,
-    /* Sprites 2 and 3, the spark and the lit drive light */
-    0x000, 0xE73, 0xFB8, 0xFFF,
-    /* Sprites 4 to 7, the disks */
-    0x000, 0x000, 0x444, 0xFFF,
-    0x000, 0x000, 0x444, 0xFFF
-};
-
 /* The pens of the disk's sprite colours, to draw it without sprites */
-static const UBYTE diskpen[] = { PEN_BACK, PEN_BLACK, PEN_DARK, PEN_WHITE };
+static const UBYTE diskpen[] = { PEN_SKY, PEN_BACK, PEN_DARK, PEN_WHITE };
 
 /* The drive, relative to its top left corner */
 static const struct BootDiskRect drive[] =
 {
-    { PEN_BLACK,   0,  0, 119, 17 },
-    { PEN_LIGHT,   1,  1, 118, 16 },
-    { PEN_SHADE,   1, 15, 118, 16 },
-    { PEN_BLACK,  24,  7,  95, 10 },    /* slot */
-    { PEN_DARK,   24, 10,  95, 10 },
-    { PEN_BLACK, 100, 11, 111, 14 },    /* light */
-    { PEN_SHADE,   8, 11,  15, 13 },    /* eject button */
+    { PEN_BACK,    0,  0, 119, 17 },
+    { PEN_WHITE,   1,  1, 118, 16 },
+    { PEN_LIGHT,   2,  2, 118, 16 },
+    { PEN_TRIM,    2, 11, 118, 14 },
+    { PEN_DARK,    2, 14, 118, 16 },
+    { PEN_SHADE,   2, 16, 118, 16 },
+    { PEN_WHITE,  22,  6,  97, 11 },
+    { PEN_DARK,   22,  5,  97, 10 },
+    { PEN_BACK,   23,  6,  96, 10 },    /* slot */
+    { PEN_SHADE, 100, 11, 111, 14 },    /* light */
+    { PEN_BACK,    7, 10,  17, 14 },    /* eject button */
+    { PEN_WHITE,   8, 11,  16, 13 },
+    { PEN_DARK,    8, 12,  16, 13 },
 };
 
-/* The spark: plane 0 and plane 1 words of each line */
-static const UWORD spark[] =
+/* Drive light first, then the spark. The stars follow the spark in the
+ * same stream. MEMF_CLEAR supplies the trailing pair of zero words. */
+static const UWORD lights[] =
 {
+    0, 0,
+    0xFF00, 0x0000,
+    0xFF00, 0x0000,
+    0, 0,
+    0, 0,
     0x0200, 0x0000,
     0x0000, 0x0200,
     0x0500, 0x0200,
@@ -117,29 +81,16 @@ static const UWORD spark[] =
     0x0000, 0x0200,
     0x0200, 0x0000,
 };
-#define SPARK_HEIGHT    7
-#define SPARK_HOTX      6
-#define SPARK_HOTY      3
-
-/* The lit drive light, in sprite colour 1 */
-static const UWORD led[] =
-{
-    0xFF00, 0x0000,
-    0xFF00, 0x0000,
-};
 #define LED_HEIGHT      2
 
 /*
- * Chip RAM: a one line blank pointer, then the DMA streams of the spark,
- * the drive light and the disk
+ * Chip RAM: a blank pointer, drive light, spark with stars, and disk.
  */
 #define POINTER_WORDS   (2 + 2 + 2)
-#define SPARK_WORDS     (2 + 2 * SPARK_HEIGHT + 2)
-#define LED_WORDS       (2 + 2 * LED_HEIGHT + 2)
-#define SPARK_DATA      POINTER_WORDS
-#define LED_DATA        (SPARK_DATA + SPARK_WORDS)
-#define DISK_DATA       (LED_DATA + LED_WORDS)
-#define CHIP_SIZE       ((DISK_DATA + BOOTDISK_SPRITES * BOOTDISK_WORDS) * sizeof(UWORD))
+#define LED_DATA        POINTER_WORDS
+#define SPARK_DATA      (LED_DATA + 2 + 2 * LED_HEIGHT + 2)
+#define DISK_DATA       (SPARK_DATA + SPARK_WORDS + STAR_WORDS + 2)
+#define CHIP_WORDS      (DISK_DATA + BOOTDISK_SPRITES * BOOTDISK_WORDS)
 
 /* Sprite channels 2 to 7, by index into BootScreen.sprite[] */
 #define SPARK           0
@@ -148,19 +99,18 @@ static const UWORD led[] =
 #define SPRITE_COUNT    (DISK + BOOTDISK_SPRITES)
 #define FIRST_SPRITE    2
 
+#define COUNT(a)        (sizeof(a) / sizeof((a)[0]))
 #define COLOUR_REG(pen) ((APTR)(0xdff180 + ((pen) << 1)))
 
 struct BootScreen
 {
     struct BootDisk         disk;
+    struct BootStars        stars;
     struct SimpleSprite     sprite[SPRITE_COUNT];
     struct BootSpritePos    led;
     struct Interrupt        vblank;
     UBYTE                   got;        /* the sprites reserved */
-    BOOL                    animating;
-    UWORD                   hstart;     /* the spark's position at the line start */
-    UWORD                   frame;
-    UWORD                  *chip;
+    UWORD                   chip[CHIP_WORDS];
 };
 
 #define GOT_DISK        (((1 << BOOTDISK_SPRITES) - 1) << DISK)
@@ -184,108 +134,92 @@ AROS_INTH1(BootVBlank, struct BootScreen *, bs)
     }
 
     if (bs->got & (1 << SPARK))
-    {
-        UWORD *data = bs->sprite[SPARK].posctldata;
-        UWORD h = bs->hstart + (bs->frame++ & (LINE_WIDTH - 1));
-
-        data[0] = (data[0] & 0xff00) | ((h >> 1) & 0xff);
-        data[1] = (data[1] & ~1) | (h & 1);
-    }
+        bootstars_Animate(&bs->stars, bs->chip + SPARK_DATA);
 
     return FALSE;
 
     AROS_INTFUNC_EXIT
 }
 
-/* Reserve a sprite for a stream in chip RAM and place it at (x, y). */
-static BOOL PlaceSprite(struct BootScreen *bs, struct ViewPort *vp, UWORD k,
-                        UWORD *data, UWORD height, WORD x, WORD y,
-                        struct DOSBootBase *DOSBootBase)
+/* Channels 2 and 3 are the lights. Channels 4..7 carry the disk. */
+static const struct
 {
-    struct SimpleSprite *ss = &bs->sprite[k];
-
-    ss->posctldata = data;
-    ss->height = height;
-    if (GetSprite(ss, FIRST_SPRITE + k) != FIRST_SPRITE + k)
-        return FALSE;
-    bs->got |= 1 << k;
-    /* MoveSprite() finds the beam position. */
-    MoveSprite(vp, ss, x, y);
-    return TRUE;
-}
+    UBYTE x, y, height;
+    UWORD offset;
+} positions[SPRITE_COUNT] =
+{
+    { LINE_X - SPARK_HOTX, LINE_Y - SPARK_HOTY, SPARK_HEIGHT, SPARK_DATA },
+    { LED_X, LED_Y, LED_HEIGHT, LED_DATA },
+    { DISK_X,      DISK_Y, BOOTDISK_FLOPPY_HEIGHT, DISK_DATA },
+    { DISK_X + 16, DISK_Y, BOOTDISK_FLOPPY_HEIGHT, DISK_DATA + BOOTDISK_WORDS },
+    { DISK_X + 32, DISK_Y, BOOTDISK_FLOPPY_HEIGHT, DISK_DATA + 2 * BOOTDISK_WORDS },
+    { DISK_X + 48, DISK_Y, BOOTDISK_FLOPPY_HEIGHT, DISK_DATA + 3 * BOOTDISK_WORDS }
+};
 
 static void DrawRects(struct RastPort *rp, const struct BootDiskRect *r,
-                      UWORD n, WORD x, WORD y, const UBYTE *pens,
+                      UWORD n, LONG x, LONG y, const UBYTE *pens,
                       struct DOSBootBase *DOSBootBase)
 {
     for (; n; n--, r++)
     {
         SetAPen(rp, pens ? pens[r->colour] : r->colour);
-        RectFill(rp, x + r->x0, y + r->y0, x + r->x1, y + r->y1);
+        RectFill(rp, x + X_SCALE * r->x0, y + r->y0,
+                 x + X_SCALE * (r->x1 + 1) - 1, y + r->y1);
     }
 }
 
-static void DrawText(struct RastPort *rp, WORD cx, WORD y, UBYTE pen,
-                     CONST_STRPTR text, UWORD len, struct DOSBootBase *DOSBootBase)
+static void DrawText(struct RastPort *rp, LONG cx, LONG y, ULONG pen,
+                     CONST_STRPTR text, ULONG len, struct DOSBootBase *DOSBootBase)
 {
     SetAPen(rp, pen);
-    Move(rp, cx - TextLength(rp, text, len) / 2, y + rp->TxBaseline);
+    Move(rp, cx - (UWORD)TextLength(rp, text, len) / 2, y + rp->TxBaseline);
     Text(rp, text, len);
 }
 
-static void DrawLogo(struct RastPort *rp, WORD x, WORD y, struct DOSBootBase *DOSBootBase)
+static void DrawScene(struct RastPort *rp, WORD x, WORD y, struct DOSBootBase *DOSBootBase)
 {
-    const ULONG size = BOOTLOGO_PLANES * BOOTLOGO_PLANESIZE + BOOTLOGO_WIDTH;
-    UBYTE *planes = AllocMem(size, MEMF_CHIP | MEMF_CLEAR);
+    const ULONG size = SCREEN_DEPTH * SCENE_PLANESIZE + BOOTLOGO_SCRATCH;
+    /* Allocate temporary artwork from the high end on Chip-only machines. */
+    UBYTE *planes = AllocMem(size, MEMF_CHIP | MEMF_CLEAR | MEMF_REVERSE);
     struct BitMap bm;
     UWORD i;
 
     if (!planes)
         return;
 
-    bootlogo_Unpack(planes, planes + BOOTLOGO_PLANES * BOOTLOGO_PLANESIZE);
-    InitBitMap(&bm, BOOTLOGO_PLANES, BOOTLOGO_WIDTH, BOOTLOGO_HEIGHT);
-    for (i = 0; i < BOOTLOGO_PLANES; i++)
-        bm.Planes[i] = planes + i * BOOTLOGO_PLANESIZE;
-    BltBitMapRastPort(&bm, 0, 0, rp, x, y, BOOTLOGO_WIDTH, BOOTLOGO_HEIGHT, 0xC0);
+    bootlogo_Unpack(planes, planes + SCREEN_DEPTH * SCENE_PLANESIZE);
+    InitBitMap(&bm, SCREEN_DEPTH, SCREEN_WIDTH, SCENE_HEIGHT);
+    for (i = 0; i < SCREEN_DEPTH; i++)
+        bm.Planes[i] = planes + i * SCENE_PLANESIZE;
+    BltBitMapRastPort(&bm, 0, 0, rp, x, y, SCREEN_WIDTH, SCENE_HEIGHT, 0xC0);
 
+    WaitBlit();
     FreeMem(planes, size);
 }
 
-/* Load the colours of each row of the logo with the Copper. */
-static void ColourLogo(struct Screen *scr, WORD y, struct DOSBootBase *DOSBootBase)
+static BOOL ColourScreen(struct Screen *scr, WORD y, struct DOSBootBase *DOSBootBase)
 {
-    struct UCopList *ucl = AllocMem(sizeof(*ucl), MEMF_PUBLIC | MEMF_CLEAR);
-    const UBYTE *table = NULL;
-    UBYTE pen[BOOTLOGO_COLOURPENS];
-    UWORD rgb[BOOTLOGO_COLOURPENS];
-    UWORD row, i, n;
+    struct UCopList *ucl = AllocMem(sizeof(*ucl), MEMF_PUBLIC | MEMF_CLEAR | MEMF_REVERSE);
+    UWORD i;
 
     if (!ucl)
-        return;
-    if (!UCopperListInit(ucl, BOOTLOGO_HEIGHT + BOOTLOGO_MOVES + 1 + BOOTLOGO_COLOURPENS + 1))
+        return FALSE;
+    /* List end and one spare slot so CBump need not grow it. */
+    if (!UCopperListInit(ucl, COUNT(colours) + 2))
     {
+        FreeCopList(ucl->FirstCopList);
         FreeMem(ucl, sizeof(*ucl));
-        return;
+        return FALSE;
     }
 
-    for (row = 0; row < BOOTLOGO_HEIGHT; row++)
+    for (i = 0; i < COUNT(colours); i++)
     {
-        n = bootlogo_RowColours(&table, pen, rgb);
-        if (n)
-            CWAIT(ucl, y + row, 0);
-        for (i = 0; i < n; i++)
-        {
-            CMove(ucl, COLOUR_REG(pen[i]), rgb[i]);
-            CBump(ucl);
-        }
-    }
+        UWORD word = colours[i];
 
-    /* Below the logo, the pens are back to drawing the picture. */
-    CWAIT(ucl, y + BOOTLOGO_HEIGHT, 0);
-    for (i = BOOTLOGO_FIRSTPEN; i < BOOTLOGO_FIRSTPEN + BOOTLOGO_COLOURPENS; i++)
-    {
-        CMove(ucl, COLOUR_REG(i), palette[i]);
+        if (word >= 0xf000)
+            CWait(ucl, y + (word & 0xff), 0);
+        else
+            CMove(ucl, COLOUR_REG(registers[word >> 12]), word & 0xfff);
         CBump(ucl);
     }
     CEND(ucl);
@@ -296,6 +230,7 @@ static void ColourLogo(struct Screen *scr, WORD y, struct DOSBootBase *DOSBootBa
     Permit();
     MakeScreen(scr);
     RethinkDisplay();
+    return TRUE;
 }
 
 struct Screen *NoBootMediaScreen(struct DOSBootBase *DOSBootBase)
@@ -312,42 +247,32 @@ struct Screen *NoBootMediaScreen(struct DOSBootBase *DOSBootBase)
     struct ViewPort *vp;
     WORD left, top;
     UWORD i;
+    BOOL coloured;
 
     if (!scr)
         return NULL;
 
     rp = &scr->RastPort;
     vp = &scr->ViewPort;
-    LoadRGB4(vp, (UWORD *)palette, sizeof(palette) / sizeof(palette[0]));
+    LoadRGB4(vp, (UWORD *)palette, COUNT(palette));
 
-    bs = AllocMem(sizeof(*bs), MEMF_PUBLIC | MEMF_CLEAR);
-    if (bs)
-    {
-        bs->chip = AllocMem(CHIP_SIZE, MEMF_CHIP | MEMF_CLEAR);
-        DOSBootBase->animData = bs;
-    }
+    /* One allocation holds the animation state and all live DMA streams. */
+    bs = AllocMem(sizeof(*bs), MEMF_CHIP | MEMF_CLEAR | MEMF_REVERSE);
+    DOSBootBase->animData = bs;
 
     /* A window lets us hide the mouse pointer. */
     {
         struct NewWindow nw =
         {
-            0, 0,
-            scr->Width, scr->Height,
-            0, 0,
-            0,
-            WFLG_ACTIVATE | WFLG_BORDERLESS | WFLG_BACKDROP,
-            NULL,
-            NULL,
-            NULL,
-            scr,
-            NULL,
-            0, 0,
-            scr->Width, scr->Height,
-            CUSTOMSCREEN
+            .Flags = WFLG_ACTIVATE | WFLG_BORDERLESS | WFLG_BACKDROP,
+            .Type = CUSTOMSCREEN
         };
 
+        nw.Width = scr->Width;
+        nw.Height = scr->Height;
+        nw.Screen = scr;
         DOSBootBase->bm_Window = OpenWindow(&nw);
-        if (DOSBootBase->bm_Window && bs && bs->chip)
+        if (DOSBootBase->bm_Window && bs)
             SetPointer(DOSBootBase->bm_Window, bs->chip, 1, 16, 0, 0);
     }
 
@@ -358,57 +283,44 @@ struct Screen *NoBootMediaScreen(struct DOSBootBase *DOSBootBase)
     if (top < 0)
         top = 0;
 
-    DrawLogo(rp, left + LOGO_X, top + LOGO_Y, DOSBootBase);
-    ColourLogo(scr, top + LOGO_Y, DOSBootBase);
+    coloured = ColourScreen(scr, top + LOGO_Y, DOSBootBase);
+    DrawScene(rp, left, top + LOGO_Y, DOSBootBase);
 
-    /* The copper line glows brightest in its middle. */
-    for (i = 0; i < 8; i++)
-    {
-        WORD x = left + LINE_X + i * 16;
-        WORD mirror = left + LINE_X + LINE_WIDTH - 16 - i * 16;
-
-        SetAPen(rp, PEN_LINE + i);
-        RectFill(rp, x, top + LINE_Y, x + 15, top + LINE_Y + 1);
-        RectFill(rp, mirror, top + LINE_Y, mirror + 15, top + LINE_Y + 1);
-    }
-
-    DrawRects(rp, drive, sizeof(drive) / sizeof(drive[0]),
-              left + DRIVE_X, top + DRIVE_Y, NULL, DOSBootBase);
+    DrawRects(rp, drive, COUNT(drive),
+              left + X_SCALE * DRIVE_X, top + DRIVE_Y, NULL, DOSBootBase);
 
     SetDrMd(rp, JAM1);
-    DrawText(rp, left + SCREEN_WIDTH / 2, top + TITLE_Y, PEN_BLACK,
+    DrawText(rp, left + SCREEN_WIDTH / 2, top + TITLE_Y, PEN_WHITE,
              TITLE, sizeof(TITLE) - 1, DOSBootBase);
-    DrawText(rp, left + SCREEN_WIDTH / 2, top + CREDIT_Y, PEN_SHADE,
+    DrawText(rp, left + SCREEN_WIDTH / 2, top + CREDIT_Y, PEN_COPPER,
              CREDIT, sizeof(CREDIT) - 1, DOSBootBase);
 
-    if (bs && bs->chip)
+    if (coloured && bs)
     {
-        UWORD *data = bs->chip + SPARK_DATA;
+        CopyMem(lights, bs->chip + LED_DATA, sizeof(lights));
+        bootdisk_Init(&bs->disk, bs->chip + DISK_DATA);
 
-        CopyMem(spark, data + 2, sizeof(spark));
-        if (PlaceSprite(bs, vp, SPARK, data, SPARK_HEIGHT,
-                        left + LINE_X - SPARK_HOTX, top + LINE_Y - SPARK_HOTY,
-                        DOSBootBase))
-            bs->hstart = ((data[0] & 0xff) << 1) | (data[1] & 1);
-
-        /* The light stays off until the disk is in. */
-        data = bs->chip + LED_DATA;
-        CopyMem(led, data + 2, sizeof(led));
-        if (PlaceSprite(bs, vp, LED, data, LED_HEIGHT,
-                        left + LED_X, top + LED_Y, DOSBootBase))
+        for (i = 0; i < SPRITE_COUNT; i++)
         {
-            bootdisk_ReadSprite(&bs->led, data);
-            bootdisk_SetSprite(data, &bs->led, 0, 0);
-        }
+            struct SimpleSprite *ss = &bs->sprite[i];
+            UWORD *data = bs->chip + positions[i].offset;
 
-        data = bs->chip + DISK_DATA;
-        bootdisk_Init(&bs->disk, data);
-        for (i = 0; i < BOOTDISK_SPRITES; i++, data += BOOTDISK_WORDS)
-        {
-            if (!PlaceSprite(bs, vp, DISK + i, data, BOOTDISK_FLOPPY_HEIGHT,
-                             left + DISK_X + 16 * i, top + DISK_Y, DOSBootBase))
-                break;
-            bootdisk_ReadSprite(&bs->disk.pos[i], data);
+            ss->posctldata = data;
+            ss->height = positions[i].height;
+            if (GetSprite(ss, FIRST_SPRITE + i) != FIRST_SPRITE + i)
+                continue;
+            bs->got |= 1 << i;
+            /* MoveSprite finds the beam position for this screen. */
+            MoveSprite(vp, ss, left + X_SCALE * positions[i].x, top + positions[i].y);
+            if (i == SPARK)
+                bootstars_Init(&bs->stars, data);
+            else
+            {
+                /* VBlank starts the disk only if all four channels are
+                 * available, and lights the LED once the disk is in. */
+                bootdisk_ReadSprite(i == LED ? &bs->led : &bs->disk.pos[i - DISK], data);
+                data[0] = data[1] = 0;
+            }
         }
 
         if (bs->got)
@@ -423,16 +335,12 @@ struct Screen *NoBootMediaScreen(struct DOSBootBase *DOSBootBase)
             bs->vblank.is_Code = (VOID_FUNC)BootVBlank;
             bs->vblank.is_Data = bs;
             AddIntServer(INTB_VERTB, &bs->vblank);
-            bs->animating = TRUE;
         }
     }
 
-    /*
-     * Without all of its sprites, the floppy disk waits below the drive.
-     * Those it has show the same picture.
-     */
+    /* Without all four sprites, draw a stationary floppy in the playfield. */
     if (!bs || (bs->got & GOT_DISK) != GOT_DISK)
-        DrawRects(rp, bootdisk_floppy, BOOTDISK_FLOPPY_RECTS, left + DISK_X,
+        DrawRects(rp, bootdisk_floppy, BOOTDISK_FLOPPY_RECTS, left + X_SCALE * DISK_X,
                   top + DISK_Y, diskpen, DOSBootBase);
 
     return scr;
@@ -449,24 +357,18 @@ void CloseNoBootMediaScreen(struct DOSBootBase *DOSBootBase)
 
     if (DOSBootBase->bm_Screen)
     {
-        if (bs)
+        if (bs && bs->got)
         {
             UWORD k;
 
-            if (bs->animating)
-                RemIntServer(INTB_VERTB, &bs->vblank);
+            RemIntServer(INTB_VERTB, &bs->vblank);
             for (k = 0; k < SPRITE_COUNT; k++)
                 if (bs->got & (1 << k))
                     FreeSprite(FIRST_SPRITE + k);
             /* The display reads the sprites' data until the frame after
                the next vertical blank has started. */
-            if (bs->got)
-            {
-                WaitTOF();
-                WaitTOF();
-            }
-            bs->animating = FALSE;
-            bs->got = 0;
+            WaitTOF();
+            WaitTOF();
         }
         CloseBootScreen(DOSBootBase->bm_Screen, DOSBootBase);
         DOSBootBase->bm_Screen = NULL;
@@ -474,8 +376,6 @@ void CloseNoBootMediaScreen(struct DOSBootBase *DOSBootBase)
 
     if (bs)
     {
-        if (bs->chip)
-            FreeMem(bs->chip, CHIP_SIZE);
         FreeMem(bs, sizeof(*bs));
         DOSBootBase->animData = NULL;
     }

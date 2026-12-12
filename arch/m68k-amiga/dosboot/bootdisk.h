@@ -45,7 +45,7 @@ struct BootDiskRect
  * The floppy disk's picture in sprite colours, also for the playfield.
  * Colour 0 is transparent: the cut corner.
  */
-#define BOOTDISK_FLOPPY_RECTS   18
+#define BOOTDISK_FLOPPY_RECTS   22
 extern const struct BootDiskRect bootdisk_floppy[BOOTDISK_FLOPPY_RECTS];
 
 /* The position bits of a sprite's control words */
