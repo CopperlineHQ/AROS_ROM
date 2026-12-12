@@ -4,8 +4,8 @@
 
 The logo is redrawn from vector outlines of its letters rather than stored
 as a picture: each face is extruded downwards, outlined in black and given a
-light and a dark bevel, then rasterised at the lores size used on screen.
-That leaves six flat colour classes whose letter shapes repeat from row to
+light and a dark bevel, then rasterised at the hires size used on screen.
+That leaves five flat colour classes whose letter shapes repeat from row to
 row, which keeps the ROM data small. The chrome colouring is not in the
 bitmap at all: for every row the generator samples the average colour of
 each class from the brand artwork, and the boot screen loads those colours
@@ -27,8 +27,9 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 
-WIDTH = 300             # logo width in lores pixels
-SUPERSAMPLE = 4         # rasterise at 4x, then take a majority per pixel
+WIDTH = 600             # logo width in hires pixels
+ASPECT = 2              # two horizontal pixels per non-interlaced line
+SUPERSAMPLE = 4         # samples per artwork pixel in each dimension
 SRC_X0, SRC_X1, SRC_Y0, SRC_Y1 = 6.0, 614.0, 12.0, 118.0   # artwork crop
 
 # Geometry in artwork pixels: faces run from y=16 to y=98, the extrusion is
@@ -39,7 +40,8 @@ OUTLINE = 2.0           # black outline around face and extrusion
 BEVEL = 4.5             # bevel band inside the face edge
 GAP = 0.9               # black line between a face and its extrusion
 
-CLASS_BG, CLASS_OUTLINE, CLASS_FACE, CLASS_LIGHT, CLASS_DARK, CLASS_EXTRUSION = range(6)
+CLASS_BG = 0
+CLASS_FACE, CLASS_LIGHT, CLASS_DARK, CLASS_EXTRUSION = range(2, 6)
 CLASSES = 6
 COLOUR_PENS = (CLASS_FACE, CLASS_LIGHT, CLASS_DARK, CLASS_EXTRUSION)
 
@@ -69,11 +71,12 @@ GLYPHS = [C, O, P, shift(P, 64), E, R, L, I, N, shift(E, 274)]
 
 
 def render():
-    """Return the logo as an array of colour classes, WIDTH pixels wide."""
+    """Count the subsamples covered by each pen in each hires pixel."""
     scale = WIDTH / (SRC_X1 - SRC_X0)
-    height = int(np.ceil((SRC_Y1 - SRC_Y0) * scale))
+    height = int(np.ceil((SRC_Y1 - SRC_Y0) * scale / ASPECT))
     k = scale * SUPERSAMPLE
-    w, h = WIDTH * SUPERSAMPLE, height * SUPERSAMPLE
+    # Keep the bevel distances in square artwork pixels until downsampling.
+    w, h = WIDTH * SUPERSAMPLE, height * SUPERSAMPLE * ASPECT
     out = np.zeros((h, w), np.uint8)
 
     def mask(parts):
@@ -100,7 +103,7 @@ def render():
         solid = face.copy()
         for t in range(1, depth + 1):
             solid[t:] |= face[:-t]
-        out[ndimage.distance_transform_edt(~solid) <= OUTLINE * k] = CLASS_OUTLINE
+        out[ndimage.distance_transform_edt(~solid) <= OUTLINE * k] = CLASS_BG
         under = face.copy()
         for t in range(1, gap + 1):
             under[t:] |= face[:-t]
@@ -113,10 +116,10 @@ def render():
         out[band & lit] = CLASS_LIGHT
         out[band & ~lit] = CLASS_DARK
 
-    blocks = out.reshape(height, SUPERSAMPLE, WIDTH, SUPERSAMPLE)
+    blocks = out.reshape(height, SUPERSAMPLE * ASPECT, WIDTH, SUPERSAMPLE)
     blocks = blocks.transpose(0, 2, 1, 3).reshape(height, WIDTH, -1)
     counts = np.stack([(blocks == c).sum(-1) for c in range(CLASSES)], -1)
-    return counts.argmax(-1).astype(np.uint8), scale
+    return counts, scale
 
 
 def sample_colours(classes, scale, artwork):
@@ -125,8 +128,8 @@ def sample_colours(classes, scale, artwork):
     height = classes.shape[0]
     colours = np.full((height, CLASSES, 3), np.nan)
     for y in range(height):
-        sy0 = int(SRC_Y0 + y / scale)
-        sy1 = int(np.ceil(SRC_Y0 + (y + 1) / scale))
+        sy0 = int(SRC_Y0 + y * ASPECT / scale)
+        sy1 = int(np.ceil(SRC_Y0 + (y + 1) * ASPECT / scale))
         for c in COLOUR_PENS:
             acc = []
             for x in np.where(classes[y] == c)[0]:
@@ -151,55 +154,76 @@ def sample_colours(classes, scale, artwork):
     return (q[..., 0] << 8) | (q[..., 1] << 4) | q[..., 2]
 
 
-def encode_map(classes):
-    """Row opcodes: 1nnnnnnn keeps n+1 pixels of the row above,
-    0cccnnnn sets n+1 pixels to class c. Minimal op count per row."""
-    width = classes.shape[1]
-    out = bytearray()
+def encode_map(counts):
+    """Fit runs to the supersampled outline, resolving ambiguous edge pixels
+    in favour of longer runs. Only choose colours close to the winning vote.
+    A vertical or diagonal run copies the final pixels from the row above.
+    """
+    assert CLASSES <= 6
+    height, width, _ = counts.shape
+    classes = np.zeros((height, width), np.uint8)
     prev = np.zeros(width, np.uint8)
-    for row in classes:
-        same = np.zeros(width + 1, int)
-        run = np.zeros(width + 1, int)
-        for x in range(width - 1, -1, -1):
-            same[x] = same[x + 1] + 1 if row[x] == prev[x] else 0
-            run[x] = run[x + 1] + 1 if x + 1 < width and row[x + 1] == row[x] else 1
+    out = bytearray()
+    # Pen 1 is the sky. The outline uses the same black as the background.
+    solids = [(c << 4, 16, np.full(width, c)) for c in (CLASS_BG, *COLOUR_PENS)]
+    samples = SUPERSAMPLE ** 2 * ASPECT
+    for y, row in enumerate(classes):
+        # Match the zero guard pixels at either end of the decoder's row.
+        padded = np.pad(prev, ASPECT)
+        options = solids + [(0x60, 32, padded[:width]),
+                            (0x80, 32, padded[-width:]),
+                            (0xa0, 96, prev)]
+        votes = counts[y]
+        best = votes.max(axis=1)
         cost = [0] * (width + 1)
         choice = [None] * width
+        runs = [(op, limit, source, (best - votes[np.arange(width), source]).tolist())
+                for op, limit, source in options]
+        # Minimise byte cost plus lost votes from x to the end of the row.
+        # One byte costs a pixel's worth of samples. Cap the loss at each
+        # pixel so a long run cannot wipe out a sharp edge.
         for x in range(width - 1, -1, -1):
             cost[x] = 1 << 30
-            for n in range(1, min(same[x], 128) + 1):
-                if 1 + cost[x + n] < cost[x]:
-                    cost[x], choice[x] = 1 + cost[x + n], 0x80 | (n - 1)
-            for n in range(1, min(run[x], 16) + 1):
-                if 1 + cost[x + n] < cost[x]:
-                    cost[x], choice[x] = 1 + cost[x + n], (int(row[x]) << 4) | (n - 1)
+            for op, limit, source, error in runs:
+                score = samples   # cost of one opcode
+                for end in range(x, min(width, x + limit)):
+                    if error[end] > 3 * samples // 8:
+                        break
+                    score += error[end]
+                    if score + cost[end + 1] < cost[x]:
+                        cost[x] = score + cost[end + 1]
+                        choice[x] = op + end - x, source, end + 1
         x = 0
         while x < width:
-            op = choice[x]
+            op, source, end = choice[x]
             out.append(op)
-            x += (op & 0x7f) + 1 if op & 0x80 else (op & 15) + 1
+            row[x:end] = source[x:end]
+            x = end
         prev = row
-    return bytes(out)
+    return classes, bytes(out)
 
 
-def encode_colours(colours):
-    """Per row: a mask of the pens that change (bit 0 = first colour pen),
-    then each changed colour as a big endian 12-bit RGB word."""
-    out = bytearray()
-    moves = 0
-    prev = None
-    for row in colours:
-        mask = 0
-        words = bytearray()
-        for bit, c in enumerate(COLOUR_PENS):
-            if prev is None or row[c] != prev[c]:
-                mask |= 1 << bit
-                words += bytes([row[c] >> 8, row[c] & 255])
-                moves += 1
-        out.append(mask)
-        out += words
-        prev = row
-    return bytes(out), moves
+def encode_colours(classes, colours):
+    """Only emit Copper moves for visible changes to the chrome."""
+    words = []
+    previous = {}
+    for y, row in enumerate(colours):
+        moves = []
+        for c in COLOUR_PENS:
+            if c not in classes[y]:
+                continue
+            # Skip moves that only nudge one RGB4 component by one step.
+            if c in previous:
+                delta = sum(abs(((previous[c] >> n) & 15) - ((row[c] >> n) & 15))
+                            for n in (0, 4, 8))
+                if delta <= 1:
+                    continue
+            moves.append((c << 12) | int(row[c]))
+            previous[c] = row[c]
+        if moves:
+            words.append(0xf000 | y)
+            words.extend(moves)
+    return words
 
 
 def c_array(name, data):
@@ -215,10 +239,10 @@ def main():
     parser.add_argument('artwork', help='copperline-logo.png')
     args = parser.parse_args()
 
-    classes, scale = render()
+    counts, scale = render()
+    classes, logo = encode_map(counts)
     colours = sample_colours(classes, scale, args.artwork)
-    logo = encode_map(classes)
-    table, moves = encode_colours(colours)
+    table = encode_colours(classes, colours)
     height = classes.shape[0]
     crc = zlib.crc32(classes.tobytes()) & 0xffffffff
 
@@ -230,20 +254,18 @@ def main():
     out.write('#define BOOTLOGO_WIDTH      %d\n' % WIDTH)
     out.write('#define BOOTLOGO_HEIGHT     %d\n' % height)
     out.write('#define BOOTLOGO_CLASSES    %d\n' % CLASSES)
-    out.write('#define BOOTLOGO_FIRSTPEN   %d  /* first pen with per-row colours */\n'
-              % COLOUR_PENS[0])
-    out.write('#define BOOTLOGO_COLOURPENS %d\n' % len(COLOUR_PENS))
-    out.write('#define BOOTLOGO_MOVES      %d  /* colour changes in bootlogo_colours */\n'
-              % moves)
     out.write('#define BOOTLOGO_CRC        0x%08xUL  /* CRC-32 of the decoded classes */\n\n'
               % crc)
     out.write('#ifdef BOOTLOGO_DATA\n\n')
-    out.write('/* Row opcodes: 1nnnnnnn keeps n+1 pixels of the row above,\n'
-              '   0cccnnnn sets n+1 pixels to class c. */\n')
+    out.write('/* Row opcodes: 00..5f fill 1..16 pixels with the high nibble,\n'
+              '   60..7f and 80..9f copy 1..32 from x-2 or x+2 above, a0..ff copy 1..96 from above. */\n')
     out.write(c_array('bootlogo_map', logo) + '\n\n')
-    out.write('/* Per row: mask of changed colour pens, then a 12-bit RGB word for each. */\n')
-    out.write(c_array('bootlogo_colours', table) + '\n\n')
-    out.write('#endif /* BOOTLOGO_DATA */\n')
+    out.write('#endif /* BOOTLOGO_DATA */\n\n')
+    out.write('/* 0xf0yy waits for logo row yy, 0xprgb changes pen p. */\n')
+    out.write('#define BOOTLOGO_COLOURS')
+    for i in range(0, len(table), 8):
+        out.write(' \\\n    ' + ', '.join('0x%04x' % w for w in table[i:i + 8]) + ',')
+    out.write('\n')
 
 
 if __name__ == '__main__':

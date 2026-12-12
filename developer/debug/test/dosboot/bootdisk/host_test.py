@@ -125,8 +125,45 @@ static void floppy(void)
         for (x = 0; x < BOOTDISK_WIDTH; x++)
             assert(!p[y][x] == (x + cut > BOOTDISK_WIDTH - 1 + y));
 
+    /* Recessed shutter, ruled label and a band across its bottom. */
+    assert(p[6][36] == 1 && p[6][24] == 3);
+    assert(p[22][24] == 2 && p[23][24] == 3);
+    assert(p[42][24] == 2 && p[45][24] == 3);
     outline(BOOTDISK_FLOPPY);
     expect(BOOTDISK_FLOPPY);
+}
+
+/* Measure the apparent radius across the upper right, clear of the
+ * reflection. Walk from silver towards the dark edge, counting blue
+ * as half coverage. Compare squared radii in half-pixel units. */
+static void curve(WORD start, WORD step, WORD rows, WORD radius)
+{
+    UBYTE (*p)[BOOTDISK_WIDTH] = picture[BOOTDISK_CD];
+    WORD centre = BOOTDISK_WIDTH / 2;
+    WORD y, smallest = 32767, largest = 0;
+
+    for (y = 0; y < rows; y++)
+    {
+        WORD x = start, dx = 2 * start + 1 - step, dy = 2 * y + 1, r2;
+        UBYTE pen;
+
+        assert(p[centre - 1 - y][centre + start] == 3);
+        while (x >= 0 && x < centre)
+        {
+            pen = p[centre - 1 - y][centre + x];
+            if (pen < 2)
+                break;
+            dx += step * (pen == 3 ? 2 : 1);
+            x += step;
+        }
+        r2 = dx * dx + dy * dy;
+        if (r2 < smallest)
+            smallest = r2;
+        if (r2 > largest)
+            largest = r2;
+    }
+    /* Half a pixel of peak-to-peak variation near the nominal radius. */
+    assert(largest - smallest <= 4 * radius);
 }
 
 /* The CD is round, as wide as the floppy disk, with a hole in the middle. */
@@ -153,13 +190,22 @@ static void disc(void)
             /* The same shape either way up and either way round */
             assert(!p[y][x] == !p[BOOTDISK_CD_HEIGHT - 1 - y][x]);
             assert(!p[y][x] == !p[y][BOOTDISK_WIDTH - 1 - x]);
+            assert(p[y][x] == p[BOOTDISK_CD_HEIGHT - 1 - y][BOOTDISK_WIDTH - 1 - x]);
 
             solid += p[y][x] != 0;
             shiny += p[y][x] == 3;
         }
     }
     assert(2 * shiny > solid);
+    /* Opposite radial reflections stop short of the silver rim. */
+    assert(p[15][15] == 2 && p[48][48] == 2);
+    assert(p[15][48] == 3 && p[48][15] == 3);
+    assert(p[10][10] == 3 && p[53][53] == 3);
     outline(BOOTDISK_CD);
+    curve(19, 1, 18, 31);  /* outside of reflective face */
+    curve(19, -1, 9, 13);  /* hub */
+    curve(7, 1, 7, 11);    /* inner silver ring */
+    curve(7, -1, 4, 6);    /* spindle hole */
 }
 
 static UWORD vstart(UWORD pos, UWORD ctl)

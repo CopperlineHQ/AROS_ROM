@@ -29,82 +29,91 @@ const struct BootDiskRect bootdisk_floppy[BOOTDISK_FLOPPY_RECTS] =
     { 0, 62,  3, 63,  3 },
     { 1, 62,  4, 62,  4 },
     { 0, 63,  4, 63,  4 },
+    { 1, 15,  1, 48, 13 },
     { 3, 16,  1, 47, 12 },      /* shutter */
-    { 2, 32,  3, 39, 10 },
+    { 1, 32,  3, 39, 10 },
+    { 1,  7, 16, 56, 46 },
     { 3,  8, 17, 55, 46 },      /* label */
     { 2, 12, 22, 51, 22 },
     { 2, 12, 26, 51, 26 },
-    { 2, 12, 30, 51, 30 },
+    { 2, 12, 30, 40, 30 },
+    { 2,  8, 39, 55, 39 },
+    { 2,  8, 41, 55, 43 },
     { 1,  3, 41,  5, 44 },      /* write protect hole */
 };
 
 /*
- * The CD is the colour inside each of these circles around its middle,
- * from the edge in. The hole in the middle is transparent. Distances are
- * in half pixels, so the limits are four times the squared radius.
+ * Walk the concentric circles from the rim inwards. Coordinates are in
+ * half pixels, so the radius in these units is the diameter in pixels.
+ * Where silver meets the outline, a half-pixel band of blue gives the
+ * partially covered pixels an intermediate shade.
  */
-#define RING(colour, radius)    { 4 * (radius) * (radius), colour }
+#define RING(colour, diameter)  { (diameter) * (diameter), colour }
 static const struct
 {
     UWORD limit;
     UBYTE colour;
 } cd[] =
 {
-    RING(1, 32), RING(3, 31),   /* the disc */
-    RING(1, 13), RING(2, 12),   /* the hub */
-    RING(1, 5), RING(0, 4),     /* the hole */
+    RING(1, 64), RING(2, 62), RING(3, 61),   /* rim and silver face */
+    RING(2, 27), RING(1, 26), RING(2, 23),   /* hub */
+    RING(3, 22), RING(2, 12), RING(1, 11),   /* spindle ring */
+    RING(0, 8),                              /* transparent hole */
 };
 #define CD_RINGS        ((UWORD)(sizeof(cd) / sizeof(cd[0])))
-/* Light shines off the disc at the top left and the bottom right. */
-#define SHINE_FROM      (4 * 19 * 19)
-#define SHINE_TO        (4 * 21 * 21)
 
-static void Plot(UWORD (*image)[2 * BOOTDISK_HEIGHT], UWORD x, UWORD y,
-                 UWORD colour)
+/* Draw each column of a rectangle with a single mask calculation. */
+static void Column(UWORD (*image)[2 * BOOTDISK_HEIGHT], UWORD x, UWORD y,
+                   UWORD bottom, UWORD colour)
 {
     UWORD *w = &image[x >> 4][2 * y];
     UWORD bit = 0x8000 >> (x & 15);
 
-    w[0] = (colour & 1) ? w[0] | bit : w[0] & ~bit;
-    w[1] = (colour & 2) ? w[1] | bit : w[1] & ~bit;
+    do
+    {
+        w[0] = (colour & 1) ? w[0] | bit : w[0] & ~bit;
+        w[1] = (colour & 2) ? w[1] | bit : w[1] & ~bit;
+        w += 2;
+    }
+    while (y++ < bottom);
 }
 
 static void DrawFloppy(UWORD (*image)[2 * BOOTDISK_HEIGHT])
 {
     const struct BootDiskRect *r;
-    UWORD x, y;
+    UWORD x;
 
     /* The first rectangle covers the disk: every pixel is drawn. */
     for (r = bootdisk_floppy; r < bootdisk_floppy + BOOTDISK_FLOPPY_RECTS; r++)
-        for (y = r->y0; y <= r->y1; y++)
-            for (x = r->x0; x <= r->x1; x++)
-                Plot(image, x, y, r->colour);
+        for (x = r->x0; x <= r->x1; x++)
+            Column(image, x, r->y0, r->y1, r->colour);
 }
 
 static void DrawCD(UWORD (*image)[2 * BOOTDISK_HEIGHT])
 {
     UWORD x, y, i;
 
-    for (y = 0; y < BOOTDISK_CD_HEIGHT; y++)
+    /* Rings and reflections are symmetric under a half turn. */
+    for (y = 0; y < BOOTDISK_CD_HEIGHT / 2; y++)
     {
         WORD dy = 2 * y - (BOOTDISK_CD_HEIGHT - 1);
-        WORD ay = dy < 0 ? -dy : dy;
 
         for (x = 0; x < BOOTDISK_WIDTH; x++)
         {
             WORD dx = 2 * x - (BOOTDISK_WIDTH - 1);
-            WORD ax = dx < 0 ? -dx : dx;
+            WORD diagonal = dx - dy;
             UWORD d = dx * dx + dy * dy, colour = 0;
 
             for (i = 0; i < CD_RINGS && d < cd[i].limit; i++)
                 colour = cd[i].colour;
 
-            /* Across the disc, away from the edges of the quarter */
-            if (colour == 3 && d >= SHINE_FROM && d < SHINE_TO &&
-                (dx < 0) == (dy < 0) && 3 * ax > ay && 3 * ay > ax)
+            /* Keep both reflections on the face, clear of the hub and rim. */
+            if (d >= 4 * 13 * 13 && d < 4 * 29 * 29 && diagonal * diagonal < (d >> 3))
                 colour = 2;
 
-            Plot(image, x, y, colour);
+            Column(image, x, y, y, colour);
+            Column(image, BOOTDISK_WIDTH - 1 - x, BOOTDISK_CD_HEIGHT - 1 - y,
+                   BOOTDISK_CD_HEIGHT - 1 - y, colour);
         }
     }
 }
