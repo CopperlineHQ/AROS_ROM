@@ -36,12 +36,6 @@ static char rcsid[] = "$FreeBSD: src/lib/msun/src/s_cosl.c,v 1.3 2011/05/30 19:4
 #include <float.h>
 #include "math.h"
 
-#if defined(__x86_64__)
-#include "i386/ieeefp.h"
-#elif defined(__i386__)
-#include "i386/ieeefp.h"
-#endif
-
 #include "math_private.h"
 #if LDBL_MANT_DIG == 64
 #include "ld80/e_rem_pio2l.h"

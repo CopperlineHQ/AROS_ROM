@@ -27,11 +27,6 @@
 __FBSDID("$FreeBSD: src/lib/msun/src/s_roundl.c,v 1.2 2005/12/02 13:45:06 bde Exp $");
 
 #include <float.h>
-#if defined(__x86_64__)
-#include "x86_64/ieeefp.h"
-#elif defined(__i386__)
-#include "i386/ieeefp.h"
-#endif
 
 #include "fpmath.h"
 #include "math.h"

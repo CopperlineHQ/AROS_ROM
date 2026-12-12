@@ -19,7 +19,7 @@ ifeq ($(MESA_MESA_LAYOUT),old)
 include $(top_srcdir)/$(CUR_MESADIR)/Makefile.sources
 endif
 
-#MM- mesa3dgl-linklibs : mesa3d-linklib-mesa mesa3d-linklib-mesa-sse41
+#MM- mesa3dgl-linklibs : mesa3d-linklib-mesa
 
 USER_INCLUDES += \
             -iquote $(top_builddir)/src \
@@ -51,11 +51,7 @@ USER_CPPFLAGS += \
 USER_CFLAGS += $(NOWARN_FLAGS)
 USER_CXXFLAGS += $(NOWARN_FLAGS)
 
-ifeq ($(AROS_TARGET_CPU),x86_64)
-MESA_PTR_SIZE := 8
-else
 MESA_PTR_SIZE := 4
-endif
 
 ifeq ($(MESA_MESA_LAYOUT),new)
 MESA_GENERATED_C_SOURCES := \
@@ -110,16 +106,6 @@ ifeq ($(MESA_MESA_LAYOUT),old)
 MESA3D_SOURCES := $(filter-out $(MESA_GENERATED_C_SOURCES),$(PROGRAM_FILES) $(PROGRAM_NIR_FILES) $(MESA_GALLIUM_FILES))
 MESA3D_GALLIUM_CXX_SOURCES := $(filter %.cpp, $(MESA3D_SOURCES))
 MESA3D_GALLIUM_C_SOURCES := $(filter %.c, $(MESA3D_SOURCES))
-
-ifeq ($(MESA_USE_X86),TRUE)
-MESA3D_GALLIUM_ASM_SOURCES := $(filter %.S, $(X86_FILES))
-MESA3D_GALLIUM_C_SOURCES += $(filter x86/%.c, $(ASM_C_FILES))
-endif
-ifeq ($(MESA_USE_X86_64),TRUE)
-OPTIMIZATION_CFLAGS := -O3
-MESA3D_GALLIUM_ASM_SOURCES := $(filter %.S, $(X86_64_FILES))
-MESA3D_GALLIUM_C_SOURCES += $(filter x86-64/%.c, $(ASM_C_FILES))
-endif
 else
 MESA3D_GALLIUM_C_SOURCES := $(patsubst $(top_srcdir)/$(CUR_MESADIR)/%,%,$(wildcard \
             $(top_srcdir)/$(CUR_MESADIR)/main/*.c \
@@ -452,19 +438,5 @@ mesa3d-linklib-mesa-generated : $(MESA3DGL_MESA_GENERATED_C_HEADERS) $(MESA3DGL_
 #MM mesa3d-linklib-mesa : mesa3d-linklib-mesa-generated mesa3d-linklib-compiler-generated
 
 %build_linklib mmake=mesa3d-linklib-mesa libname=mesa libdir="$(top_libdir)" objdir="$(top_builddir)/$(CUR_MESADIR)" files="$(MESA3DGL_MESA_SOURCES_C)" cxxfiles="$(MESA3DGL_MESA_SOURCES_CXX)" asmfiles="$(MESA3DGL_MESA_SOURCES_ASM)"
-
-MESA3D_GALLIUM_SSE41_SOURCES :=
-
-ifeq ($(MESA_USE_SSE41),TRUE)
-MESA3D_GALLIUM_SSE41_SOURCES += $(filter %.c, $(X86_SSE41_FILES))
-TARGET_ISA_CFLAGS += -msse4.1
-TARGET_ISA_CXXFLAGS += -msse4.1
-endif
-
-MESA3DGL_MESA_SSE41_SOURCES := \
-            $(wildcard $(addprefix $(top_srcdir)/$(CUR_MESADIR)/, $(MESA3D_GALLIUM_SSE41_SOURCES)))
-MESA3DGL_MESA_SOURCES_SSE41 := $(MESA3DGL_MESA_SSE41_SOURCES:.c=)
-
-%build_linklib mmake=mesa3d-linklib-mesa-sse41 libname=mesa-sse41 libdir="$(top_libdir)" objdir="$(top_builddir)/$(CUR_MESADIR)" files="$(MESA3DGL_MESA_SOURCES_SSE41)"
 
 %common

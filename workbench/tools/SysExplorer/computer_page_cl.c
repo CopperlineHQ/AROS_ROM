@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 2013-2021, The AROS Development Team.
+    Copyright (C) 2013-2026, The AROS Development Team.
 */
 
 #include <aros/debug.h>
@@ -8,7 +8,6 @@
 
 #include <exec/memory.h>
 #include <hidd/hidd.h>
-#include <resources/hpet.h>
 #include <libraries/mui.h>
 #include <mui/NFloattext_mcc.h>
 #include <resources/processor.h>
@@ -19,7 +18,6 @@
 #include <proto/aros.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
-#include <proto/clocksource.h>
 #include <proto/kernel.h>
 #include <proto/muimaster.h>
 #include <proto/utility.h>
@@ -32,7 +30,6 @@
 #include <string.h>
 
 #include "classes.h"
-#include "cpuspecific.h"
 #include "locale.h"
 
 #include <zune/customclasses.h>
@@ -121,9 +118,6 @@ struct
 {
     { PROCESSORARCH_UNKNOWN, "<Unknown CPU Family>" },
     { PROCESSORARCH_M68K, "Motorola 68K" },
-    { PROCESSORARCH_PPC, "PowerPC" },
-    { PROCESSORARCH_X86, "x86" },
-    { PROCESSORARCH_ARM, "ARM" },
     { 0, NULL }
 };
 
@@ -211,7 +205,6 @@ static VOID ParseProcessorInformation(Object *GrpProcessors)
 
     for (i = 0; i < count; i++)
     {
-        Object  *CoreFeatLabelObj, *CoreFeatStrObj;
         UQUAD cpuspeed;
         struct TagItem cpuTags [] =
         {
@@ -272,26 +265,6 @@ static VOID ParseProcessorInformation(Object *GrpProcessors)
                 DoMethod(GrpProcessors, MUIM_Group_ExitChange);
             }
         }
-
-        char *CPUFeatureStr = AllocVec(1024, MEMF_PUBLIC);
-        PrintCPUSpecificInfo(CPUFeatureStr, 1024, i, ProcessorBase);
-        CoreFeatLabelObj = Label("Features");
-        CoreFeatStrObj = ScrollgroupObject,
-                TextFrame,
-                MUIA_Background, MUII_TextBack,
-                MUIA_Scrollgroup_Contents, (IPTR)(NFloattextObject,
-                    NoFrame,
-                    MUIA_Background, MUII_TextBack,
-                    MUIA_CycleChain, 1,
-                    MUIA_Floattext_Text, (IPTR)CPUFeatureStr,
-                End),
-            End;
-        if (DoMethod(GrpProcessors, MUIM_Group_InitChange))
-        {
-            DoMethod(GrpProcessors, OM_ADDMEMBER, CoreFeatLabelObj);
-            DoMethod(GrpProcessors, OM_ADDMEMBER, CoreFeatStrObj);
-            DoMethod(GrpProcessors, MUIM_Group_ExitChange);
-        }
     }
 }
 
@@ -332,16 +305,14 @@ char *SplitBootArgs(struct TagItem *bootinfo, char *buffer, LONG bufsize)
 static Object *ComputerWindow__OM_NEW(Class *cl, Object *self, struct opSet *msg)
 {
     Object *GrpProcessors;
-    Object *hpet_flt;
     Object *ram_flt;
     char aros_ver[12], exec_ver[12];
     char buffer[2000];
     IPTR bootldr = 0;
     IPTR args = 0;
     APTR KernelBase;
-    APTR CSBase;
 
-    static STRPTR pagetitles[5];
+    static STRPTR pagetitles[4];
     int pagecnt = 0;
 
     D(bug("[SysExplorer] %s()\n", __func__));
@@ -366,10 +337,6 @@ static Object *ComputerWindow__OM_NEW(Class *cl, Object *self, struct opSet *msg
         pagetitles[pagecnt++] = (STRPTR)_(MSG_PROCESSORS);
     }
     pagetitles[pagecnt++] = (STRPTR)_(MSG_RAM);
-    if ((CSBase = OpenResource("hpet.resource")) != NULL)
-    {
-        pagetitles[pagecnt++] = (STRPTR)_(MSG_HPET);
-    }
     pagetitles[pagecnt] = NULL;
 
     D(bug("[SysExplorer] %s: %d pages\n", __func__, pagecnt));
@@ -449,16 +416,6 @@ static Object *ComputerWindow__OM_NEW(Class *cl, Object *self, struct opSet *msg
                     End),
                 End),
             End),
-            CSBase ? Child : TAG_IGNORE, (IPTR)(VGroup,
-                Child, (IPTR)(NListviewObject,
-                    TextFrame,
-                    MUIA_Background, MUII_TextBack,
-                    MUIA_NListview_NList, (IPTR)(hpet_flt = NFloattextObject,
-                        NoFrame,
-                        MUIA_Background, MUII_TextBack,
-                    End),
-                End),
-            End),
         End),
         TAG_DONE
     );
@@ -478,35 +435,6 @@ static Object *ComputerWindow__OM_NEW(Class *cl, Object *self, struct opSet *msg
             ParseProcessorInformation(GrpProcessors);
 
         D(bug("[SysExplorer] %s: Processor Information read\n", __func__));
-
-        // high precision timers
-        *buffer = '\0';
-        bufptr = buffer;
-        bufsize = sizeof(buffer);
-
-        if (CSBase)
-        {
-            const struct Node *owner;
-            struct Node unusedtsunit =
-            {
-                .ln_Name = _(MSG_AVAILABLE)
-            };
-            ULONG i = 0;
-
-            while (bufsize > 5 && GetCSUnitAttrs(i, CLOCKSOURCE_UNIT_OWNER, &owner, TAG_DONE))
-            {
-                if (!owner)
-                    owner = &unusedtsunit;
-
-                snprintf(bufptr, bufsize, "HPET %u:\t\t%s\n", (unsigned)(++i), owner->ln_Name);
-
-                slen = strlen(bufptr);
-                bufptr += slen;
-                bufsize -= slen;
-            }
-        }
-        // we intentionally use MUIA_Floattext_Text because it copies the text
-        SET(hpet_flt, MUIA_Floattext_Text, buffer);
 
         // RAM
         *buffer = '\0';

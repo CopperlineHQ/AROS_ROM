@@ -7,7 +7,6 @@ include $(SRCDIR)/config/aros.cfg
 #MM     kernel-dos \
 #MM     kernel-dos64 \
 #MM	kernel-debug \
-#MM	kernel-m68kemu \
 #MM	kernel-fs-con \
 #MM     kernel-graphics \
 #MM     kernel-hidd-gfx \
@@ -28,8 +27,6 @@ include $(SRCDIR)/config/aros.cfg
 #MM     kernel-bluetooth-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)
 
 # This metatarget represents all includes for SDK.
-# Note that it includes also some machine-specific modules (hostlib.resource,
-# acpica.library, efi.resource, etc). This is because our SDK is universal.
 
 #MM- includes-generate : \
 #MM     kernel-kernel-includes \
@@ -41,9 +38,7 @@ include $(SRCDIR)/config/aros.cfg
 #MM     kernel-dos64-includes \
 #MM     kernel-bootloader-includes \
 #MM	kernel-debug-includes \
-#MM	kernel-efi-includes \
 #MM     kernel-hidd-includes \
-#MM	kernel-hostlib-includes \
 #MM     kernel-hidd-gfx-includes \
 #MM     kernel-hidd-input-includes \
 #MM     kernel-hidd-kbd-includes \
@@ -60,11 +55,7 @@ include $(SRCDIR)/config/aros.cfg
 #MM     kernel-hidd-pci-includes \
 #MM     kernel-battclock-includes \
 #MM     kernel-misc-includes \
-#MM	kernel-openfirmware-includes \
 #MM     kernel-processor-includes \
-#MM	kernel-acpica-sharedlib-includes \
-#MM	kernel-bestcomm-chrp-ppc-efika-includes \
-#MM	kernel-rtas-chrp-ppc-includes \
 #MM     kernel-usb-includes \
 #MM     kernel-bluetooth-includes
 
@@ -86,7 +77,6 @@ include $(SRCDIR)/config/aros.cfg
 #MM     kernel-dos \
 #MM     kernel-dos64 \
 #MM	kernel-debug \
-#MM	kernel-m68kemu \
 #MM     kernel-dosboot \
 #MM	kernel-filesystem \
 #MM     kernel-graphics \
@@ -118,7 +108,6 @@ include $(SRCDIR)/config/aros.cfg
 #MM     kernel-dos64 \
 #MM	kernel-dosboot \
 #MM	kernel-debug \
-#MM	kernel-m68kemu \
 #MM	kernel-filesystem \
 #MM	kernel-fs-ram \
 #MM     kernel-fs-con \

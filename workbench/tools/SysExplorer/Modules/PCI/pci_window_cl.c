@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 2020, The AROS Development Team.
+    Copyright (C) 2020-2026, The AROS Development Team.
 */
 
 #define MUIMASTER_YES_INLINE_STDARG
@@ -23,7 +23,6 @@
 #include <stdlib.h>
 
 #include "pci_classes.h"
-#include "cpuspecific.h"
 #include "locale.h"
 
 #include <zune/customclasses.h>

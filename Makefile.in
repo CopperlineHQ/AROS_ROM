@@ -15,17 +15,15 @@ default: all
 AROS_BUILD_HOST         ?= @aros_build_host@
 AROS_HOST_CPU           ?= @aros_host_cpu@
 AROS_HOST_ARCH          ?= @aros_host_arch@
-AROS_TARGET_CPU         ?= @aros_target_cpu@@aros_target_cpu_extra@
+AROS_TARGET_CPU         ?= @aros_target_cpu@
 AROS_TARGET_CPU_TYPE    ?= @aros_target_cpu_type@
 AROS_TARGET_CPU_MODE    ?= @aros_target_cpu_mode@
 AROS_TARGET_ARCH        ?= @aros_target_arch@
 AROS_TARGET_VARIANT     ?= @aros_target_variant@
-COLLECT-AROS32_TGT      ?= @aros_collect32_target@
 
 AMIGAOSNDKDIR           ?= $(SRCDIR)/local/NDK_3.1
 
 # normally, these variable's should go in mmake.config/globalvarfile
-export AROS_TARGET_BOOTLOADER := @aros_target_bootloader@
 export AROS_TARGET_ICONSET := @aros_target_iconset@
 export AROS_GUI_THEME := @aros_target_guitheme@
 
@@ -80,12 +78,6 @@ $(TOP)/config/make.cfg: $(SRCDIR)/config/make.cfg.in $(TOP)/config.status
 
 CONFIGUREFILES += $(TOP)/config/make.cfg
 CONFIGBUILDARCHFILES += $(TOP)/config/make.cfg
-
-$(TOP)/compiler/include/geninc.cfg: $(SRCDIR)/compiler/include/geninc.cfg.in $(TOP)/config.status
-	@+$(ECHO) "Regenerating " $(subst $(TOP)/,,$@); \
-	$(TOP)/config.status --silent --file=$@:$<
-
-CONFIGUREFILES += $(TOP)/compiler/include/geninc.cfg
 
 $(AROS_INCLUDES)/aros/config.h: $(SRCDIR)/config/config.h.in $(TOP)/config.status
 	@+$(ECHO) "Regenerating " $(subst $(TOP)/,,$@); \
@@ -174,7 +166,7 @@ parsesdkoffsets : $(PARSEOFFSETS)
 tools : makedirs gdbinit mmake $(GENMFSCRIPT) $(ARCHTOOL) $(ELF2HUNK) \
 	$(FLEXCAT) $(CREATEDTDESC) $(GENCTBL) \
 	$(ILBMTOC) $(ILBMTOICON) $(INFOINFO) \
-	$(COLLECT-AROS) $(COLLECT-AROS32_TGT) $(AFSLIB) $(COPYTOAFS) \
+	$(COLLECT-AROS) $(AFSLIB) $(COPYTOAFS) \
 	$(FD2INLINE) $(FD2PRAGMA) $(SFDC) $(SETREV) $(PARSEOFFSETS)
 	@$(NOP)
 
@@ -254,10 +246,6 @@ $(INFOINFO): $(SRCDIR)/tools/ilbmtoicon/infoinfo.c
 $(COLLECT-AROS): $(wildcard $(SRCDIR)/tools/collect-aros/*.[hc])
 	@$(ECHO) Building $(notdir $@)...
 	@$(CALL) $(MAKE) $(MKARGS) -C $(SRCDIR)/tools/collect-aros SRCDIR=$(SRCDIR) TOP=$(TOP) CAGENDIR=$(HOSTGENDIR)/tools/collect-aros
-
-$(COLLECT-AROS32): $(wildcard $(SRCDIR)/tools/collect-aros/*.[hc])
-	@$(ECHO) Building $(notdir $@)...
-	@$(CALL) $(MAKE) $(MKARGS) -C $(SRCDIR)/tools/collect-aros SRCDIR=$(SRCDIR) TOP=$(TOP) CAGENDIR=$(HOSTGENDIR)/tools/collect-aros32 COLLECTAROSBIN=$@
 
 $(FD2INLINE): $(SRCDIR)/tools/fd2inline/fd2inline.c
 	@$(ECHO) Building $(notdir $@)...

@@ -48,27 +48,12 @@ USER_CPPFLAGS   := -DEMSCRIPTEN -DHAVE_CONFIG_H
 USER_CFLAGS := -noposixc
 USER_INCLUDES := -I $(WEBPARCHSRCDIR) -I $(GENDIR)/$(CURDIR)
 
-#Uncomment the following line to enable SSE41
-#WEBP_USESSE41=yes
-ifeq ($(AROS_TARGET_CPU),x86_64)
-USER_CPPFLAGS += -DWEBP_HAVE_SSE2
-WEBP_USESSE2=yes
-ifeq ($(WEBP_USESSE41),yes)
-USER_CPPFLAGS += -DWEBP_HAVE_SSE41
-endif
-endif
-
 WEBPSYUVFILES := \
         sharpyuv/sharpyuv_cpu \
         sharpyuv/sharpyuv_csp \
         sharpyuv/sharpyuv_dsp \
         sharpyuv/sharpyuv_gamma \
         sharpyuv/sharpyuv
-
-ifeq ($(WEBP_USESSE2),yes)
-WEBPSYUVFILES += \
-        sharpyuv/sharpyuv_sse2
-endif
 
 %build_linklib mmake=datatypes-webp-linklibs-sharpyuv \
     libname=sharpyuv files="$(addprefix $(WEBPARCHSRCDIR)/,$(WEBPSYUVFILES))" \
@@ -90,36 +75,6 @@ WEBPDSPFILES += \
         src/dsp/enc \
         src/dsp/lossless_enc \
         src/dsp/ssim
-
-ifeq ($(WEBP_USESSE2),yes)
-WEBPDSPFILES += \
-        src/dsp/alpha_processing_sse2 \
-        src/dsp/dec_sse2 \
-        src/dsp/filters_sse2 \
-        src/dsp/lossless_sse2 \
-        src/dsp/rescaler_sse2 \
-        src/dsp/upsampling_sse2 \
-        src/dsp/yuv_sse2
-
-WEBPDSPFILES += \
-        src/dsp/cost_sse2 \
-        src/dsp/enc_sse2 \
-        src/dsp/lossless_enc_sse2 \
-        src/dsp/ssim_sse2
-endif
-
-ifeq ($(WEBP_USESSE41),yes)
-WEBPDSPFILES += \
-        src/dsp/alpha_processing_sse41 \
-        src/dsp/dec_sse41 \
-        src/dsp/lossless_sse41 \
-        src/dsp/upsampling_sse41 \
-        src/dsp/yuv_sse41
-
-WEBPDSPFILES += \
-        src/dsp/enc_sse41 \
-        src/dsp/lossless_enc_sse41
-endif
 
 %build_linklib mmake=datatypes-webp-linklibs-webpdsp \
     libname=webpdsp files="$(addprefix $(WEBPARCHSRCDIR)/,$(WEBPDSPFILES))" \

@@ -29,7 +29,6 @@ install:	all
 	# Install example file structure for fds
 	$(INSTALL) -d $(prefix)/os-lib/fd/3rd
 	$(INSTALL) -d $(prefix)/os-lib/fd/amigaos
-	$(INSTALL) -d $(prefix)/os-lib/fd/morphos
 	$(INSTALL_DATA) $(srcdir)/README.os-lib $(prefix)/os-lib/fd/README
 
 	# Install example file structure for includes
@@ -39,10 +38,6 @@ install:	all
 		   pragma pragmas prefs proto reaction resources rexx \
 		   utility workbench; do \
 	  $(INSTALL) -d $(prefix)/os-include/amigaos/$${dir}; \
-	done
-	for dir in clib cybergraphics cybergraphx datatypes devices \
-		   emul exec powerup ppcdisslib resources; do \
-	  $(INSTALL) -d $(prefix)/os-include/morphos/$${dir}; \
 	done
 	$(INSTALL_DATA) $(srcdir)/README.os-include $(prefix)/os-include/README
 

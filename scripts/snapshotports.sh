@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Copyright © 2015, The AROS Development Team. All rights reserved.
+# Copyright (C) 2015-2026, The AROS Development Team. All rights reserved.
 # $Id$
 
 # This script simplifies the task of creating snapshots of the ports.
@@ -19,7 +19,7 @@ user="marust"
 
 copy()
 {
-    local target="$1"   # e.g. "pc-i386"
+    local target="$1"   # e.g. "amiga-m68k"
     local reldir="$2"   # e.g. "Extras/Utilities/Text
     local pack="$3"     # e.g. "Annotate"
     local from="$root/build/$target/bin/$target/AROS/$reldir/$pack"
@@ -39,7 +39,7 @@ copy()
 
 copyenv()
 {
-    local target="$1"   # e.g. "pc-i386"
+    local target="$1"   # e.g. "amiga-m68k"
     local reldir="Prefs/Env-Archive/SYS/Packages"
     local variable="$2" # e.g. "Lua"
     local from="$root/build/$target/bin/$target/AROS/$reldir/$variable"
@@ -56,7 +56,7 @@ copyenv()
 
 build()
 {
-    local target="$1"   # e.g. "pc-i386"
+    local target="$1"   # e.g. "amiga-m68k"
     local builddir="$root/build/$target"
     local arcname="AROS-$date-$target-ports"
     local bindir="$root/bin/$arcname"
@@ -155,10 +155,7 @@ if [ $# -eq 1 ] && [ "$1" == "-b" ] ; then
     echo "Update the sources"
     svn up "$srcdir" "$srcdir/contrib" "$srcdir/ports"
 
-    build pc-i386
-    build pc-x86_64
     build amiga-m68k
-    #build raspi-armhf
     exit 0
 fi
 

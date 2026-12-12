@@ -32,23 +32,7 @@
 #include <float.h>
 #include <aros/cpu.h>
 
-#if defined __x86_64__
-#   include "x86_64/_fpmath.h"
-#elif defined __i386__
-#   include "i386/_fpmath.h"
-#elif defined __mc68000__
-#   include "m68k/_fpmath.h"
-#elif defined __powerpc__
-#   include "ppc/_fpmath.h"
-#elif defined __arm__
-#   include "arm/_fpmath.h"
-#elif defined __aarch64__
-#   include "aarch64/_fpmath.h"
-#elif defined(__riscv)
-#   include "riscv/_fpmath.h"
-#else
-#   error unsupported CPU type
-#endif
+#include "m68k/_fpmath.h"
 
 union IEEEf2bits {
 	float	f;

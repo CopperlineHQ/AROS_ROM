@@ -24,23 +24,9 @@
 #define AROS_NOMINAL_HEIGHT             @aros_nominal_height@
 #define AROS_NOMINAL_DEPTH              @aros_nominal_depth@
 
-#define AROS_NESTING_SUPERVISOR         @aros_nesting_supervisor@
-
 @CLASSIC_VARIANT_DEFINE@
-@PLATFORM_EXECSMP@
-@ENABLE_EXECSMP@
-
-/* Defined when the host enforces W^X memory protection: executable
-   seglists must then be allocated as dedicated pages via
-   kernel.resource instead of from the general memory pool.          */
-@PLATFORM_EXECWXSEG@
 
 /* DEBUG options                                                        */
-
-// use atomic's to lock access when outputting debug
-#if defined(__AROSEXEC_SMP__)
-#define DEBUG_USEATOMIC
-#endif
 
 // prefix debug output with the kernel timestamp and calling task
 #define DEBUG_TIMESTAMP
@@ -50,15 +36,8 @@
 #define AROS_STACK_DEBUG                @aros_stack_debug@
 #define AROS_MODULES_DEBUG              @aros_modules_debug@
 
-#define AROS_PALM_DEBUG_HACK            @aros_palm_debug_hack@
-
 /* Misc options                                                         */
 
 #define USE_MMU                         @aros_enable_mmu@
-
-#define USE_XSHM                        @DO_XSHM_SUPPORT@
-#define USE_VIDMODE                     @DO_VIDMODE_SUPPORT@
-#define ENABLE_DBUS                     @ENABLE_DBUS@
-#define ENABLE_X11                      @ENABLE_X11@
 
 #endif /* AROS_CONFIG_H */

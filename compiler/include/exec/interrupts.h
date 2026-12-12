@@ -22,24 +22,8 @@
 #endif
 
 /* CPU-dependent struct ExceptionContext */
-#if defined __aarch64__
-#include <aros/aarch64/cpucontext.h>
-#elif defined __arm__
-#include <aros/arm/cpucontext.h>
-#elif defined __x86_64__
-#include <aros/x86_64/cpucontext.h>
-#include <aros/irqtypes.h>
-#elif defined __i386__
-#include <aros/i386/cpucontext.h>
-#include <aros/irqtypes.h>
-#elif defined __mc68000__
+#if defined __mc68000__
 #include <aros/m68k/cpucontext.h>
-#elif defined __powerpc__
-#include <aros/ppc/cpucontext.h>
-#elif defined(__riscv) && (__riscv_xlen == 64)
-#include <aros/riscv64/cpucontext.h>
-#elif defined __riscv
-#include <aros/riscv/cpucontext.h>
 #else
 #error unsupported CPU type
 #endif

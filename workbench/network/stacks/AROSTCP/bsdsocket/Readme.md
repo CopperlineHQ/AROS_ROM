@@ -33,8 +33,8 @@ library and use the Berkeley socket API (`socket`/`bind`/`connect`/`send`/`recv`
 | `api/`      | The `bsdsocket.library` API surface: syscall layer (`amiga_syscalls.c`, `amiga_sendrecv.c`), library open/close/dispatch (`amiga_api.c`, `amiga_libcalls.c`, `amiga_generic*.c`), the resolver (`res_*.c`, `gethostnamadr.c`, `getxbyy.c`), address/interface helpers (`getifaddrs.c`, `if_name*`, `inet_*`), and the Roadshow/Miami compatibility APIs (`amiga_roadshow.c`, `miami_api.c`). |
 | `kern/`     | Kernel glue and the socket layer: `uipc_socket*.c` (socket layer), `uipc_mbuf.c` (mbufs), `kern_malloc.c` (pooled allocator), `kern_synch.c` (`spl`/`tsleep`/`wakeup`), `subr_prf.c` (kernel `printf`/`log`), `amiga_main.c` (daemon init), configuration/ARexx/GUI/DHCP integration (`amiga_config.c`, `amiga_rexx.c`, `amiga_gui.c`, `amiga_dhcp.c`), name database (`amiga_netdb.c`), access control (`accesscontrol.c`). |
 | `net/`      | Link and routing layer: routing (`route.c`, `radix.c`, `rtsock.c`), interfaces (`if.c`, `if_loop.c`), the SANA-II driver interface (`if_sana.c`, `sana2arp.c`, `sana2*.c`), the 6in4 IPv6-in-IPv4 tunnel pseudo-interface (`if_stf.c`), BPF (`bpf*.c`), packet filter hooks (`pfil.c`, `ipfilter.c`), and the software-interrupt queue (`netisr.c`). |
-| `netinet/`  | IPv4 and the (dual-stack) TCP engine: `ip_input.c`/`ip_output.c`/`ip_icmp.c`, `in.c`/`in_pcb.c`/`in_proto.c`, IGMPv2 host membership (`igmp.c`), the TCP engine (`tcp_input.c`, `tcp_output.c`, `tcp_subr.c`, `tcp_usrreq.c`, `tcp_timer.c`), the SYN cache (`tcp_syncache.c`), congestion control (`tcp_cc_newreno.c`, `tcp_cc_cubic.c`, `tcp_cc.h`), UDP (`udp_usrreq.c`), raw IP (`raw_ip.c`), and the Internet checksum (`in_cksum.c` / `in_cksum_sse2.c` / `in_cksum_neon.c`). |
-| `netinet6/` | IPv6 (KAME-derived): `ip6_input.c`/`ip6_output.c`, `icmp6.c`, neighbour discovery (`nd6.c`, `nd6_nbr.c`, `nd6_rtr.c`), MLD (`mld6.c`), `in6.c`/`in6_pcb.c`/`in6_proto.c`, UDP6 (`udp6_usrreq.c`), raw IPv6 sockets (`raw_ip6.c`), and the IPv6 checksum (`in6_cksum.c` / `in6_cksum_sse2.c` / `in6_cksum_neon.c`). |
+| `netinet/`  | IPv4 and the (dual-stack) TCP engine: `ip_input.c`/`ip_output.c`/`ip_icmp.c`, `in.c`/`in_pcb.c`/`in_proto.c`, IGMPv2 host membership (`igmp.c`), the TCP engine (`tcp_input.c`, `tcp_output.c`, `tcp_subr.c`, `tcp_usrreq.c`, `tcp_timer.c`), the SYN cache (`tcp_syncache.c`), congestion control (`tcp_cc_newreno.c`, `tcp_cc_cubic.c`, `tcp_cc.h`), UDP (`udp_usrreq.c`), raw IP (`raw_ip.c`), and the Internet checksum (`in_cksum.c`). |
+| `netinet6/` | IPv6 (KAME-derived): `ip6_input.c`/`ip6_output.c`, `icmp6.c`, neighbour discovery (`nd6.c`, `nd6_nbr.c`, `nd6_rtr.c`), MLD (`mld6.c`), `in6.c`/`in6_pcb.c`/`in6_proto.c`, UDP6 (`udp6_usrreq.c`), raw IPv6 sockets (`raw_ip6.c`), and the IPv6 checksum (`in6_cksum.c`). |
 | `sys/`, `conf/` | Local system headers and the `conf.h` build configuration (`INET6`, debug gates, compiler macros). Shared protocol headers live in `AROS/workbench/network/common/include`. |
 
 ---
@@ -641,7 +641,7 @@ them by turns resolves neither again. The route gives the next hop and the inter
 is looked up on that interface (`nd6_nbr_lookup()`), and the prefix routes of a link are not cloned
 per neighbour. The entries are in a 64-bucket hash table (chained: 256 neighbours average 3 comparisons a lookup, 1024 on four links
 9) and one list the timer walks, at an `spl`
-like everything in Neighbour Discovery; an entry is about 62 bytes on m68k (96 on x86_64), against
+like everything in Neighbour Discovery; an entry is about 62 bytes on m68k, against
 a cloned route and its state before (about 230 and 430). An interface holds `nd6_maxnbrs` (256) at
 most (those past `ND6_MAXIFS`, with no ND state of their own, share one such count): when it is full, an entry not yet resolved (NOSTATE) or else the STALE one unused longest,
 without packets waiting and not set by hand, is taken over; with none, the new neighbour fails with
@@ -1073,16 +1073,8 @@ protocols keep up, and a device with no read request posted holds what follows. 
 
 ## 8. Checksums
 
-The Internet checksum has two implementations selected by CPU at build time (mmakefile `ifeq` on
-`AROS_TARGET_CPU`):
-
-- **x86_64:** SSE2-optimised (`in_cksum_sse2.c`, `in6_cksum_sse2.c`) — a vectorised ones-complement
-  sum with explicit inter-mbuf odd-byte handling. On x86_64 this is the only implementation built.
-- **aarch64:** NEON-optimised (`in_cksum_neon.c`, `in6_cksum_neon.c`).
-- **All other architectures** (including m68k): the portable `in_cksum.c` / `in6_cksum.c`.
-
-Both variants produce identical results across even, odd-length, odd-start-address, and multi-mbuf
-inputs. Because `struct ip6_hdr` is packed, `in6_cksum` copies `ip6_src`/`ip6_dst` into aligned
+The stack uses the portable checksums in `in_cksum.c` and `in6_cksum.c`.
+Because `struct ip6_hdr` is packed, `in6_cksum` copies `ip6_src`/`ip6_dst` into aligned
 locals before summing rather than reading them through a `u_int16_t *` taken from the header.
 
 ---
@@ -1239,8 +1231,6 @@ Properties the implementation provides:
 - **Non-blocking allocation.** `M_WAIT`/`M_WAITOK` do not block (§3.3); allocations fail with
   `ENOBUFS` once the mbuf cap (4 MB; 1 MB on m68k) or the general pool is exhausted rather than
   waiting for memory to be freed.
-- **x86_64 checksum requires SSE2.** Only the SSE2 checksum is compiled on x86_64, with no scalar
-  fallback. SSE2 is baseline on all x86_64 CPUs, so this is not a practical restriction.
 - **Multicast is host-only.** IGMP (IPv4) and MLD (IPv6) implement the group-member role only —
   there is no querier/router role and no multicast routing (mrouted). Both carry a Router Alert
   option on their reports, and receive-side `IPV6_HOPLIMIT`/`IPV6_PKTINFO` ancillary data is
@@ -1286,23 +1276,14 @@ suppressed. `netinet/in_var.h` follows this pattern to carry the IPv4 multicast 
 
 ### Build
 
-- Stack only, from the build directory (e.g. `build-linux-x86_64-gcc16`):
+- Stack only, from the build directory (e.g. `build-amiga-m68k`):
   `make workbench-network-stacks-arostcp-bsdsocket-quick`.
 - After editing shared headers (`common/include/…`) run `make network-includes-copy` first.
-- Debug tracing: `D(bug(...))` is gated by a per-file `DEBUG` that `conf.h` forces to 0. For
-  ad-hoc tracing use an unconditional `bug("...")`, which reaches the hosted `AROSBootstrap`
-  stderr.
 
 ### Test
 
 - **cunit socket tests:** `developer/debug/test/net/socket/` (`socktest.h` helpers;
   `cunit-net-{socket,tcp,udp,inet6}.c`; `tapecho.c` echo server; `v6diag.c` diagnostic). Build with
   `make test-socket-cunit` (the non-cunit `test-socket` builds only `v6diag`/`tapecho`).
-- **Hosted run:** the AROSTCP daemon must be running (it provides `bsdsocket.library` and
-  auto-configures `lo0`/`127.0.0.1`/`::1`). Install a focused `S/User-Startup` that `Run`s
-  `SYS:System/Network/AROSTCP/C/AROSTCP`, `WaitForPort AROSTCP`, runs the test, then `Shutdown`;
-  launch with `timeout N ./boot/linux/AROSBootstrap` from `bin/linux-x86_64/AROS/` (with `DISPLAY`
-  set). Restore the original `User-Startup` afterwards.
-- **External networking / ND:** requires a pre-created persistent user-owned TAP (`sudo`); the tap
-  device's `TUNSETIFF` needs `CAP_NET_ADMIN`. ND can be exercised by running AROS inside an
-  unprivileged user+net namespace (`unshare -Urn`) attached to a TAP, with an `AF_PACKET` sniffer.
+- Start the AROSTCP daemon before running socket tests. It provides
+  `bsdsocket.library` and configures the loopback interface.

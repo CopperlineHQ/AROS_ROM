@@ -1,8 +1,8 @@
-# Copyright (C) 2011-2020, The AROS Development Team. All rights reserved.
+# Copyright (C) 2011-2026, The AROS Development Team. All rights reserved.
 
 include $(SRCDIR)/config/aros.cfg
 
-FILES   := ShowConfig storage cpu_i386 cpu_arm cpu_m68k cpu_riscv
+FILES   := ShowConfig storage cpu_m68k
 EXEDIR  := $(AROS_TOOLS)
 
 #MM- workbench-tools : kernel-kernel-includes workbench-tools-showconfig

@@ -1,6 +1,5 @@
 
 include $(SRCDIR)/config/aros.cfg
-include $(TOP)/$(CURDIR)/geninc.cfg
 
 %get_archincludes modname=kernel \
     includeflag=TARGET_KERNEL_INCLUDES maindir=rom/kernel
@@ -36,7 +35,6 @@ INCSUBDIRS :=	aros				\
 		hardware			\
 		hardware/cdc			\
 		hardware/cpu			\
-		hardware/efi			\
 		hardware/pic			\
 		hardware/usb			\
 		hidd				\
@@ -104,15 +102,9 @@ INCL_DIRS     := $(foreach dir,$(INCSUBDIRS) $(INCEMPTYDIRS),$(AROS_INCLUDES)/$(
 #MM
 compiler-includes : setup $(DEST_INCLUDES) $(GEN_INCLUDES) includes-execbase_h
 
-# execbase is copied seperately, since on SMP builds we need to
-# remove some fields
-
 $(GENINCDIR)/exec/execbase.h : $(SRCDIR)/$(CURDIR)/exec/execbase.inc
 	@$(ECHO) "Copying    C   includes to $(GENINCDIR)..."
 	@$(CP) $< $@
-ifneq ($(strip $(EXECSMP)),"")
-	$(SED) -i -e 's/.*ThisTask;.*/    IPTR         SMPPrivate1;/' -e 's/.*Quantum;.*/    WORD         SMPPrivate2;/' -e 's/.*Elapsed;.*/    WORD         SMPPrivate3;/' -e 's/.*IDNestCnt;.*/    UBYTE        SMPPrivate4;/' -e 's/.*TDNestCnt;.*/    UBYTE        SMPPrivate5;/' $@
-endif
 
 $(AROS_INCLUDES)/exec/execbase.h : $(GENINCDIR)/exec/execbase.h
 	@$(ECHO) "Copying    C   includes to $(AROS_INCLUDES)..."

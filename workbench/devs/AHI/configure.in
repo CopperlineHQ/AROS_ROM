@@ -114,27 +114,6 @@ fi
 rm -f conftest.s conftest.o
 
 case $host in
- i?86be-pc-amithlon)
-  : ${CPU="i686"}
-  cflags="$target_cflags -noixemul"
-  optflags="-mcpu=${CPU} $target_optflags"
-  linkerflags="$target_ldflags -noixemul -mcpu=${CPU} -r"
-  asflags="$target_asflags ${ASDEFSYM}CPU=${CPU} ${ASDEFSYM}LITTLE_ENDIAN=1"
-  ascppflags="-DLITTLE_ENDIAN=1"
-  resident=""                                      dnl *** Not supported (yet?)
-  stripflag=""
- ;;
- i?86-*-aros)
- : ${CPU="i486"}
-  cflags="$target_cflags "
-  optflags="-m32 -march=${CPU} $target_optflags"
-  linkerflags="$target_ldflags"
-  asflags="$target_asflags ${ASDEFSYM}CPU=${CPU} ${ASDEFSYM}LITTLE_ENDIAN=1"
-  ascppflags="-DLITTLE_ENDIAN=1"
-  resident=""
-  buildhandler="true"
-  stripflag=""
- ;;
  m68k-unknown-amigaos)
   : ${CPU="68020-60"}
   cflags="$target_cflags -noixemul"
@@ -159,87 +138,8 @@ case $host in
   buildhandler="true"
   stripflag=""
  ;;
- powerpc-unknown-amigaos)
-  : ${CPU="603"}
-  AC_DEFINE([__USE_INLINE__], 1, [Use inlines])
-  AC_DEFINE([__USE_BASETYPE__], 1, [Use traditional library base type])
-  cflags="$target_cflags "
-  optflags="-mcpu=${CPU} $target_optflags"
-  linkerflags="$target_ldflags -mcpu=${CPU}"
-  asflags="$target_asflags -m${CPU} -mregnames ${ASDEFSYM}CPU=${CPU}"
-  ascppflags=""
-  resident=""                                      dnl *** Not supported (yet?)
-  stripflag=""
- ;;
- powerpc-unknown-morphos)
-  : ${CPU="603"}
-  AC_DEFINE([USE_INLINE_STDARG], 1, [Use inlines for stdarg functions])
-  cflags="$target_cflags -noixemul"
-  optflags="-mcpu=${CPU} $target_optflags"
-  linkerflags="$target_ldflags -noixemul -mcpu=${CPU}"
-  asflags="$target_asflags -m${CPU} -mregnames ${ASDEFSYM}CPU=${CPU}"
-  ascppflags=""
-  resident="-mresident32"
-  buildhandler="true"
-  stripflag=""
- ;;
- x86_64-*-aros)
- : ${CPU="x86_64"}
-  cflags="$target_cflags "
-  optflags="$target_optflags -fomit-frame-pointer"
-  linkerflags="$target_ldflags"
-  asflags="$target_asflags ${ASDEFSYM}CPU=${CPU} ${ASDEFSYM}LITTLE_ENDIAN=1 ${ASDEFSYM}x86_64=1"
-  ascppflags="-DLITTLE_ENDIAN=1"
-  resident=""
-  buildhandler="true"
-  stripflag=""
- ;;
- aarch64*-*-aros)
- : ${CPU="aarch64"}
-  cflags="$target_cflags "
-  optflags="$target_optflags -fomit-frame-pointer"
-  linkerflags="$target_ldflags"
-  asflags="$target_asflags ${ASDEFSYM}CPU=${CPU} ${ASDEFSYM}LITTLE_ENDIAN=1"
-  ascppflags="-DLITTLE_ENDIAN=1"
-  resident=""
-  buildhandler="true"
-  stripflag=""
- ;;
- arm*-*-aros)
- : ${CPU="arm"}
-  cflags="$target_cflags "
-  optflags="$target_optflags -fomit-frame-pointer"
-  linkerflags="$target_ldflags"
-  asflags="$target_asflags ${ASDEFSYM}CPU=${CPU} ${ASDEFSYM}LITTLE_ENDIAN=1"
-  ascppflags="-DLITTLE_ENDIAN=1"
-  resident=""
-  buildhandler="true"
-  stripflag=""
- ;;
- powerpc*-*-aros)
- : ${CPU="440fp"}
-  cflags="$target_cflags "
-  optflags="$target_optflags -fomit-frame-pointer"
-  linkerflags="$target_ldflags"
-  asflags="$target_asflags ${ASDEFSYM}CPU=${CPU}"
-  ascppflags=""
-  resident=""
-  buildhandler="true"
-  stripflag=""
- ;;
- riscv*-*-aros)
- : ${CPU="arm"}
-  cflags="$target_cflags "
-  optflags="$target_optflags -fomit-frame-pointer"
-  linkerflags="$target_ldflags"
-  asflags="$target_asflags ${ASDEFSYM}CPU=${CPU} ${ASDEFSYM}LITTLE_ENDIAN=1"
-  ascppflags="-DLITTLE_ENDIAN=1"
-  resident=""
-  buildhandler="true"
-  stripflag=""
- ;;
  *)
-  AC_MSG_WARN(Unknown architecture!)
+  AC_MSG_ERROR([AHI requires an m68k target])
  ;;
 esac
 
@@ -305,15 +205,6 @@ AC_SEARCH_LIBS([LayoutBase],   [raauto],,[AC_MSG_WARN(Who cares?)])
 AC_SEARCH_LIBS([MUI_NewObject],[mui],[AC_DEFINE([HAVE_LIBMUI], [1], [Define to 1 if you have the `mui' library (-lmui)])],   [AC_MSG_WARN(Who cares?)])
 AC_SUBST(HAVE_LIBMUI)
 
-dnl Checks for library functions.
-
-case $host in
- i?86be-pc-amithlon)
-  : ${CPU="i686"}
-  LIBS="-lm $LIBS" dnl *** AC_CHECK_LIBS doesn't work with -r ...?
- ;;
-esac
-
 AC_SUBST(AHI_BUILDHANDLER)
 
 dnl Checks for native driver support header files.
@@ -322,25 +213,6 @@ AC_CHECK_HEADERS( asm/io.h, HAVE_ASMIO=1, AC_MSG_WARN( "asm/io.h is missing." ))
 AC_CHECK_HEADERS( libraries/openpci.h, HAVE_OPENPCI=1, AC_MSG_WARN( "libraries/openpci.h is missing." ))
 AC_SUBST(HAVE_ASMIO)
 AC_SUBST(HAVE_OPENPCI)
-
-dnl Checks for Raspberry Pi (BCM2708) DMA resource driver support header files.
-
-AC_CHECK_HEADERS( proto/dma.h, [ AC_MSG_RESULT(DMA resource found - Raspberry Pi audio drivers will be built); HAVE_DMA_H=1],)
-AC_SUBST(HAVE_DMA_H)
-
-dnl Checks for AROS hosted driver header files.
-
-AC_CHECK_HEADERS( proto/oss.h, [ AC_MSG_RESULT(Hosted OSS Driver will be built); HAVE_OSS=1],)
-AC_SUBST(HAVE_OSS)
-
-dnl Check for AROS hosted driver support linklibs
-
-AC_CHECK_LIB(alsa-bridge, ALSA_Init,  [ AC_MSG_RESULT(Hosted Alsa Driver will be built); HAVE_ALSA=1],)
-AC_CHECK_LIB(pulseaudio-bridge, PULSEA_Init,  [ AC_MSG_RESULT(Hosted PulseAudio Driver will be built); HAVE_PULSEAUDIO=1],)
-AC_CHECK_LIB(WASAPI-bridge, WASAPI_Init,  [ AC_MSG_RESULT(Hosted WASAPI Driver will be built); HAVE_WASAPI=1],)
-AC_SUBST(HAVE_ALSA)
-AC_SUBST(HAVE_PULSEAUDIO)
-AC_SUBST(HAVE_WASAPI)
 
 dnl Checks for typedefs, structures, and compiler characteristics.
 
@@ -369,13 +241,6 @@ AC_OUTPUT(Makefile
           Drivers/EMU10kx/Makefile
           Drivers/Envy24HT/Makefile
           Drivers/Envy24/Makefile
-          Drivers/Alsa/Makefile
-          Drivers/OSS/Makefile
-          Drivers/PulseAudio/Makefile
-          Drivers/WASAPI/Makefile
-          Drivers/RPiPWM/Makefile
-          Drivers/RPiHDMI/Makefile
-          Drivers/RPiI2S/Makefile
           Drivers/NVHDMI/Makefile
           Examples/Makefile
           Examples/Device/PlayTest/Makefile

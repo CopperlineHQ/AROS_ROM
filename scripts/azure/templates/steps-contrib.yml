@@ -89,8 +89,7 @@ steps:
 - script: |
     if [ ! -f /tmp/_aros_contrib_build_failed ]; then
       # The on-disk build output directory is named after the toolchain's
-      # actual AROS_TARGET_ARCH/AROS_TARGET_CPU (e.g. "raspi-arm"), which can
-      # differ from arosbuild.name (e.g. "raspi-armhf"). Read the real values
+      # actual AROS_TARGET_ARCH/AROS_TARGET_CPU. Read the real values
       # out of the generated top-level Makefile rather than assuming they
       # match the pipeline's build name.
       AROSMAKEFILE="$(AROSBUILDDIR)/Makefile"

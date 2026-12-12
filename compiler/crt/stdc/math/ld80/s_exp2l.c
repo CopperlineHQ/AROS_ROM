@@ -34,11 +34,6 @@
 #include "math.h"
 #include "math_private.h"
 
-#if defined(__x86_64__)
-#include "x86_64/ieeefp.h"
-#elif defined(__i386__)
-#include "i386/ieeefp.h"
-#endif
 
 #define	TBLBITS	7
 #define	TBLSIZE	(1 << TBLBITS)

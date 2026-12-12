@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 2015-2025, The AROS Development Team. All rights reserved.
+    Copyright (C) 2015-2026, The AROS Development Team. All rights reserved.
 */
 
 #define DEBUG 0
@@ -16,16 +16,6 @@
 
 #if defined(__mc68000__)
 #include <aros/m68k/cpucontext.h>
-#elif defined(__x86_64__)
-#include <aros/x86_64/cpucontext.h>
-#elif defined(__i386__)
-#include <aros/i386/cpucontext.h>
-#elif defined(__riscv) && (__riscv_xlen == 64)
-#include <aros/riscv64/cpucontext.h>
-#elif defined(__riscv)
-#include <aros/riscv/cpucontext.h>
-#elif defined(__aarch64__)
-#include <aros/aarch64/cpucontext.h>
 #endif
 
 /*****************************************************************************
@@ -89,49 +79,14 @@
         
     while ((Tag = NextTagItem(&tagList)) != NULL)
     {
+        /* Individual register values are unavailable. Leave the caller's
+         * storage untouched and continue with the remaining tags. */
         if (Tag->ti_Tag > TaskTag_REG_General0 && Tag->ti_Tag < TaskTag_REG_FloatCount)
-        {
-            // General Purpose Registers...
-                IPTR *storeval = (IPTR *)Tag->ti_Data;
-                if (storeval && GetETask(task))
-                {
-#if defined(__x86_64__)
-                    struct ExceptionContext *regs = (struct ExceptionContext *)GetETask(task)->et_RegFrame;
-                    IPTR *regptr = (IPTR *)((IPTR)&regs->rax + ((Tag->ti_Tag - TaskTag_REG_General0) * sizeof(UQUAD)));
-                    *storeval = *regptr;
-#endif
-                }
-                continue;
-        }
-        else if (Tag->ti_Tag > TaskTag_REG_Float0 && Tag->ti_Tag < TaskTag_REG_VecCount)
-        {
-            // Floating Point Registers...
-                IPTR *storeval = (IPTR *)Tag->ti_Data;
-                if (storeval && GetETask(task))
-                {
-#if defined(__x86_64__)
-                    MMReg *regstr = (MMReg *)storeval;
-                    struct ExceptionContext *regs = (struct ExceptionContext *)GetETask(task)->et_RegFrame;
-                    MMReg *regptr = (MMReg *)((IPTR)&regs->FXSData->mm[0] + ((Tag->ti_Tag - TaskTag_REG_Float0) * sizeof(MMReg)));
-                    *regstr = *regptr;
-#endif
-                }
-                continue;
-        }
-        else if (Tag->ti_Tag > TaskTag_REG_Vec0 && Tag->ti_Tag < (TaskTag_REG_Vec0 + 0x18))
-        {
-            // Vector Registers...
-                IPTR *storeval = (IPTR *)Tag->ti_Data;
-                if (storeval && GetETask(task))
-                {
-#if defined(__x86_64__)
-                    struct ExceptionContext *regs = (struct ExceptionContext *)GetETask(task)->et_RegFrame;
-                    IPTR *regptr = (IPTR *)((IPTR)&regs->rax + ((Tag->ti_Tag - TaskTag_REG_General0) * sizeof(UQUAD)));
-                    *storeval = *regptr;
-#endif
-                }
-                continue;
-        }
+            continue;
+        if (Tag->ti_Tag > TaskTag_REG_Float0 && Tag->ti_Tag < TaskTag_REG_VecCount)
+            continue;
+        if (Tag->ti_Tag > TaskTag_REG_Vec0 && Tag->ti_Tag < (TaskTag_REG_Vec0 + 0x18))
+            continue;
 
         switch(Tag->ti_Tag)
         {
@@ -189,16 +144,6 @@
                 IPTR *storeval = (IPTR *)Tag->ti_Data;
 #if defined(__mc68000__)
                 *storeval = 16; // d0-d8/a0-a8
-#elif defined(__i386__) || defined(__x86_64__)
-                *storeval = 15; // RAX through R15
-#endif
-            }
-            break;
-        case(TaskTag_REG_GeneralSize):
-            {
-                IPTR *storeval = (IPTR *)Tag->ti_Data;
-#if defined(__i386__) || defined(__x86_64__)
-                *storeval = sizeof(IPTR);
 #endif
             }
             break;
@@ -207,8 +152,6 @@
                 IPTR *storeval = (IPTR *)Tag->ti_Data;
 #if defined(__mc68000__)
                 *storeval = 8;
-#elif defined(__i386__) || defined(__x86_64__)
-                *storeval = 8; // ST0 through ST7
 #endif
             }
             break;
@@ -217,8 +160,6 @@
                 IPTR *storeval = (IPTR *)Tag->ti_Data;
 #if defined(__mc68000__)
                 *storeval = 12; // 96bit
-#elif defined(__i386__) || defined(__x86_64__)
-                *storeval = 10; // 80bit
 #endif
             }
             break;
@@ -227,19 +168,6 @@
                 IPTR *storeval = (IPTR *)Tag->ti_Data;
 #if defined(__mc68000__)
                 *storeval = 0;
-#elif defined(__i386__) || defined(__x86_64__)
-                *storeval = 32; // X/Y/ZMM0 through X/Y/ZMM31
-#endif
-            }
-            break;
-        case(TaskTag_REG_VecSize):
-            {
-                IPTR *storeval = (IPTR *)Tag->ti_Data;
-#if defined(__i386__) || defined(__x86_64__)
-                // We only report SSE size just now.
-                *storeval = 128/8;
-                //*storeval = 256/8;
-                //*storeval = 512/8;
 #endif
             }
             break;
@@ -251,12 +179,6 @@
                     struct ExceptionContext *regs = (struct ExceptionContext *)GetETask(task)->et_RegFrame;
 #if defined(__mc68000__) 
                     *storeval = (IPTR)regs->sr;
-#elif defined(__i386__) 
-                    *storeval = (IPTR)regs->esp;
-#elif defined(__x86_64__)
-                    *storeval = (IPTR)regs->rsp;
-#elif defined(__riscv) || defined(__aarch64__)
-                    *storeval = (IPTR)regs->sp;
 #endif
                 }
             }
@@ -267,12 +189,8 @@
                 if (storeval && GetETask(task))
                 {
                     struct ExceptionContext *regs = (struct ExceptionContext *)GetETask(task)->et_RegFrame;
-#if defined(__mc68000__) || defined(__riscv) || defined(__aarch64__)
+#if defined(__mc68000__)
                     *storeval = (IPTR)regs->pc;
-#elif defined(__i386__) 
-                    *storeval = (IPTR)regs->eip;
-#elif defined(__x86_64__)
-                    *storeval = (IPTR)regs->rip;
 #endif
                 }
             }

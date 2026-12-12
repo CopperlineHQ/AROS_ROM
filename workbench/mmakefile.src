@@ -29,16 +29,7 @@ include $(SRCDIR)/config/aros.cfg
 #MM         kernel-usb-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU) \
 #MM         kernel-bluetooth-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)
 
-# These are disk-based hardware drivers.
-# By default they are built only for native targets, however you can
-# build and use them also on hosted AROS (e.g. Linux) using tunnelling PCI driver.
-
-#MM- workbench-drivers :          \
-#MM    workbench-hidds-vmwaresvga \
-#MM    workbench-hidds-amdgpu     \
-#MM    workbench-hidds-radeon	  \
-#MM    devs-monitors-intelgma     \
-#MM    workbench-hidds-nvgfx
+#MM- workbench-drivers : workbench-hidds-radeon
 
 WBSTARTUPDIR := $(AROSDIR)/WBStartup
 WBSTORAGEDIR := $(AROSDIR)/Storage

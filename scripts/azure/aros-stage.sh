@@ -19,9 +19,9 @@
 #
 # Typical local sequence (mirrors the pipeline, shared toolchain + ports):
 #     export AROSBUILDTOOLCHAINDIR=$PWD/toolchain AROSPORTSSRCSDIR=$PWD/portssources
-#     scripts/azure/aros-stage.sh toolchain --target=pc-x86_64
-#     scripts/azure/aros-stage.sh core      --target=pc-x86_64
-#     scripts/azure/aros-stage.sh contrib   --target=pc-x86_64
+#     scripts/azure/aros-stage.sh toolchain --target=amiga-m68k
+#     scripts/azure/aros-stage.sh core      --target=amiga-m68k
+#     scripts/azure/aros-stage.sh contrib   --target=amiga-m68k
 #
 set -eu
 

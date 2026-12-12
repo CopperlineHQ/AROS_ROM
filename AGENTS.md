@@ -2,8 +2,8 @@
 
 This fork focuses on classic Amiga 68k compatibility and a ROM. Bring upstream
 changes in selectively and retain their authorship and source commit references.
-Other architectures are not development targets of this fork, but their sources
-remain in the initial import while Amiga build dependencies are assessed.
+The sole target is `amiga-m68k`. Preserve the host support needed to build
+the cross-toolchain and run the host tools and tests.
 
 ## Copyright and component metadata
 

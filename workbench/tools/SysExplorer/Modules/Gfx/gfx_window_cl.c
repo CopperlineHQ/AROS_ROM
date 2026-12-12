@@ -25,7 +25,6 @@
 #include <stdlib.h>
 
 #include "gfx_classes.h"
-#include "cpuspecific.h"
 #include "locale.h"
 
 #include <zune/customclasses.h>

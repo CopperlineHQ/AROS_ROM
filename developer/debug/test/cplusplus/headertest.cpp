@@ -4,83 +4,7 @@
 
 // purpose of this test is to find out if our headers are C++ compatible
 
-// #include <acpica/acapps.h>
-// #include <acpica/acbuffer.h>
-// #include <acpica/acclib.h>
-// #include <acpica/accommon.h>
-// #include <acpica/acconfig.h>
-// #include <acpica/acconvert.h>
-// #include <acpica/acdebug.h>
-// #include <acpica/acdisasm.h>
-// #include <acpica/acdispat.h>
-// #include <acpica/acevents.h>
-// #include <acpica/acexcep.h>
-// #include <acpica/acglobal.h>
-// #include <acpica/achware.h>
-// #include <acpica/acinterp.h>
-// #include <acpica/aclocal.h>
-// #include <acpica/acmacros.h>
-// #include <acpica/acnames.h>
-// #include <acpica/acnamesp.h>
-// #include <acpica/acobject.h>
-// #include <acpica/acopcode.h>
-// #include <acpica/acoutput.h>
-// #include <acpica/acparser.h>
-// #include <acpica/acpi.h>
-// #include <acpica/acpiosxf.h>
-// #include <acpica/acpixf.h>
-// #include <acpica/acpredef.h>
-// #include <acpica/acresrc.h>
-// #include <acpica/acrestyp.h>
-// #include <acpica/acstruct.h>
-// #include <acpica/actables.h>
-// #include <acpica/actbinfo.h>
-// #include <acpica/actbl1.h>
-// #include <acpica/actbl2.h>
-// #include <acpica/actbl3.h>
-// #include <acpica/actbl.h>
-// #include <acpica/actypes.h>
-// #include <acpica/acutils.h>
-// #include <acpica/acuuid.h>
-// #include <acpica/amlcode.h>
-// #include <acpica/amlresrc.h>
-
 #include <aros/64bit.h>
-
-#ifdef __aarch64__
-#include <aros/aarch64/atomic.h>
-#include <aros/aarch64/atomic_v8.h>
-#include <aros/aarch64/cpucontext.h>
-#include <aros/aarch64/cpu.h>
-#include <aros/aarch64/fenv.h>
-#endif
-
-#ifdef __arm__
-#include <aros/arm/atomic.h>
-#include <aros/arm/atomic_v6.h>
-#include <aros/arm/atomic_v7.h>
-#include <aros/arm/cpucontext.h>
-#include <aros/arm/cpu.h>
-#include <aros/arm/cpu-thumb2.h>
-
-#include <aros/armeb/atomic.h>
-#include <aros/armeb/atomic_v6.h>
-#include <aros/armeb/atomic_v7.h>
-#include <aros/armeb/cpucontext.h>
-#include <aros/armeb/cpu.h>
-#include <aros/armeb/cpu-thumb2.h>
-#include <aros/armeb/fenv.h>
-#include <aros/armeb/fenv_soft.h>
-#include <aros/armeb/fenv_vfp.h>
-#include <aros/armeb/genmodule.h>
-#include <aros/armeb/genmodule-thumb2.h>
-
-#include <aros/arm/fenv.h>
-#include <aros/arm/fenv_soft.h>
-#include <aros/arm/fenv_vfp.h>
-#include <aros/arm/genmodule.h>
-#include <aros/arm/genmodule-thumb2.h>
-#endif
 
 #include <aros/arosbase.h>
 #include <aros/arossupportbase.h>
@@ -98,18 +22,8 @@
 #include <aros/features.h>
 #include <aros/genmodule.h>
 
-#ifdef __i386__
-#include <aros/i386/atomic.h>
-#include <aros/i386/cpucontext.h>
-#include <aros/i386/cpu.h>
-#include <aros/i386/fenv.h>
-#include <aros/i386/genmodule.h>
-#include <aros/i386/libcall.h>
-#endif
-
 #include <aros/inquire.h>
 #include <aros/io.h>
-#include <aros/irqtypes.h>
 #include <aros/kernel.h>
 #include <aros/libcall.h>
 #include <aros/locale.h>
@@ -129,12 +43,6 @@
 
 #include <aros/macros.h>
 #include <aros/mathieee64bitdefines.h>
-
-#ifdef __MORPHOS__
-#include <aros/morphos/cpu.h>
-#endif
-
-#include <aros/multiboot2.h>
 
 #include <aros/multiboot.h>
 #include <aros/oldprograms.h>
@@ -172,14 +80,6 @@
 #include <aros/posixc/ucontext.h>
 #include <aros/posixc/unistd.h>
 #include <aros/posixc/utime.h>
-
-#ifdef __powerpc__
-#include <aros/ppc/atomic.h>
-#include <aros/ppc/cpucontext.h>
-#include <aros/ppc/cpu.h>
-#include <aros/ppc/fenv.h>
-#include <aros/ppc/genmodule.h>
-#endif
 
 #include <aros/preprocessor/array/cast2iptr.hpp>
 #include <aros/preprocessor/array/cast2tagitem.hpp>
@@ -278,13 +178,6 @@
 #include <aros/types/wctype_t.h>
 #include <aros/types/wint_t.h>
 
-#ifdef __x86_64__
-#include <aros/x86_64/atomic.h>
-#include <aros/x86_64/cpucontext.h>
-#include <aros/x86_64/cpu.h>
-#include <aros/x86_64/fenv.h>
-#include <aros/x86_64/genmodule.h>
-#endif
 
 #include <arpa/ftp.h>
 #include <arpa/inet.h>
@@ -292,25 +185,8 @@
 #include <arpa/telnet.h>
 #include <arpa/tftp.h>
 
-#include <asm/aarch64/mmu.h>
-#include <asm/arm/cp15.h>
-#include <asm/arm/cpu.h>
-#include <asm/armeb/cp15.h>
-#include <asm/armeb/cpu.h>
-#include <asm/armeb/mmu.h>
-#include <asm/armeb/mx51.h>
-#include <asm/arm/mmu.h>
-#include <asm/arm/mx51.h>
 #include <asm/cpu.h>
 
-// #include <asm/i386/cpu.h>
-// #include <asm/i386/io.h>
-// #include <asm/imx51.h>
-// #include <asm/io.h>
-// #include <asm/ppc/cpu.h>
-// #include <asm/ppc/io.h>
-// #include <asm/ppc/ppc740.h>
-// #include <asm/x86_64/cpu.h>
 
 #include <bluetooth/assignednumbers.h>
 #include <bluetooth/avdtp.h>
@@ -611,7 +487,6 @@
 #include <clib/ata_protos.h>
 // #include <clib/Balance_protos.h>
 #include <clib/battclock_protos.h>
-#include <clib/bestcomm_protos.h>
 // #include <clib/Boopsi_protos.h>
 #include <clib/boopsistubs.h>
 #include <clib/bootloader_protos.h>
@@ -643,7 +518,6 @@
 #include <clib/dos_protos.h>
 // #include <clib/Dtpic_protos.h>
 #include <clib/dxtn_protos.h>
-#include <clib/efi_protos.h>
 #include <clib/execlock_protos.h>
 #include <clib/exec_protos.h>
 #include <clib/expansion_protos.h>
@@ -657,8 +531,6 @@
 #include <clib/glu_protos.h>
 #include <clib/graphics_protos.h>
 // #include <clib/Graph_protos.h>
-#include <clib/hostlib_protos.h>
-#include <clib/hpet_protos.h>
 // #include <clib/IconDrawerList_protos.h>
 // #include <clib/IconImage_protos.h>
 // #include <clib/IconList_protos.h>
@@ -698,7 +570,6 @@
 #include <clib/nonvolatile_protos.h>
 #include <clib/nvdisk_protos.h>
 #include <clib/oop_protos.h>
-#include <clib/openfirmware_protos.h>
 #include <clib/openurl_protos.h>
 // #include <clib/Palette_protos.h>
 #include <clib/partition_protos.h>
@@ -726,7 +597,6 @@
 #include <clib/reqtools_protos.h>
 #include <clib/rexxsupport_protos.h>
 #include <clib/rexxsyslib_protos.h>
-#include <clib/rtas_protos.h>
 // #include <clib/Scrollgroup_protos.h>
 #include <clib/scsi_protos.h>
 // #include <clib/Settingsgroup_protos.h>
@@ -745,9 +615,6 @@
 // #include <clib/Volumelist_protos.h>
 #include <clib/wb_protos.h>
 #include <clib/workbench_protos.h>
-#if (AROS_FLAVOUR == AROS_FLAVOUR_EMULATION)
-#include <clib/x11gfx_protos.h>
-#endif
 #include <clib/z1_protos.h>
 
 #include <c++/swappedtype.hpp>
@@ -1008,46 +875,23 @@
 #include <graphics/view.h>
 
 // #include <hardware/ahci.h>
-#include <hardware/arasan.h>
 #include <hardware/ata.h>
-#include <hardware/bcm2708_boot.h>
-#include <hardware/bcm2708.h>
 #include <hardware/blit.h>
 #include <hardware/cia.h>
 #include <hardware/cpu/cpu.h>
-#include <hardware/cpu/cpu_i386.h>
 #include <hardware/cpu/cpu_m68k.h>
-#include <hardware/cpu/cpu_mpspec.h>
 #include <hardware/cpu/memory.h>
 #include <hardware/custom.h>
-#include <hardware/efi/config.h>
-#include <hardware/efi/console.h>
-#include <hardware/efi/efi.h>
-#include <hardware/efi/runtime.h>
-#include <hardware/efi/tables.h>
 #include <hardware/intbits.h>
-#include <hardware/mmc.h>
-#include <hardware/mx51_tzic.h>
-#include <hardware/mx51_uart.h>
-#include <hardware/nvme.h>
-#include <hardware/openfirmware.h>
 #include <hardware/pci.h>
 #include <hardware/pic/pic.h>
-#include <hardware/pit.h>
-#include <hardware/pl011uart.h>
 #include <hardware/scsi.h>
-#include <hardware/sdhc.h>
 #include <hardware/uart.h>
-#include <hardware/usb2otg.h>
 #include <hardware/vbe.h>
-#include <hardware/videocore.h>
 
-// #include <hidd/acpibutton.h>
-#include <hidd/agp.h>
 #include <hidd/ahci.h>
 // #include <hidd/ata.h>
 #include <hidd/bus.h>
-#include <hidd/compositor.h>
 #include <hidd/config.h>
 #include <hidd/gallium.h>
 #include <hidd/gfx.h>
@@ -1055,14 +899,12 @@
 #include <hidd/i2c.h>
 #include <hidd/keyboard.h>
 #include <hidd/mouse.h>
-// #include <hidd/nvme.h>
 #include <hidd/parallel.h>
 #include <hidd/pci.h>
 #include <hidd/scsi.h>
 #include <hidd/serial.h>
 #include <hidd/storage.h>
 #include <hidd/system.h>
-#include <hidd/unixio.h>
 #include <hidd/usb.h>
 
 #include <inetd.h>
@@ -1077,6 +919,7 @@
 #include <interface/Hidd_Bus.h>
 #include <interface/Hidd_ChunkyBM.h>
 #include <interface/Hidd_ColorMap.h>
+#include <interface/Hidd_Compositor.h>
 #include <interface/Hidd_GC.h>
 #include <interface/Hidd_Gfx.h>
 #include <interface/Hidd.h>
@@ -1093,7 +936,6 @@
 #include <interface/Hidd_Storage.h>
 #include <interface/Hidd_StorageUnit.h>
 #include <interface/Hidd_Sync.h>
-#include <interface/Hidd_UnixIO.h>
 #include <interface/HW.h>
 // #include <interfaces/codesets.h>
 // #include <interfaces/openurl.h>
@@ -1130,7 +972,6 @@
 
 #include <libcore/compiler.h>
 
-// #include <libraries/acpica.h>
 #include <libraries/ahi_sub.h>
 #include <libraries/amigaguide.h>
 #include <libraries/arp.h>
@@ -1275,7 +1116,6 @@
 // #include <proto/Balance.h>
 #include <proto/battclock.h>
 // #include <proto/battmem.h>
-#include <proto/bestcomm.h>
 // #include <proto/Boopsi.h>
 #include <proto/bootloader.h>
 #include <proto/bsdsocket.h>
@@ -1308,7 +1148,6 @@
 #include <proto/dtclass.h>
 // #include <proto/Dtpic.h>
 #include <proto/dxtn.h>
-#include <proto/efi.h>
 #include <proto/exec.h>
 #include <proto/execlock.h>
 // #include <proto/exec_sysbase.h>
@@ -1323,8 +1162,6 @@
 #include <proto/glu.h>
 // #include <proto/Graph.h>
 #include <proto/graphics.h>
-#include <proto/hostlib.h>
-#include <proto/hpet.h>
 // #include <proto/IconDrawerList.h>
 #include <proto/icon.h>
 // #include <proto/IconImage.h>
@@ -1361,7 +1198,6 @@
 #include <proto/nonvolatile.h>
 #include <proto/nvdisk.h>
 #include <proto/oop.h>
-#include <proto/openfirmware.h>
 #include <proto/openurl.h>
 // #include <proto/Palette.h>
 #include <proto/partition.h>
@@ -1390,7 +1226,6 @@
 #include <proto/reqtools.h>
 #include <proto/rexxsupport.h>
 #include <proto/rexxsyslib.h>
-#include <proto/rtas.h>
 // #include <proto/Scrollgroup.h>
 #include <proto/scsi.h>
 // #include <proto/Settingsgroup.h>
@@ -1410,9 +1245,6 @@
 // #include <proto/Volumelist.h>
 #include <proto/wb.h>
 #include <proto/workbench.h>
-#if (AROS_FLAVOUR == AROS_FLAVOUR_EMULATION)
-#include <proto/x11gfx.h>
-#endif
 #include <proto/z1.h>
 
 #include <pthread.h>
@@ -1422,15 +1254,12 @@
 #include <resources/cia.h>
 #include <resources/clocksource.h>
 #include <resources/disk.h>
-#include <resources/efi.h>
 #include <resources/execlock.h>
 #include <resources/filesysres.h>
-#include <resources/hpet.h>
 #include <resources/isapnp.h>
 #include <resources/kernel.h>
 #include <resources/lddemon.h>
 #include <resources/misc.h>
-#include <resources/pit.h>
 #include <resources/potgo.h>
 #include <resources/processor.h>
 #include <resources/task.h>
@@ -1504,6 +1333,9 @@
 #include <zune/prefseditor.h>
 #include <zune/prefswindow.h>
 #include <zune/systemprefswindow.h>
+
+static_assert(sizeof(struct llc) == LLC_SNAPFRAMELEN, "LLC header size");
+static_assert(offsetof(struct llc, llc_class) == 4, "LLC class field offset");
 
 int main(void)
 {

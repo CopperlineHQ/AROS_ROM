@@ -6,10 +6,9 @@ AROS_ROM develops a ROM focused on classic Amiga 68k compatibility. Contribution
 should improve compatibility, reliability, memory use, ROM size, performance, or
 the tools and tests needed to verify those properties.
 
-The inherited source tree contains other targets, but this fork does not require
-feature parity with 64-bit, SMP, or other platform development. Keep Amiga hardware
-behavior in the Amiga architecture code and use the existing architecture build
-rules to select it.
+The only target is `amiga-m68k`. Keep Amiga hardware behavior in the Amiga
+architecture code and use the existing architecture build rules to select it.
+Preserve support for the hosts that build the cross-toolchain and run tests.
 
 ## Contributions
 

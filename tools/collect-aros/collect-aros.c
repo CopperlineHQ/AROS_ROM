@@ -182,8 +182,6 @@ int ldscript_defines(const char *name)
 {
     static const char * const provided[] =
     {
-        "_GLOBAL_OFFSET_TABLE_",
-        "__exidx_start", "__exidx_end",
         "__eh_frame_start", "__eh_frame_end",
         "__bss_start", "_edata", "edata", "_end",
         NULL
@@ -695,10 +693,6 @@ int main(int argc, char *argv[])
     else
         fprintf(ldscriptfile, "  .data1            0 : { *(.data1) }\n");
 #endif
-#if defined(TARGET_CPU_i386) || defined(TARGET_CPU_x86_64)
-    fwrite(LDSCRIPT_PART4C, sizeof(LDSCRIPT_PART4C) - 1, 1, ldscriptfile);
-#endif
-    fwrite(LDSCRIPT_PART4D, sizeof(LDSCRIPT_PART4D) - 1, 1, ldscriptfile);
 #ifdef TARGET_FORMAT_EXE
     fprintf(ldscriptfile, "  .eh_frame          :\n");
 #else

@@ -1,4 +1,4 @@
-#   Copyright © 1995-2025, The AROS Development Team. All rights reserved.
+#   Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 #   $Id$
 #
 #   Desc: target.cfg - an autoconf output file for make variables.
@@ -38,7 +38,6 @@ TARGET_RUST                   := @aros_enable_rust@
 TARGET_RUST_VER               := @target_rust_version@
 
 # Bootloader to use on platforms that support it
-AROS_TARGET_BOOTLOADER        := @aros_target_bootloader@
 
 TARGET_USELOGRES              := @with_log_resource@
 TARGET_UNITTESTS              := @aros_config_unittests@

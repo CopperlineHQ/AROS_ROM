@@ -17,9 +17,9 @@ ROM.
 - Add reproducible regression coverage for fixes and new features, including
   graphics, audio, input, and loading behavior where relevant.
 
-The initial import retains the complete upstream source tree and history.
-Other architecture sources remain while their relationships with the Amiga build
-are assessed; their presence does not make them development targets of this fork.
+The only build target is `amiga-m68k`. The tree includes the shared AROS
+components and host tools used to cross-compile for the Amiga. The original
+ports remain available in the upstream import history.
 
 ## Relationship with upstream
 
@@ -47,12 +47,12 @@ For an existing checkout, initialize its submodules with
 
 ## Building an Amiga ROM
 
-The inherited AROS build system uses the `amiga-m68k` target. Use GNU Make 4.0
+`configure` defaults to `amiga-m68k` and a 68000 minimum CPU. Use GNU Make 4.0
 or newer (`gmake` below), a host C/C++ toolchain, and the host dependencies
 required by AROS configure. On macOS, ensure GNU Make also provides the `make`
 command on `PATH`, because nested builds invoke it by that name.
 
-Configure and build in a separate build directory:
+Configure and build in a separate build directory.
 
 ```sh
 mkdir -p build-amiga-m68k
@@ -62,17 +62,27 @@ gmake -j8 includes
 gmake -j8 kernel-link-amiga-m68k
 ```
 
-To reuse an installed AROS m68k cross-toolchain, add
-`--with-aros-toolchain-install=/absolute/path/to/toolchain-m68k` to configure.
+Use `--with-cpu=68020` to set a different minimum CPU. The supported values
+are `68000`, `68020`, `68030`, `68040` and `68060`.
+`--enable-target-variant=classic` selects the classic variant and writes
+its output to `bin/amiga-m68k-classic`.
+
+To reuse an installed AROS m68k cross-toolchain, pass both
+`--with-aros-toolchain-install=/absolute/path/to/toolchain-m68k` and
+`--with-aros-toolchain=yes` to configure.
 Builds may download toolchain sources and other required inputs. Host-specific
 setup still follows the inherited AROS build system.
 
-The ROM images are generated beneath the build directory:
+The default build writes both ROM banks beneath the build directory.
 
 ```text
 bin/amiga-m68k/AROS/boot/amiga/aros-rom.bin
 bin/amiga-m68k/AROS/boot/amiga/aros-ext.bin
 ```
+
+Run `gmake test-host-configure` to check the target defaults, the classic
+variant and rejection of unsupported targets. The tests also run as part of
+`gmake test-host` and `gmake test-host-quick`.
 
 A successful build is only the first validation step. ROM behavior must also be
 checked with relevant Amiga software on hardware or an emulator, recording the

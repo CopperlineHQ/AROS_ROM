@@ -79,11 +79,8 @@ def detect_build_directory() -> Optional[str]:
 
     # Look for common AROS build indicators
     build_indicators = [
-        "bin/linux-x86_64/AROS",
-        "bin/pc-i386/AROS",
-        "bin/pc-x86_64/AROS",
         "bin/amiga-m68k/AROS",
-        "bin/raspi-armhf/AROS"
+        "bin/amiga-m68k-classic/AROS"
     ]
 
     # First check if we're already in a build directory
@@ -136,7 +133,7 @@ def print_directory_structure_help():
     print("   │")
     print("   └── aros-build/               # Build output directory")
     print("       ├── bin/")
-    print("       │   └── linux-x86_64/    # Target-specific builds")
+    print("       \u2502   \u2514\u2500\u2500 amiga-m68k/      # Target-specific builds")
     print("       │       └── AROS/")
     print("       │           └── Developer/")
     print("       │               └── include/  # Generated headers")
@@ -151,7 +148,7 @@ def print_directory_structure_help():
     print("   ├── mmakefile")
     print("   ├── compiler/")
     print("   ├── bin/                     # Build output")
-    print("   │   └── linux-x86_64/")
+    print("   \u2502   \u2514\u2500\u2500 amiga-m68k/")
     print("   │       └── AROS/")
     print("   │           └── Developer/")
     print("   │               └── include/")
@@ -175,14 +172,7 @@ def detect_target_architecture(build_dir: str) -> Optional[str]:
     if not os.path.exists(bin_dir):
         return None
 
-    # Common AROS target architectures
-    common_targets = [
-        "linux-x86_64",
-        "pc-x86_64",
-        "pc-i386",
-        "amiga-m68k",
-        "raspi-armhf"
-    ]
+    common_targets = ["amiga-m68k", "amiga-m68k-classic"]
 
     try:
         available_targets = os.listdir(bin_dir)
@@ -199,14 +189,7 @@ def detect_target_architecture(build_dir: str) -> Optional[str]:
 
 def get_target_triple(target_arch: str) -> str:
     """Convert AROS target architecture to clang target triple."""
-    target_map = {
-        "linux-x86_64": "x86_64-unknown-linux-gnu",
-        "pc-x86_64": "x86_64-pc-none-elf",
-        "pc-i386": "i386-pc-none-elf",
-        "amiga-m68k": "m68k-unknown-amigaos",
-        "raspi-armhf": "arm-unknown-linux-gnueabihf"
-    }
-    return target_map.get(target_arch, "x86_64-unknown-linux-gnu")
+    return "m68k-unknown-amigaos"
 
 
 def generate_config(template_path: str, build_dir: str, target_arch: str,
@@ -316,19 +299,7 @@ def interactive_mode():
     if not validate_directory(build_dir, "AROS build"):
         sys.exit(1)
 
-    # Try to auto-detect target architecture
-    detected_target = detect_target_architecture(build_dir)
-    if detected_target:
-        print(f"Auto-detected target architecture: {detected_target}")
-        use_detected_target = input("Use this target? [Y/n]: ").strip().lower()
-        if use_detected_target in ('', 'y', 'yes'):
-            target_arch = detected_target
-        else:
-            target_arch = input("Enter target architecture (e.g., linux-x86_64): ").strip()
-    else:
-        print("Could not auto-detect target architecture.")
-        print("Common targets: linux-x86_64, pc-x86_64, pc-i386, amiga-m68k")
-        target_arch = input("Enter target architecture: ").strip()
+    target_arch = detect_target_architecture(build_dir) or "amiga-m68k"
 
     # Validate target directory
     target_path = os.path.join(build_dir, "bin", target_arch)
@@ -388,8 +359,8 @@ Common Directory Structures:
 
 Examples:
   %(prog)s --interactive
-  %(prog)s --build-dir /home/user/aros-build --target linux-x86_64
-  %(prog)s -b ~/abiv1 -t pc-x86_64 -o custom.clangd
+  %(prog)s --build-dir /home/user/aros-build --target amiga-m68k
+  %(prog)s -b ~/abiv1 -t amiga-m68k-classic -o custom.clangd
   %(prog)s --help-structure  # Show detailed directory structure info
         """
     )
@@ -407,7 +378,8 @@ Examples:
 
     parser.add_argument(
         "--target", "-t",
-        help="Target architecture (e.g., linux-x86_64, pc-i386)"
+        choices=["amiga-m68k", "amiga-m68k-classic"],
+        help="Amiga m68k build target"
     )
 
     parser.add_argument(

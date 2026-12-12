@@ -3,11 +3,9 @@
 #include <exec/execbase.h>
 #include <exec/memory.h>
 #include <utility/date.h>
-#include <resources/hpet.h>
 #include <resources/processor.h>
 
 #include <proto/aros.h>
-#include <proto/clocksource.h>
 #include <proto/kernel.h>
 #include <proto/exec.h>
 #include <proto/utility.h>
@@ -20,7 +18,7 @@
 #include "storage.h"
 
 #define APPNAME "ShowConfig"
-#define VERSION "ShowConfig 0.8"
+#define VERSION "ShowConfig 0.9"
 
 const char version[] = "$VER: " VERSION " (" ADATE ")\n";
 
@@ -216,10 +214,6 @@ struct
 {
     { PROCESSORARCH_UNKNOWN, "Unknown" },
     { PROCESSORARCH_M68K, "M68K" },
-    { PROCESSORARCH_PPC, "PowerPC" },
-    { PROCESSORARCH_X86, "X86" },
-    { PROCESSORARCH_ARM, "ARM" },
-    { PROCESSORARCH_RISCV, "RISC-V" },
     { 0, NULL }
 };
 
@@ -361,26 +355,6 @@ int main()
         CSBase = (APTR)KrnGetSystemAttr(KATTR_ClockSource);
         if (CSBase != (APTR)-1)
             printf("  Kernel clock     %s\n", ((struct Node *)CSBase)->ln_Name);
-    }
-
-    CSBase = OpenResource("hpet.resource");
-    if (CSBase)
-    {
-        const struct Node *owner;
-        struct Node unusedtsunit =
-        {
-            .ln_Name = "Available for use"
-        };
-        ULONG i = 0;
-
-        while (GetCSUnitAttrs(i, CLOCKSOURCE_UNIT_OWNER, &owner, TAG_DONE))
-        {
-            if (!owner)
-                owner = &unusedtsunit;
-
-            printf("  HPET %02u          %s\n",
-                   (unsigned)(++i), owner->ln_Name);
-        }
     }
 
     PrintSectionHeader("MEMORY", TRUE);

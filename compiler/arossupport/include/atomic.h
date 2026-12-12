@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2011, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 */
 
 #ifndef AROS_ATOMIC_H
@@ -7,21 +7,10 @@
 
 #include <exec/types.h>
 
-#if defined(__i386__)
-#include <aros/i386/atomic.h>
-#elif defined(__x86_64__)
-#include <aros/x86_64/atomic.h>
-#elif defined(__powerpc__) || defined(__ppc__)
-#include <aros/ppc/atomic.h>
-#elif defined(__arm__)
-#include <aros/arm/atomic.h>
-#elif defined(__aarch64__)
-#include <aros/aarch64/atomic.h>
-#elif defined(__mc68000)
+#if defined(__mc68000)
 #include <aros/m68k/atomic.h>
 #endif
 
-/* Porting to other archs? Just define your asm atomics as above... else deadlock below will hit you! */
 #ifndef __AROS_ATOMIC_INC_L
 
 #include <proto/exec.h>
@@ -45,37 +34,6 @@
 
 #endif
 
-#ifdef __x86_64__
-/* Don't rely on sizeof(LONG) and I want it this way for now */
-
-#define __AROS_ATOMIC(__instr__, var, args...)               \
-do                                                           \
-{                                                            \
-    struct atomic_size                                       \
-    {                                                        \
-        int unsupported_atomic_size                          \
-        [                                                    \
-            (sizeof(var) != 1 &&                             \
-            sizeof(var) != 2 &&                              \
-            sizeof(var) != 4 &&                              \
-            sizeof(var) != 8) ? -1 : 1                       \
-        ];                                                   \
-    };                                                       \
-                                                             \
-    if (sizeof(var) == 1)                                    \
-        __AROS_ATOMIC_ ## __instr__ ## _B((var) , ## args);  \
-    else                                                     \
-    if (sizeof(var) == 2)                                    \
-        __AROS_ATOMIC_ ## __instr__ ## _W((var) , ## args);  \
-    else                                                     \
-    if (sizeof(var) == 4)                                    \
-        __AROS_ATOMIC_ ## __instr__ ## _L((var) , ## args);  \
-    else                                                     \
-    if (sizeof(var) == 8)                                    \
-        __AROS_ATOMIC_ ## __instr__ ## _Q((var) , ## args);  \
-} while (0)
-
-#else
 
 #define __AROS_ATOMIC(__instr__, var, args...)               \
 do                                                           \
@@ -100,7 +58,6 @@ do                                                           \
         __AROS_ATOMIC_ ## __instr__ ## _L((var) , ## args);  \
 } while (0)
 
-#endif
 
 
 #define AROS_ATOMIC_INC(var)       __AROS_ATOMIC(INC, (var))

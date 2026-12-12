@@ -1,8 +1,11 @@
 /*
-    Copyright (C) 1997-2010, The AROS Development Team. All rights reserved.
+    Copyright (C) 1997-2026, The AROS Development Team. All rights reserved.
 
     Desc: Atomic access functions to be used by macros in atomic.h.
 */
+
+#ifndef AROS_M68K_ATOMIC_H
+#define AROS_M68K_ATOMIC_H
 
 #include <proto/exec.h>
 
@@ -82,3 +85,5 @@ static inline void atomic_or_w(UWORD* p, UWORD mask)
 #define __AROS_ATOMIC_OR_B(var, mask) atomic_or_b((UBYTE *) &(var), (UBYTE)(mask))
 #define __AROS_ATOMIC_OR_W(var, mask) atomic_or_w((UWORD *) &(var), (UWORD)(mask))
 #define __AROS_ATOMIC_OR_L(var, mask) atomic_or_l((ULONG *) &(var), (ULONG)(mask))
+
+#endif /* AROS_M68K_ATOMIC_H */

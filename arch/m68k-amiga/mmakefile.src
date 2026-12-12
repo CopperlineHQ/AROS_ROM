@@ -18,5 +18,5 @@ include $(SRCDIR)/config/aros.cfg
 
 #MM- AROS-complete-amiga-m68k : AROS-amiga-m68k
 
-#MM- includes-amiga-m68k : includes-common-i386 includes-copy-amiga-m68k includes-copy
+#MM- includes-amiga-m68k : includes-copy-amiga-m68k includes-copy
 

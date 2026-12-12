@@ -42,26 +42,12 @@ for gcc in ${bindir}/*-*-gcc; do
  
  if test -d ${prefix}/${target}; then
   case "${target}" in
-   i?86be-amithlon)
-     CC="${target}-gcc -Os -fomit-frame-pointer"
-     AS="${target}-as"
-     AR="${target}-ar"
-     FD2INLINE_OS="ix86be-amithlon"
-     FIXINCLUDE="perl ${fd2inlinedir}/geninclude.pl"
-     ;;
    m68k-amigaos)
      CC="${target}-gcc -Os -fomit-frame-pointer"
      AS="${target}-as"
      AR="${target}-ar"
      FD2INLINE_OS="${target}"
      FIXINCLUDE="cat"
-     ;;
-   ppc-morphos)
-     CC="${target}-gcc -Os -fomit-frame-pointer"
-     AS="${target}-as"
-     AR="${target}-ar"
-     FD2INLINE_OS="${target}"
-     FIXINCLUDE="perl ${fd2inlinedir}/geninclude.pl"
      ;;
    *)
      FD2INLINE_OS="X"

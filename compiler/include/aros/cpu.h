@@ -1,7 +1,7 @@
 #ifndef AROS_CPU_H
 #define AROS_CPU_H
 /*
-    Copyright � 1995-2023, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
     $Id$
 
     CPU independent version of the <aros/cpu.h> header. This is the one
@@ -22,46 +22,8 @@
 #define AROS_CPU_RISCV              12
 #define AROS_CPU_RISCV64            13
 
-/* Fix up __powerpc__ definition if missing */
-#ifdef __ppc__
-#ifndef __powerpc__
-#define __powerpc__
-#endif
-#endif
-
-/*
-    Firstly, include the sub-include file for a particular CPU.
-*/
-#if defined __aarch64__ 
-#   include <aros/aarch64/cpu.h>
-#elif defined __arm__
-#   if defined __thumb2__
-#       if defined __ARMEB__
-#           include <aros/armeb/cpu-thumb2.h>
-#       else
-#           include <aros/arm/cpu-thumb2.h>
-#       endif
-#   else
-#       if defined __ARMEB__
-#           include <aros/armeb/cpu.h>
-#       else
-#           include <aros/arm/cpu.h>
-#       endif
-#   endif
-#elif defined __i386__
-#   include <aros/i386/cpu.h>
-#elif defined __mc68000__
+#if defined __mc68000__
 #   include <aros/m68k/cpu.h>
-#elif defined __MORPHOS__
-#   include <aros/morphos/cpu.h>
-#elif defined __powerpc__
-#   include <aros/ppc/cpu.h>
-#elif defined(__riscv) && (__riscv_xlen == 64)
-#   include <aros/riscv64/cpu.h>
-#elif defined __riscv
-#   include <aros/riscv/cpu.h>
-#elif defined __x86_64__
-#   include <aros/x86_64/cpu.h>
 #else
 #   error unsupported CPU type
 #endif
