@@ -50,9 +50,3 @@ include $(SRCDIR)/config/aros.cfg
 #MM    linklibs-autoinit                                        \
 #MM    linklibs-libinit                                         \
 #MM    linklibs-pthread
-
-#MM- tools-crosstools-autolibs32 :                              \
-#MM    linklibs-startup                                         \
-#MM    linklibs-autoinit32                                      \
-#MM    linklibs-arossupport32                                   \
-#MM    linklibs-amiga32

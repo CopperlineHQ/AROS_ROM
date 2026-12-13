@@ -22,11 +22,6 @@
 #include "math.h"
 #include "math_private.h"
 
-#if defined(__x86_64__)
-#include "x86_64/ieeefp.h"
-#elif defined(__i386__)
-#include "i386/ieeefp.h"
-#endif
 
 static const volatile double vzero __attribute__ ((__section__(".rodata,\"a\" " SECTIONCOMMENT))) = 0;
 

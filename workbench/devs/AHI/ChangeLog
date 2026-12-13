@@ -1,3 +1,7 @@
+2026-12-12  The AROS Development Team
+
+	* Keep m68k target configurations and remove hosted and Raspberry Pi drivers.
+
 2005-11-20  Martin Blom  <martin@blom.org>
 
 	* Released AHI 6.0. w00t!

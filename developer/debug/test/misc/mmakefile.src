@@ -14,8 +14,6 @@ FILES := \
     fsresource \
     getcpuinfo \
     helloworld \
-    hostcb \
-    hostlib \
     iffparsewrite \
     ilbmtoc \
     inquire \
@@ -27,18 +25,12 @@ FILES := \
     simplepng \
     versionlib
 
-UNIXFILES := \
-    unixio
-
 SHTESTFILES=\
     pcilist \
     true
 
 #MM- test : test-misc
 #MM- test-quick : test-misc-quick
-
-#MM- test-unix : test-misc-unix
-#MM- test-unix-quick : test-misc-unix-quick
 
 #MM  test-misc-common : includes linklibs workbench-libs-version-includes
 #MM  test-misc-sh : includes linklibs
@@ -48,9 +40,6 @@ SHTESTFILES=\
 
 %build_progs mmake=test-misc-common \
     files=$(FILES) targetdir=$(EXEDIR) uselibs="pthread"
-
-%build_progs mmake=test-misc-unix \
-    files=$(UNIXFILES) targetdir=$(EXEDIR) uselibs="pthread"
 
 USER_CPPFLAGS += -DADATE="\"$(shell date '+%d.%m.%Y')\""
 

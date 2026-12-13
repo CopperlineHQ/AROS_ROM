@@ -16,11 +16,6 @@
 #include "math_private.h"
 #include "k_sincosl.h"
 
-#if defined(__x86_64__)
-#include "x86_64/ieeefp.h"
-#elif defined(__i386__)
-#include "i386/ieeefp.h"
-#endif
 
 #include "math_private.h"
 #if LDBL_MANT_DIG == 64

@@ -1,25 +1,11 @@
 /*
-    Copyright (C) 2007-2012, The AROS Development Team. All rights reserved.
+    Copyright (C) 2007-2026, The AROS Development Team. All rights reserved.
 
     C99 floating-point environment
 */
 
 /* Use architecture-specific implementation if available */
-#if defined __i386__
-#   include <aros/i386/fenv.h>
-#elif defined __x86_64__
-#   include <aros/x86_64/fenv.h>
-#elif defined __powerpc__
-#   include <aros/ppc/fenv.h>
-#elif defined __arm__
-#   include <aros/arm/fenv.h>
-#elif defined __aarch64__
-#   include <aros/aarch64/fenv.h>
-#elif defined(__riscv) && (__riscv_xlen == 64)
-#   include <aros/riscv64/fenv.h>
-#elif defined __riscv
-#   include <aros/riscv/fenv.h>
-#elif defined __mc68000__
+#if defined __mc68000__
 #   include <aros/m68k/fenv.h>
 
 /* otherwise just use the stub implementation */

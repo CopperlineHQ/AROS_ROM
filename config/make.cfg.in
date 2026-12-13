@@ -146,9 +146,6 @@ AROS_INCLUDES                 := $(AROS_DEVELOPER)/$(AROS_DIR_INCLUDE)
 #AROS_INCLUDES                := $(AROS_SDK)/$(AROS_DIR_INCLUDE)
 AROS_ARCH_LIB                 = $(AROS_ARCH_SDK)/$(AROS_DIR_LIB)
 AROS_LIB                      := $(AROS_DEVELOPER)/$(AROS_DIR_LIB)
-ifneq ($(AROS_TARGET_CPU32),)
-AROS_LIB32                    := $(AROS_DEVELOPER)/$(AROS_DIR_LIB)32
-endif
 #AROS_LIB                     := $(AROS_SDK)/$(AROS_DIR_LIB)
 
 #DBGDIR                        := $(AROS_DEBUG)/dbg
@@ -187,7 +184,6 @@ ILBMTOICON                    := $(TOOLDIR)/ilbmtoicon$(HOST_EXE_SUFFIX)
 INFOINFO                      := $(TOOLDIR)/infoinfo$(HOST_EXE_SUFFIX)
 GENSETS                       := $(TOOLDIR)/gensets$(HOST_EXE_SUFFIX)
 COLLECT-AROS                  := $(TOOLDIR)/collect-aros$(HOST_EXE_SUFFIX)
-COLLECT-AROS32                := $(TOOLDIR)/collect-aros32$(HOST_EXE_SUFFIX)
 GENMODULE                     := $(TOOLDIR)/genmodule$(HOST_EXE_SUFFIX)
 MKAMIKEYMAP                   := $(TOOLDIR)/mkamikeymap$(HOST_EXE_SUFFIX)
 SETREV                        := $(TOOLDIR)/setrev$(HOST_EXE_SUFFIX)
@@ -195,7 +191,6 @@ SETREV                        := $(TOOLDIR)/setrev$(HOST_EXE_SUFFIX)
 RESIDENT_BEGIN                := compiler/libinit/libentry
 KICKSTART_BEGIN               := compiler/libinit/kickentry
 
-HOST_MTOOLS                   := @have_mtools@
 
 AROS_CC                       := $(TARGET_CC)
 # Use a wrapper if a real c++ compiler isnt available.
@@ -225,7 +220,6 @@ CALL                          := env AROS_HOST_ARCH=$(AROS_HOST_ARCH) \
                                      AROS_HOST_CPU=$(AROS_HOST_CPU) \
                                      AROS_TARGET_ARCH=$(AROS_TARGET_ARCH) \
                                      AROS_TARGET_CPU=$(AROS_TARGET_CPU) \
-                                     AROS_TARGET_CPU32=$(AROS_TARGET_CPU32) \
                                      AROS_TARGET_CPU_TYPE=$(AROS_TARGET_CPU_TYPE) \
                                      AROS_TARGET_CPU_MODE=$(AROS_TARGET_CPU_MODE) \
                                      AROS_TARGET_VARIANT=$(AROS_TARGET_VARIANT) \
@@ -287,26 +281,11 @@ CPPFLAGS                      = $(strip $(TARGET_CPPFLAGS))
 AFLAGS                        = $(strip $(TARGET_ISA_AFLAGS) $(USER_AFLAGS) $(CONFIG_AFLAGS))
 LDFLAGS                       = $(strip $(USER_LDFLAGS) $(TARGET_LDFLAGS))
 
-ifeq ($(AROS_TARGET_CPU),aarch64)
-# clang emits the weak __aros_libreq_<base> version marker as a non-weak
-# block-scope static; the identical copies collide across a module's objects.
-# The kickstart kobj link is a raw '$(AROS_LD) -Ur' that bypasses LDFLAGS,
-# so the flag is needed on both link paths.
-LDFLAGS                       += -Wl,--allow-multiple-definition
-KOBJ_LDFLAGS                  += --allow-multiple-definition
-endif
-
 # Target arch/CPU-specific options that we can't set in 'configure'
 # (these could be added to CFLAGS instead of using a new variable, except
 # that CFLAGS is unfortunately also passed to host and kernel compilers,
 # which might not recognise the same options)
-ifeq ($(AROS_TARGET_CPU),i386)
-    SAFETY_CFLAGS             += $(CFLAGS_NO_IPA_CP)
-else
-    ifeq ($(AROS_TARGET_CPU),m68k)
-        SAFETY_CFLAGS         += $(CFLAGS_NO_IPA_CP)
-    endif
-endif
+SAFETY_CFLAGS                 += $(CFLAGS_NO_IPA_CP)
 
 # if LTO is desired use these flags ...
 # NB: make.tmpl builds the objects individually

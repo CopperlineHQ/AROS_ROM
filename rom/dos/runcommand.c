@@ -8,8 +8,6 @@
 
 #include <proto/exec.h>
 #include <proto/dos.h>
-#define __M68KEMU_NOLIBBASE__
-#include <proto/m68kemu.h>
 
 #include <exec/memory.h>
 #include <utility/tagitem.h>
@@ -77,62 +75,21 @@
     struct StackSwapArgs args;
     UBYTE *stack;
     LONG ret;
-#if !(AROS_FLAVOUR & AROS_FLAVOUR_BINCOMPAT)
-    IPTR elfinfo = 0;
-#if !defined(__mc68000__)
-    IPTR hunkinfo = 0;
-#endif
-    struct TagItem segtags[] =
-    {
-        { GSLI_ElfHandle,       (IPTR)&elfinfo  },
-#if !defined(__mc68000__)
-        { GSLI_68KHUNK,         (IPTR)&hunkinfo },
-#endif
-        { TAG_DONE,             0               }
-    };
-#endif
     D(BOOL injected;)
     APTR seccookie = NULL;
-    struct Library *M68KEmuBase = NULL;
 
     ASSERT_VALID_PROCESS(me);
 
-#if !(AROS_FLAVOUR & AROS_FLAVOUR_BINCOMPAT)
-    D(bug("[DOS] %s: seglist @ 0x%p\n", __func__, segList);)
-    if (GetSegListInfo(segList, segtags))
-    {
-        D(bug("[DOS] %s: elfinfo == 0x%p\n", __func__, elfinfo);)
-        if (!elfinfo)
-        {
-#if !defined(__mc68000__)
-            if (hunkinfo)
-                M68KEmuBase = OpenLibrary("m68kemu.library", 0);
-            if (!M68KEmuBase)
-#endif
-            /* Segment is tracked by LoadSeg but is not ELF.
-             * Reject unsupported formats (e.g. 68k HUNK without emulator). */
-            return -1;
-        }
-    }
-    /* If GetSegListInfo returns 0, segment is not tracked by LoadSeg
-     * (e.g. internal/ROM resident command) - allow execution. */
-#endif
+    if(stacksize < PROC_STACKSIZE)
+        stacksize = PROC_STACKSIZE;
 
-    if (M68KEmuBase)
-        stack = NULL;
-    else
-    {
-        if(stacksize < PROC_STACKSIZE)
-            stacksize = PROC_STACKSIZE;
+    stack=(UBYTE *)AllocMem(stacksize,MEMF_ANY);
+    if(stack==NULL)
+        return -1;
 
-        stack=(UBYTE *)AllocMem(stacksize,MEMF_ANY);
-        if(stack==NULL)
-            return -1;
-
-        sss.stk_Lower=stack;
-        sss.stk_Upper=stack+stacksize;
-        sss.stk_Pointer = sss.stk_Upper;
-    }
+    sss.stk_Lower=stack;
+    sss.stk_Upper=stack+stacksize;
+    sss.stk_Pointer = sss.stk_Upper;
 
     oldargs=me->pr_Arguments;
     me->pr_Arguments=(STRPTR)argptr;
@@ -157,14 +114,6 @@
     if (SECURITY_ACTIVE)
         seccookie = secSetUIDBegin(segList);
 
-#if !defined(__mc68000__)
-    if (M68KEmuBase)
-    {
-        ret = RunHunk(segList, stacksize, argptr, argsize);
-        CloseLibrary(M68KEmuBase);
-    }
-    else
-#endif
     ret = NewStackSwap(&sss, CallEntry, &args);
 
     if (seccookie)
@@ -193,8 +142,7 @@
         }
     }
 
-    if (stack)
-        FreeMem(stack,stacksize);
+    FreeMem(stack,stacksize);
     
     return ret;
     

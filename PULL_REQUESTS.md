@@ -70,8 +70,8 @@ AROS itself.
 
    Preserve classic Amiga ABI details, including structure layout, alignment, register calling
    conventions, and byte order. Host tools must still work on their supported build hosts.
-   Testing other AROS architectures is useful when relevant, but is not a requirement for an
-   Amiga ROM change.
+   For build system changes, run `make test-host-configure` to check that
+   `configure` selects `amiga-m68k` by default and rejects unsupported targets.
 
 6. Keep target-specific implementations in the appropriate `arch/<target>/` code, selected by
    architecture build rules. Do not implement platform behavior with CPU conditionals in generic

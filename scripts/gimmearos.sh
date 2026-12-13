@@ -8,7 +8,7 @@
 
 # This script is public domain. Use it at your own risk.
 
-# $VER: gimmearos.sh 1.16 (18.01.2020)
+# $VER: gimmearos.sh 1.17 (12.12.2026)
 
 curdir="`pwd`"
 srcdir="aros-src"
@@ -72,16 +72,11 @@ case "$input" in
         install_pkg "apt-get install" netpbm
         install_pkg "apt-get install" autoconf
         install_pkg "apt-get install" automake
-        install_pkg "apt-get install" libx11-dev
-        install_pkg "apt-get install" libxext-dev
         install_pkg "apt-get install" libc6-dev
         install_pkg "apt-get install" liblzo2-dev
-        install_pkg "apt-get install" libxxf86vm-dev
         install_pkg "apt-get install" libpng-dev
-        install_pkg "apt-get install" libsdl1.2-dev
         install_pkg "apt-get install" byacc
         install_pkg "apt-get install" python-mako
-        install_pkg "apt-get install" libxcursor-dev
         ;;
 
     2 ) echo -e "\nInstalling prerequisites with apt-get..."
@@ -97,21 +92,12 @@ case "$input" in
         install_pkg "apt-get install" netpbm
         install_pkg "apt-get install" autoconf
         install_pkg "apt-get install" automake
-        install_pkg "apt-get install" libx11-dev
-        install_pkg "apt-get install" libxext-dev
         install_pkg "apt-get install" libc6-dev
         install_pkg "apt-get install" liblzo2-dev
-        install_pkg "apt-get install" libxxf86vm-dev
         install_pkg "apt-get install" libpng-dev
-        install_pkg "apt-get install" gcc-multilib
-        install_pkg "apt-get install" libsdl1.2-dev
         install_pkg "apt-get install" byacc
         install_pkg "apt-get install" python-mako
-        install_pkg "apt-get install" libxcursor-dev
 
-        install_pkg "apt-get install" libc6-dev-i386
-        install_pkg "apt-get install" lib32gcc1
-	install_pkg "apt-get install" libxcursor1:i386
         ;;
 
     3 ) echo -e "\nInstalling prerequisites with yum..."
@@ -234,7 +220,7 @@ do
     read input
     case "$input" in
         1 ) echo -e "\nGetting AROS V1 core with Git...\n"
-            git clone https://github.com/aros-development-team/AROS.git "$srcdir"
+            git clone --recurse-submodules https://github.com/CopperlineHQ/AROS_ROM.git "$srcdir"
             cd "$srcdir"
             git submodule update --init --recursive
             ;;
@@ -274,14 +260,7 @@ do
     echo -e "*********************"
     echo -e "* Step 3: configure *"
     echo -e "*********************"
-    echo -e   "1 .. linux-i386   (32-bit) debug"
-    echo -e   "2 .. linux-i386   (32-bit)"
-    echo -e   "3 .. linux-x86_64 (64-bit) debug"
-    echo -e   "4 .. linux-x86_64 (64-bit)"
-    echo -e   "5 .. pc-i386      (32-bit)"
-    echo -e   "6 .. pc-x86_64    (64-bit)"
-    echo -e   "7 .. amiga-m68k   (32-bit)"
-    echo -e   "8 .. raspi-armhf  (32-bit)"
+    echo -e   "1 .. amiga-m68k   (32-bit)"
     echo -e "\n9 .. Go to next step"
     echo -e   "0 .. Exit"
 
@@ -289,53 +268,11 @@ do
 
     read input
     case "$input" in
-        1 ) echo -e "\nConfiguring linux-i386 V1 with full debug...\n"
-            mkdir -p "$portsdir"
-            mkdir -p aros-linux-i386-dbg
-            cd aros-linux-i386-dbg
-            "../$srcdir/configure" --target=linux-i386 --enable-debug=all $configopts
-            ;;
-        2 ) echo -e "\nConfiguring linux-i386 V1 without debug...\n"
-            mkdir -p "$portsdir"
-            mkdir -p aros-linux-i386
-            cd aros-linux-i386
-            "../$srcdir/configure" --target=linux-i386 $configopts
-            ;;
-        3 ) echo -e "\nConfiguring linux-x86_64 V1 with full debug...\n"
-            mkdir -p "$portsdir"
-            mkdir -p aros-linux-x86_64-dbg
-            cd aros-linux-x86_64-dbg
-            "../$srcdir/configure" --target=linux-x86_64 --enable-debug=all $configopts
-            ;;
-        4 ) echo -e "\nConfiguring linux-x86_64 V1 without debug...\n"
-            mkdir -p "$portsdir"
-            mkdir -p aros-linux-x86_64
-            cd aros-linux-x86_64
-            "../$srcdir/configure" --target=linux-x86_64 $configopts
-            ;;
-        5 ) echo -e "\nConfiguring pc-i386 V1...\n"
-            mkdir -p "$portsdir"
-            mkdir -p aros-pc-i386
-            cd aros-pc-i386
-            "../$srcdir/configure" --target=pc-i386 $configopts
-            ;;
-        6 ) echo -e "\nConfiguring pc-x86_64 V1...\n"
-            mkdir -p "$portsdir"
-            mkdir -p aros-pc-x86_64
-            cd aros-pc-x86_64
-            "../$srcdir/configure" --target=pc-x86_64 $configopts
-            ;;
-        7 ) echo -e "\nConfiguring amiga-m68k V1...\n"
+        1 ) echo -e "\nConfiguring amiga-m68k V1...\n"
             mkdir -p "$portsdir"
             mkdir -p aros-amiga-m68k
             cd aros-amiga-m68k
             "../$srcdir/configure" --target=amiga-m68k --with-serial-debug=yes $configopts
-            ;;
-        8 ) echo -e "\nConfiguring raspi-armhf V1...\n"
-            mkdir -p "$portsdir"
-            mkdir -p aros-raspi-armhf
-            cd aros-raspi-armhf
-            "../$srcdir/configure" --target=raspi-armhf $configopts
             ;;
 
         0 ) exit 0
@@ -354,71 +291,14 @@ do
     echo -e "* Step 4: build *"
     echo -e "*****************"
     echo -e "\nYou can only build what you've already configured."
-    echo -e   "1 .. linux-i386   (32-bit) debug"
-    echo -e   "2 .. linux-i386   (32-bit)"
-    echo -e   "3 .. linux-x86_64 (64-bit) debug"
-    echo -e   "4 .. linux-x86_64 (64-bit)"
-    echo -e   "5 .. pc-i386      (32-bit)"
-    echo -e   "6 .. pc-x86_64    (64-bit)"
-    echo -e   "7 .. amiga-m68k   (32-bit)"
-    echo -e   "8 .. raspi-armhf  (32-bit)"
+    echo -e   "1 .. amiga-m68k   (32-bit)"
     echo -e "\n9 .. Go to next step"
     echo -e   "0 .. Exit"
     echo -e "\nEnter number and press <Enter>:"
 
     read input
     case "$input" in
-        1 ) echo -e "\nBuilding linux-i386 V1 with full debug...\n"
-            cd aros-linux-i386-dbg
-            make $makeopts
-            make $makeopts contrib
-            make $makeopts ports
-            echo -e "\nIf everything went well AROS will be available"
-            echo -e "in the directory aros-linux-i386-dbg/bin/<target>/AROS"
-            ;;
-        2 ) echo -e "\nBuilding linux-i386 V1 without debug...\n"
-            cd aros-linux-i386
-            make $makeopts
-            make $makeopts contrib
-            make $makeopts ports
-            echo -e "\nIf everything went well AROS will be available"
-            echo -e "in the directory aros-linux-i386/bin/<target>/AROS"
-            ;;
-        3 ) echo -e "\nBuilding linux-x86_64 V1 with full debug...\n"
-            cd aros-linux-x86_64-dbg
-            make $makeopts
-            make $makeopts contrib
-            make $makeopts ports
-            echo -e "\nIf everything went well AROS will be available"
-            echo -e "in the directory aros-linux-x86_64-dbg/bin/<target>/AROS"
-            ;;
-        4 ) echo -e "\nBuilding linux-x86_64 V1 without debug...\n"
-            cd aros-linux-x86_64
-            make $makeopts
-            make $makeopts contrib
-            make $makeopts ports
-            echo -e "\nIf everything went well AROS will be available"
-            echo -e "in the directory aros-linux-x86_64/bin/<target>/AROS"
-            ;;
-        5 ) echo -e "\nBuilding pc-i386 V1...\n"
-            cd aros-pc-i386
-            make $makeopts
-            make $makeopts contrib
-            make $makeopts ports
-            make $makeopts distfiles
-            echo -e "\nIf everything went well AROS will be available"
-            echo -e "in the directory aros-pc-i386/distfiles"
-            ;;
-        6 ) echo -e "\nBuilding pc-x86_64 V1...\n"
-            cd aros-pc-x86_64
-            make $makeopts
-            make $makeopts contrib
-            make $makeopts ports
-            make $makeopts distfiles
-            echo -e "\nIf everything went well AROS will be available"
-            echo -e "in the directory aros-pc-x86_64/distfiles"
-            ;;
-        7 ) echo -e "\nBuilding amiga-m68k V1...\n"
+        1 ) echo -e "\nBuilding amiga-m68k V1...\n"
             cd aros-amiga-m68k
             make $makeopts
             make $makeopts contrib
@@ -426,15 +306,6 @@ do
             make $makeopts distfiles
             echo -e "\nIf everything went well AROS will be available"
             echo -e "in the directory aros-amiga-m68k/distfiles"
-            ;;
-        8 ) echo -e "\nBuilding raspi-armhf V1...\n"
-            cd aros-raspi-armhf
-            make $makeopts
-            make $makeopts contrib
-            make $makeopts ports
-            make $makeopts distfiles
-            echo -e "\nIf everything went well AROS will be available"
-            echo -e "in the directory aros-raspi-armhf/distfiles"
             ;;
 
         0 ) exit 0

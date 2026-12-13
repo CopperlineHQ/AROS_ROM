@@ -19,8 +19,6 @@
 #include <proto/utility.h>
 #include <proto/intuition.h>
 #include <proto/graphics.h>
-#define __M68KEMU_NOLIBBASE__
-#include <proto/m68kemu.h>
 
 #include "dos_intern.h"
 #include LC_LIBDEFS_FILE
@@ -860,32 +858,8 @@ static void DosEntry(void)
         Alert(AT_DeadEnd | AG_OpenLib | AO_DOSLib);
     }
 
-#if !defined(__mc68000__)
-    /* Check if this is an m68k hunk binary and route through emulator */
-    {
-        IPTR hunkinfo = 0;
-        struct TagItem htags[] = { { GSLI_68KHUNK, (IPTR)&hunkinfo }, { TAG_DONE, 0 } };
-        if (segArray[3] && GetSegListInfo(segArray[3], htags) && hunkinfo)
-        {
-            struct Library *M68KEmuBase = OpenLibrary("m68kemu.library", 0);
-            if (M68KEmuBase) {
-                result = RunHunk(segArray[3], me->pr_StackSize, me->pr_Arguments, argSize);
-                CloseLibrary(M68KEmuBase);
-            }
-            else
-            {
-                result = RETURN_FAIL;
-                SetIoErr(ERROR_INVALID_RESIDENT_LIBRARY);
-            }
-            /* A known 68k hunk must never reach the native entry point. */
-            goto skip_native_entry;
-        }
-    }
-#endif
-
     /* Call entry point of our process, remembering stack in its pr_ReturnAddr */
     result = CallEntry(me->pr_Arguments, argSize, initialPC, me);
-skip_native_entry:
 
     /* Call user defined exit function before shutting down. */
     if (me->pr_ExitCode != NULL)

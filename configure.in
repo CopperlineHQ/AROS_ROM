@@ -31,42 +31,23 @@ CONFIG_DT=`date -u "+%d/%m/%Y %T"`
 AC_MSG_NOTICE([date/time (UTC)... $CONFIG_DT])
 
 # Check what host we are running on.
-# If a target is not suggested, we use this one.
-# Note that what we call a target, Autoconf calls a host.
 AC_CANONICAL_HOST
+m4_divert_text([HELP_CANON], [[  --target=amiga-m68k     build for the classic Amiga (default)]])
 
 # Default versions for the gnu tools we build
 default_toolchain_family=`cat ${srcdir}/config/toolchain_def`
 exp_gcc_version=`cat ${srcdir}/config/gcc_exp`
 default_llvm_version=`cat ${srcdir}/config/llvm_def`
 exp_binutils_version=`cat ${srcdir}/config/binutils_exp`
-default_grub2_version=`cat ${srcdir}/arch/all-pc/boot/grub2_def`
 default_mesagl_version=`cat ${srcdir}/workbench/libs/mesa/mesa_def`
 
-# The AROS target is slightly different to the normal GNU style
-# format. We don't have the middle part, and we reverse the order
-# of the $(CPU) and $(OS) bits.
-#
-# Don't strip the version of the target yet, it might be
-# useful on some systems.
-
+# AROS spells targets as OS-CPU. The build host is independent of the ROM.
 AC_MSG_CHECKING([for AROS style target])
-
-stripped_host_os=$host_os
-case "$host_os" in
-    darwin*)
-        stripped_host_os="darwin"
-        ;;
+case "$target" in
+    ""|amiga-m68k) target=amiga-m68k ;;
+    *) AC_MSG_ERROR([Unsupported target $target. This fork builds only amiga-m68k.]) ;;
 esac
-
-if test "$target" = "NONE" ; then
-    target=$stripped_host_os-$host_cpu
-else
-    if test "$target" = "" ; then
-        target=$stripped_host_os-$host_cpu
-    fi
-fi
-AC_MSG_RESULT($target)
+AC_MSG_RESULT([$target])
 
 # Record the build and source directories by their real paths, symlinks
 # resolved: TOP prefixes every target in the .d dependency files, and make
@@ -99,18 +80,6 @@ if test "x$IS_INSUBDIR" != "x$AROS_BUILDDIR" ; then
     fi
 fi
 
-# Parse the target field into something useful.
-changequote(<<,>>)
-target_os=`echo $target | sed 's/^\([^-].*\)-\(.*\)$/\1/'`
-target_cpu=`echo $target | sed 's/^\([^-].*\)-\(.*\)$/\2/'`
-changequote([,])
-
-# Some debug output, to be removed again.
-AC_MSG_CHECKING([for target system (debug output)])
-AC_MSG_RESULT($target_os)
-AC_MSG_CHECKING([for target cpu (debug output)])
-AC_MSG_RESULT($target_cpu)
-
 dnl --------------------------------------------------------------------
 dnl Host Configuration Section
 dnl --------------------------------------------------------------------
@@ -118,12 +87,6 @@ dnl
 dnl The idea here is to find out all the information we need about the
 dnl host. This means things like tools for building directory structures,
 dnl copying files around and the like.
-
-HOST_WANTS_X11=
-HOST_WANTS_GLX=
-HOST_WANTS_SDL=
-HOST_WANTS_DBUS=
-HOST_WANTS_DLOPEN=
 
 default_c_compilers="gcc clang cc"
 AC_ARG_WITH(c-compiler,AS_HELP_STRING([--with-c-compiler=VERSION],[Use specified c compiler for building AROS]),use_c_compiler="$withval",use_c_compiler="")
@@ -340,11 +303,6 @@ case "$host_os" in
         aros_host_arch="linux"
         aros_host_cflags="$aros_host_cflags $aros_host_cc_pipe"
 
-        if test "$aros_target_variant" = "android"; then
-            android_build_os="linux-x86"
-            android_tool="android"
-            default_android_sdk="/opt/android-sdk-linux_x86"
-        fi
         case "$host_cpu" in
             *aarch64*)
                 aros_host_cpu="aarch64"
@@ -410,11 +368,6 @@ re-running configure])])
         host_cc_elf=no
         if [[ -z ${SED+x} ]]; then
             SED="gsed";
-        fi
-        if test "$aros_target_variant" = "android"; then
-            android_build_os="darwin-x86"
-            android_tool="android"
-            default_android_sdk="/android-sdk-mac_x86"
         fi
         case "$host_cpu" in
             *aarch64*|*arm64*)
@@ -556,12 +509,6 @@ re-running configure])])
         aros_host_arch="cygwin"
         aros_host_cflags="$aros_host_cflags $aros_host_cc_pipe"
         host_cc_elf=no
-        if test "$aros_target_variant" = "android"; then
-            android_build_os="windows"
-            android_tool="android.bat"
-            default_android_sdk="/cygdrive/c/android-sdk-windows-1.6_r1"
-        fi
-
         case "$host_cpu" in
             *i?86*)
                 aros_host_cpu="i386"
@@ -577,12 +524,6 @@ re-running configure])])
         aros_host_arch="mingw32"
         aros_host_cflags="$aros_host_cflags $aros_host_cc_pipe"
         host_cc_elf=no
-        if test "$aros_target_variant" = "android"; then
-            android_build_os="windows"
-            android_tool="android.bat"
-            default_android_sdk="/c/android-sdk-windows-1.6_r1"
-        fi
-
         libpng_libextra="-lws2_32"
 
         case "$host_cpu" in
@@ -719,17 +660,15 @@ AC_SUBST(TEST, test)
 AC_SUBST(CMP, cmp)
 
 dnl ---------------------------------------------------------------------------
-dnl Look for things about the host system, good for hosted targets.
+dnl Check host system headers and functions.
 dnl ---------------------------------------------------------------------------
 
-# Check for some includes for the X11 HIDD and the kernel
 AC_CHECK_HEADERS([sys/ipc.h sys/shm.h \
     sys/mmap.h sys/mman.h sysexits.h \
     sys/statfs.h sys/statvfs.h sys/vfs.h sys/param.h \
 ])
 
 AC_CHECK_HEADERS([sys/mount.h],,,[#include <sys/param.h>])
-AC_CHECK_HEADERS([GL/glx.h],[host_feature_glx=yes],[host_feature_glx=no],)
 
 AC_CHECK_HEADERS([syscall.h],[host_header_syscall=yes],[host_header_syscall=no],)
 AC_CHECK_HEADERS([sys/syscall.h],[host_header_syssyscall=yes],[host_header_syssyscall=no],)
@@ -855,7 +794,7 @@ AC_MSG_NOTICE([Performing target configuration...])
 
 #-----------------------------------------------------------------------------
 AC_MSG_CHECKING([which prefs set to use])
-AC_ARG_WITH(aros-prefs,AS_HELP_STRING([--with-aros-prefs=PREFSSET],[Use the preferences from the set PREFSSET. Defaults to the standard AROS look, or 'classic' on m68k-amiga, which is better suited to weaker systems.]),config_prefs_set="$withval",config_prefs_set="")
+AC_ARG_WITH(aros-prefs,AS_HELP_STRING([--with-aros-prefs=PREFSSET],[Use the preferences from the set PREFSSET. Defaults to 'classic'.]),config_prefs_set="$withval",config_prefs_set="")
 if test "$config_prefs_set" != "" ; then
     msg_result=$config_prefs_set
 else
@@ -913,17 +852,8 @@ aros_target_genmap="-Wl,-Map -Xlinker"
 # Native flavour stuff
 aros_serial_debug="0"
 
-# Palm native flavour stuff
-aros_palm_debug_hack="0"
-
-# Unix flavour stuff
-aros_nesting_supervisor="0"
-
 # Collect-aros stuff: "-ius" to ignore undefined symbols
 ignore_undefined_symbols=""
-
-# Check for X11 by default
-need_x11="auto"
 
 AC_MSG_CHECKING([which toolchain family to use ...])
 AC_ARG_WITH(toolchain,AS_HELP_STRING([--with-toolchain=family],[Which toolchain family to crosscompile with (defaults to gnu)]),aros_toolchain="$withval",aros_toolchain="$default_toolchain_family")
@@ -1193,1269 +1123,98 @@ AC_MSG_RESULT($msg_result)
 aros_warn_flags="$aros_warn_flags $paranoia_flags"
 
 #-----------------------------------------------------------------------------
-AC_MSG_CHECKING([what target variant to enable])
-AC_ARG_ENABLE(target_variant,AS_HELP_STRING([--enable-target-variant=NAME],[Enable a specific target variant (default=none)]),target_variant=$enableval,target_variant="")
-if test "$target_variant" = ""; then
-    aros_target_variant=""
-    aros_target_suffix=""
-    enableval="none"
-else
-    aros_target_variant="$target_variant"
-    aros_target_suffix="-$target_variant"
-fi
-AC_MSG_RESULT($enableval)
-
-# Target variant "classic" implies aros-prefs "classic" if it is not set.
-if test "$target_variant" = "classic" -a "$config_prefs_set" = ""; then
-    config_prefs_set="classic"
-fi
-
-# So does the m68k Amiga, whichever variant it is built as: the AROS set asks
-# more of the display than those machines have to give.
-if test "$target_os" = "amiga" -a "$target_cpu" = "m68k" -a "$config_prefs_set" = ""; then
-    config_prefs_set="classic"
-fi
-
-#-----------------------------------------------------------------------------
-# Target-specific defaults. You can override then on a per-target basis.
-#
-# Bootloader name. Currently used by PC target.
-target_bootloader="none"
-PLATFORM_EXECSMP=
-ENABLE_EXECSMP=
-PLATFORM_EXECWXSEG=
-
-#-----------------------------------------------------------------------------
-# Classic variant is possible for Amiga target.
-CLASSIC_VARIANT_DEFINE=
-
-#-----------------------------------------------------------------------------
-# Additional options for some specific targets
-
+AC_ARG_ENABLE([target-variant],
+    AS_HELP_STRING([--enable-target-variant=classic],[Build the classic Amiga variant]),
+    [aros_target_variant=$enableval], [aros_target_variant=""])
 case "$aros_target_variant" in
-ios)
-    AC_MSG_CHECKING([XCode path])
-    AC_ARG_WITH(xcode,AS_HELP_STRING([--with-xcode=PATH],[Specify XCode path for iOS targets (default=/Developer).]),aros_xcode_path="$withval",aros_xcode_path="/Developer")
-    AC_MSG_RESULT($aros_xcode_path)
-
-    AC_MSG_CHECKING([what iOS SDK version to use])
-    AC_ARG_WITH(sdk-version,AS_HELP_STRING([--with-sdk-version=VERSION],[Use iOS SDK version VERSION (default=4.1).]),aros_sdk_version="$withval",aros_sdk_version="4.1")
-    AC_MSG_RESULT($aros_sdk_version)
-
-    ;;
-
-"android")
-    AC_MSG_CHECKING([Android SDK path])
-    AC_ARG_WITH(sdk,AS_HELP_STRING([--with-sdk=PATH],[Specify Android SDK path (default=$default_android_sdk).]),aros_android_sdk="$withval",aros_android_sdk=$default_android_sdk)
-    AC_MSG_RESULT($aros_android_sdk)
-
-    AC_MSG_CHECKING([Android NDK path])
-    AC_ARG_WITH(ndk,AS_HELP_STRING([--with-ndk=PATH],[Specify Android NDK path (default=none).]),aros_android_ndk="$withval",aros_android_ndk="none")
-    AC_MSG_RESULT($aros_android_ndk)
-
-    AC_MSG_CHECKING([what Android SDK version to use])
-    AC_ARG_WITH(sdk-version,AS_HELP_STRING([--with-sdk-version=LEVEL],[Use Android SDK for API LEVEL (default=12).]),aros_sdk_version="$withval",aros_sdk_version="12")
-    AC_MSG_RESULT($aros_sdk_version)
-
-    aros_android_level=android-$aros_sdk_version
-    if test ! -d $aros_android_sdk/platforms/$aros_android_level; then
-        echo "Platform $aros_android_level is not installed in your SDK"
-        echo "Use --with-sdk-version=<API level number> to select another platform version"
-        echo "You can check what plaform versions are installed in your SDK"
-        echo "by examining contents of $aros_android_sdk/platforms directory"
-        AC_MSG_ERROR([Android platform $aros_android_level is not installed])
-    fi
-
-    export PATH="$aros_android_sdk/tools:$PATH"
-    AC_PATH_PROG(android_tool, $android_tool)
-    AROS_REQUIRED(android,$android_tool)
-
-    if test "$aros_android_ndk" != "none"; then
-        AC_MSG_CHECKING([what Android NDK version to use])
-        AC_ARG_WITH(ndk-version,AS_HELP_STRING([--with-ndk-version=LEVEL],[Use Android NDK for API LEVEL (default=9).]),aros_ndk_version="$withval",aros_ndk_version="9")
-        AC_MSG_RESULT($aros_ndk_version)
-    fi
-
-    AC_PATH_PROG(ant, ant)
-    if test "$ant" = ""; then
-        AC_MSG_WARN([Apache Ant is missing, Java bootstrap can't be built automatically])
-    fi
-
-    AC_MSG_CHECKING([Build debug or release apk])
-    AC_ARG_WITH(apk-version,AS_HELP_STRING([--with-apk-version=(release|debug)],[Which version of AROSBootstrap.apk to compile. Release version needs key for signing, debug version will only run in emulator. (default=release)]),aros_android_antapk=$withval,aros_android_antapk=release)
-    if test $aros_android_antapk != release -a $aros_android_antapk != debug; then
-        AC_MSG_ERROR([apk-version has to be release or debug])
-    fi
-    AC_MSG_RESULT($aros_android_antapk)
-
-    target_extra_cfg+="$export_newline""# Android$export_newline""AROS_ANDROID_ANTAPK           := $aros_android_antapk$export_newline"
-    host_extra_cfg+="$export_newline""# Android-specific$export_newline""ANDROID                       := $android_tool$export_newline""ANT		                      := $ant$export_newline"
-    aros_target_options+="$export_newline""# Enable Android Gfx Driver$export_newline""OPT_HOST_ANDROIDGFX           := yes$export_newline"
-
-    dnl MSYS bash can't run .bat files directly, then need to be started via cmd.exe
-    if test "$host_os" = "mingw32"; then
-        android_tool="cmd //c $android_tool"
-    fi
-
-    need_dlopen="no"
-
-    ;;
-"be")
-    case "$target_cpu" in
-        *arm*)
-            aros_flavour="standcompat"
-            aros_object_format="armelfb_aros"
-            gcc_default_endian="big-endian"
-            ;;
-        *)
-            ;;
-    esac
-    ;;
+    ""|no) aros_target_variant=""; aros_target_suffix="" ;;
+    classic) aros_target_suffix="-classic" ;;
+    *) AC_MSG_ERROR([Unsupported target variant $aros_target_variant for amiga-m68k.]) ;;
 esac
 
+# The standard AROS preferences ask more of the display than an Amiga can give.
+if test -z "$config_prefs_set"; then
+    config_prefs_set="classic"
+fi
+CLASSIC_VARIANT_DEFINE=
 #-----------------------------------------------------------------------------
 # External toolchains
 kernel_tool_prefix="none"
 aros_tool_prefix="none"
-elf_tool_prefix="${target_cpu}-elf-"
+elf_tool_prefix="m68k-elf-"
 
-# Base target cpu ISA configuration switch.
-case "$target_cpu" in
-    *aarch64* | *arm64*)
-        aarch64_isa_extra="ISA_AARCH64_FLAGS             = "
-        case "$aros_toolchain" in
-            *llvm*)
-                aarch64_isa_extra+="--target=aarch64-unknown-aros -fno-pic -fno-pie "
-            ;;
-        esac
-        aarch64_isa_extra+="-mcmodel=large $""(CFLAGS_NO_OUTLINE_ATOMICS)"
-        ;;
-    *armhf*)
-        if test "$gcc_default_endian" = ""; then
-            gcc_default_endian="little-endian"
-        fi
-        arm_isa_extra="ISA_ARM_FLAGS                 = -marm -mfloat-abi=$""(GCC_CONFIG_FLOAT_ABI) -m"$gcc_default_endian
-        gcc_soft_abi=hard
-        gcc_float_abi=hard
-        ;;
-    *arm*)
-        if test "$gcc_default_endian" = ""; then
-            gcc_default_endian="little-endian"
-        fi
-        arm_isa_extra="ISA_ARM_FLAGS                 = -marm -mfloat-abi=$""(GCC_CONFIG_FLOAT_ABI) -m"$gcc_default_endian
-        gcc_soft_abi=soft
-        gcc_float_abi=softfp
-        ;;
-    *m68k*)
-        target_extra_cfg+="$export_newline""AROSROM_MODULE_CFLAGS          = $""(CFLAGS_NO_BUILTIN)$export_newline"
-        m68k_isa_extra="ISA_FLOAT_FLAGS               = -msoft-float""$export_newline""ISA_MC68000_FLAGS             = -march=68000 $""(ISA_FLOAT_FLAGS)"
-        m68k_020_isa_extra="ISA_MC68020_FLAGS             = -march=68020 $""(ISA_FLOAT_FLAGS)"
-        m68k_030_isa_extra="ISA_MC68030_FLAGS             = -march=68030 $""(ISA_FLOAT_FLAGS)"
-        m68k_040_isa_extra="ISA_MC68040_FLAGS             = -march=68040 $""(ISA_FLOAT_FLAGS)"
-        m68k_060_isa_extra="ISA_MC68060_FLAGS             = -march=68060 $""(ISA_FLOAT_FLAGS)"
-        m68k_ac080_isa_extra="ISA_AC68080_FLAGS             = -march=68040 $""(ISA_FLOAT_FLAGS)"
-        m68k_020_ext="ISA_MC68020_EXT               :=020"
-        m68k_030_ext="ISA_MC68030_EXT               :=030"
-        m68k_040_ext="ISA_MC68040_EXT               :=040"
-        m68k_060_ext="ISA_MC68060_EXT               :=060"
-        m68k_020_cflags="ISA_MC68020_CFLAGS            ="
-        m68k_030_cflags="ISA_MC68030_CFLAGS            ="
-        m68k_040_cflags="ISA_MC68040_CFLAGS            ="
-        m68k_060_cflags="ISA_MC68060_CFLAGS            ="
-        m68k_020_cppflags="ISA_MC68020_CPPFLAGS          ="
-        m68k_030_cppflags="ISA_MC68030_CPPFLAGS          ="
-        m68k_040_cppflags="ISA_MC68040_CPPFLAGS          ="
-        m68k_060_cppflags="ISA_MC68060_CPPFLAGS          ="
-        m68k_020_ldflags="ISA_MC68020_LDFLAGS           ="
-        m68k_030_ldflags="ISA_MC68030_LDFLAGS           ="
-        m68k_040_ldflags="ISA_MC68040_LDFLAGS           ="
-        m68k_060_ldflags="ISA_MC68060_LDFLAGS           ="
-        ;;
-    *x86_64* | *i?86*)
-        x86_isa_extra="ISA_X86_FLAGS                 = "
-        x86_64_isa_extra="ISA_X8664_FLAGS               = "
-        case "$aros_toolchain" in
-            *llvm*)
-                x86_isa_extra+="--target=i386-unknown-aros "
-                x86_64_isa_extra+="--target=x86_64-unknown-aros "
-                if test "$target_cpu" = "x86_64"; then
-                    target_needs_collect32=yes
-                    aros_target_cpu32=i386
-                fi
-            ;;
-            *)
-                x86_isa_extra+="-m32 "
-                x86_64_isa_extra+="-m64 "
-            ;;
-        esac
-        x86_isa_extra+="-march=i486"
-        x86_64_isa_extra+="-mcmodel=large"
-        ;;
-    *powerpc*)
-        ;;
-    *riscv64*)
-        dnl The RVA22 application profile. RVA is only defined for 64bit,
-        dnl so it is named here and not for riscv in general.
-        if test "$gcc_default_cpu" = ""; then
-            gcc_default_cpu="rva22u64"
-        fi
-        if test "$gcc_default_mode" = ""; then
-            gcc_default_mode="lp64d"
-        fi
-        dnl medany (PC-relative) code model: medlow can not reach the
-        dnl kernel link address at 0x80200000
-        riscv_isa_extra="ISA_RISCV_FLAGS                 = -march=$""(GCC_DEFAULT_CPU) -mabi=$""(GCC_DEFAULT_MODE) -mcmodel=medany"
-        ;;
-    *riscv*)
-        dnl 32bit has no profile to name, so the extensions are spelled out
-        if test "$gcc_default_cpu" = ""; then
-            gcc_default_cpu="rv32imafdc"
-        fi
-        if test "$gcc_default_mode" = ""; then
-            gcc_default_mode="ilp32d"
-        fi
-        riscv_isa_extra="ISA_RISCV_FLAGS                 = -march=$""(GCC_DEFAULT_CPU) -mabi=$""(GCC_DEFAULT_MODE) -mcmodel=medany"
-        ;;
-esac
+# Amiga m68k instruction sets
+target_extra_cfg+="$export_newline""AROSROM_MODULE_CFLAGS          = $""(CFLAGS_NO_BUILTIN)$export_newline"
+m68k_isa_extra="ISA_FLOAT_FLAGS               = -msoft-float""$export_newline""ISA_MC68000_FLAGS             = -march=68000 $""(ISA_FLOAT_FLAGS)"
+m68k_020_isa_extra="ISA_MC68020_FLAGS             = -march=68020 $""(ISA_FLOAT_FLAGS)"
+m68k_030_isa_extra="ISA_MC68030_FLAGS             = -march=68030 $""(ISA_FLOAT_FLAGS)"
+m68k_040_isa_extra="ISA_MC68040_FLAGS             = -march=68040 $""(ISA_FLOAT_FLAGS)"
+m68k_060_isa_extra="ISA_MC68060_FLAGS             = -march=68060 $""(ISA_FLOAT_FLAGS)"
+m68k_ac080_isa_extra="ISA_AC68080_FLAGS             = -march=68040 $""(ISA_FLOAT_FLAGS)"
+m68k_020_ext="ISA_MC68020_EXT               :=020"
+m68k_030_ext="ISA_MC68030_EXT               :=030"
+m68k_040_ext="ISA_MC68040_EXT               :=040"
+m68k_060_ext="ISA_MC68060_EXT               :=060"
+m68k_020_cflags="ISA_MC68020_CFLAGS            ="
+m68k_030_cflags="ISA_MC68030_CFLAGS            ="
+m68k_040_cflags="ISA_MC68040_CFLAGS            ="
+m68k_060_cflags="ISA_MC68060_CFLAGS            ="
+m68k_020_cppflags="ISA_MC68020_CPPFLAGS          ="
+m68k_030_cppflags="ISA_MC68030_CPPFLAGS          ="
+m68k_040_cppflags="ISA_MC68040_CPPFLAGS          ="
+m68k_060_cppflags="ISA_MC68060_CPPFLAGS          ="
+m68k_020_ldflags="ISA_MC68020_LDFLAGS           ="
+m68k_030_ldflags="ISA_MC68030_LDFLAGS           ="
+m68k_040_ldflags="ISA_MC68040_LDFLAGS           ="
+m68k_060_ldflags="ISA_MC68060_LDFLAGS           ="
 
-# This is the target configuration switch.
-case "$target_os" in
-    linux*)
-        HOST_WANTS_X11=yes
-        HOST_WANTS_GLX=yes
-        HOST_WANTS_SDL=yes
-        HOST_WANTS_DBUS=yes
-        HOST_WANTS_DLOPEN=yes
-        aros_kernel_toolchain=$HOST_TOOLCHAIN_FAMILY
-        kernel_toolchain_c_compiler=$HOST_TOOLCHAIN_CC
-        kernel_toolchain_cxx_compiler=$HOST_TOOLCHAIN_CXX
-        aros_target_arch="linux"
-        aros_target_family="unix"
-        case "$target_cpu" in
-            *m68k*)
-                aros_target_cpu="m68k"
-                aros_object_format="m68kelf"
-                aros_flavour="emulcompat"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -D__mc68000 -D__linux__"
-                aros_isa_flags="$""(ISA_MC68000_FLAGS)"
-                aros_shared_ldflags="-Wl,-T,\$(TOP)/config/linux/m68k/script.so"
-                aros_kernel_ldflags="-Wl,-rpath,./lib,-T,\$(TOP)/config/linux/m68k/script.normal"
-                gcc_target_cpu="m68000"
-                llvm_target_cpu="M68k"
-                ;;
-            *i?86*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                aros_target_cpu="i386"
-                aros_object_format="elf_i386"
-                aros_flavour="emulation"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Di386 -D__linux__"
-                aros_isa_flags="$""(ISA_X86_FLAGS)"
-                aros_kernel_isa_flags="-m32 -march=i486"
-                x86_64_isa_extra="$x86_64_isa_extra $""(CFLAGS_NO_RED_ZONE)"
-                aros_kernel_ldflags="-Wl,-melf_i386"
-                aros_nominal_depth=8
-                gcc_target_cpu="i386"
-                pci_hidd_target="hidd-pci-linux"
-                android_tool_dir_prefix="x86"
-                android_tool_prefix="i686-android-linux"
-                android_ndk_arch="x86"
-                case "$aros_toolchain" in
-                    *llvm*)
-                        orig_target_c_flags="--target=$aros_target_cpu-pc-linux-gnu"
-                        orig_target_cxx_flags="--target=$aros_target_cpu-pc-linux-gnu"
-                        ;;
-                esac
-                llvm_target_cpu="X86"
-                ;;
-            *x86_64*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                aros_target_cpu="x86_64"
-                aros_object_format="elf_x86_64"
-                aros_flavour="emulation"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Dx86_64 -D__linux__"
-                aros_isa_flags="$""(ISA_X8664_FLAGS))$export_newline""ISA_32_FLAGS                  = $""(strip $""(ISA_X86_FLAGS)"
-                case "$aros_toolchain" in
-                    *llvm*)
-                        orig_target_c_flags="--target=$aros_target_cpu-pc-linux-gnu"
-                        orig_target_cxx_flags="--target=$aros_target_cpu-pc-linux-gnu"
-                        ;;
-                    *)
-                        aros_kernel_isa_extra="$""(CFLAGS_GENERAL_REGS_ONLY)"
-                        ;;
-                esac
-                x86_64_isa_extra="$x86_64_isa_extra $""(CFLAGS_NO_RED_ZONE)"
-                aros_config_cflags="$aros_config_cflags $""(CFLAGS_NO_OMIT_FP)"
-                aros_config_cxxflags="$aros_config_cxxflags $""(CFLAGS_NO_OMIT_FP)"
-                aros_nominal_depth=8
-                pci_hidd_target="hidd-pci-linux"
-                llvm_target_cpu="X86"
+# Native Amiga configuration
+AROS_PROG(GZIP,[gzip])
+host_extra_cfg+="$export_newline""GZIP                          := $GZIP"
+AC_MSG_CHECKING([if we should compress EBF executables])
+AC_ARG_ENABLE(ebf-packed-exes,AS_HELP_STRING([--enable-ebf-packed-exes],[Create self extracting compressed exes on the Emergency Boot Floppy]),aros_pack_exes=$enableval,aros_pack_exes="no")
+AC_MSG_RESULT($aros_pack_exes)
+if test "$aros_pack_exes" = "yes" ; then
+     dnl Check if crcmod is installed..
+     AC_MSG_CHECKING(if Python's crcmod is installed)
+     PC_PYTHON_CHECK_MODULE(crcmod, [], [AC_MSG_FAILURE([failed to detect crcmod])])
+     aros_target_options="$aros_target_options$export_newline""EBFPACKEDEXES                 := yes$export_newline"
+fi
+aros_elf_translate="$""(ELF2HUNK)"
+make_extra_commands="$make_extra_commands$export_newline""ELF2HUNK	:= $""(TOOLDIR)/elf2hunk$""(HOST_EXE_SUFFIX)$export_newline"
+aros_target_arch="amiga"
+aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -D_AMIGA -DAMIGA"
+aros_shared_default="no"
+if test "$aros_target_variant" = "classic" ; then
+    CLASSIC_VARIANT_DEFINE="#define AROS_VARIANT_CLASSIC"
+fi
 
-                # export flags/options needed to build 32bit
-                # components
-                aros_target_cpu32="i386"
-                target_isa_extra="TARGET_ISA_32_CFLAGS          = $""(ISA_32_FLAGS)$export_newline""TARGET_ISA_32_CXXFLAGS        = $""(ISA_32_FLAGS)$export_newline""TARGET_ISA_32_OBJCFLAGS       = $""(TARGET_ISA_32_CFLAGS)$export_newline""TARGET_ISA_32_AFLAGS          = $""(ISA_32_FLAGS)$export_newline""TARGET_ISA_32_LDFLAGS         = $""(ISA_32_FLAGS)$export_newline"
-                case "$aros_toolchain" in
-                    *llvm*)
-                        target_link_extra="TARGET_32_C_LIBS              = $""(strip -L$""(CROSSTOOLSDIR)/lib/clang/$""(TARGET_LLVM_VER)/lib/aros -lclang_rt.builtins-$""(AROS_TARGET_CPU32))$export_newline"
-                        ;;
-                esac
-                ;;
-            *powerpc*)
-                aros_target_cpu="ppc"
-                aros_object_format="elf32ppc"
-                aros_flavour="emulation"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Dppc -D__linux__"
-                aros_nominal_depth=8
-                gcc_target_cpu="ppc"
-                llvm_target_cpu="PowerPC"
-                ;;
-# TODO
-# Same as powerpc, but I need this for the nightly build to work again.
-# Actually, the nightly should be made working with powerpc target.
-# That just was too much work for the moment, another week or two.
-            *ppc*)
-                aros_target_cpu="ppc"
-                aros_object_format="elf32ppc"
-                aros_flavour="emulation"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Dppc -D__linux__"
-                aros_nominal_depth=8
-                gcc_target_cpu="ppc"
-                llvm_target_cpu="PowerPC"
-                ;;
-            *aarch64*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                aros_target_cpu="aarch64"
-                target_cpu="aarch64"
-                aros_object_format="aarch64elf_aros"
-                aros_flavour="emulation"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Darm -D__linux__"
-                gcc_target_cpu="aarch64"
-                aros_config_cflags="$aros_config_cflags $""(CFLAGS_NO_STRICT_ALIASING) $""(CFLAGS_NO_OMIT_FP)"
-                aros_config_cxxflags="$aros_config_cxxflags $""(CFLAGS_NO_STRICT_ALIASING) $""(CFLAGS_NO_OMIT_FP)"
-                aros_config_aflags="$aros_config_aflags $""(CFLAGS_NO_STRICT_ALIASING)"
-                aros_c_libs="$aros_c_libs -laeabi"
-                gcc_default_float_abi="hard"
-                kernel_tool_prefix="aarch64-linux-gnueabihf-"
-                llvm_target_cpu="AArch64"
-                ;;
-            *armhf*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                # we intentionaly leave
-                # gcc_default_cpu empty here
-                # so the correct value is loaded
-                # later.
-                aros_target_cpu="arm"
-                target_cpu="armhf"
-                aros_object_format="armelf_aros"
-                aros_flavour="emulation"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Darm -D__linux__"
-                gcc_target_cpu="arm"
-                aros_isa_flags="$""(ISA_ARM_FLAGS)"
-                aros_config_cflags="$aros_config_cflags $""(CFLAGS_NO_STRICT_ALIASING) $""(CFLAGS_NO_OMIT_FP)"
-                aros_config_cxxflags="$aros_config_cxxflags $""(CFLAGS_NO_STRICT_ALIASING) $""(CFLAGS_NO_OMIT_FP)"
-                aros_config_aflags="$aros_config_aflags $""(CFLAGS_NO_STRICT_ALIASING)"
-                aros_c_libs="$aros_c_libs -laeabi"
-                android_tool_dir_prefix="arm-linux-androideabi"
-                android_tool_prefix="arm-linux-androideabi"
-                android_ndk_arch="arm"
-                kernel_tool_prefix="arm-linux-gnueabihf-"
-                llvm_target_cpu="ARM"
-                ;;
-            *arm*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                # we intentionaly leave
-                # gcc_default_cpu empty here
-                # so the correct value is loaded
-                # later.
-                aros_target_cpu="arm"
-                aros_object_format="armelf_aros"
-                aros_flavour="emulation"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Darm -D__linux__"
-                gcc_target_cpu="arm"
-                aros_isa_flags="$""(ISA_ARM_FLAGS)"
-                aros_config_cflags="$aros_config_cflags $""(CFLAGS_NO_STRICT_ALIASING) $""(CFLAGS_NO_OMIT_FP)"
-                aros_config_cxxflags="$aros_config_cxxflags $""(CFLAGS_NO_STRICT_ALIASING) $""(CFLAGS_NO_OMIT_FP)"
-                aros_config_aflags="$aros_config_aflags $""(CFLAGS_NO_STRICT_ALIASING)"
-                aros_c_libs="$aros_c_libs -laeabi -lsoftfloat"
-                android_tool_dir_prefix="arm-linux-androideabi"
-                android_tool_prefix="arm-linux-androideabi"
-                android_ndk_arch="arm"
-                kernel_tool_prefix="arm-linux-gnueabi-"
-                llvm_target_cpu="ARM"
-                ;;
-            *)
-                AC_MSG_ERROR("Unknown CPU for Linux -- $target_cpu")
-                ;;
-        esac
-        case "$aros_target_variant" in
-            android)
-
-                dnl Not all Linux CPUs are supported by Android
-                if test "$android_ndk_arch" = ""; then
-                    AC_MSG_ERROR("Unsupported CPU for Android -- $target_cpu")
-                fi
-
-                aros_nominal_width=320
-                aros_nominal_height=480
-                if test "$aros_android_ndk" = "none"; then
-                    dnl Use standalone toolchain, don't adjust paths
-                    aros_kernel_cflags="-mandroid"
-                    aros_kernel_ldflags="-mandroid"
-                    CFLAGS="-mandroid"
-                else
-                    dnl In Android NDK toolchains are placed in own directories,
-                    dnl but tool names are not suffixed with version
-                    export PATH="$aros_android_ndk/toolchains/$android_tool_dir_prefix-$kernel_tool_version/prebuilt/$android_build_os/bin:$PATH"
-                    kernel_tool_version=""
-                    aros_android_ndk="$aros_android_ndk/platforms/android-$aros_ndk_version/arch-$android_ndk_arch"
-                    aros_kernel_cflags="--sysroot $aros_android_ndk -mandroid"
-                    aros_kernel_ldflags="--sysroot $aros_android_ndk -mandroid"
-                    CFLAGS="$CFLAGS --sysroot $aros_android_ndk -mandroid"
-                    aros_kernel_includes="-isystem $aros_android_ndk/usr/include"
-                fi
-                need_x11=no
-                # Disable implicit PIC mode
-                aros_config_cflags="$aros_config_cflags -fno-pic"
-                kernel_tool_prefix="$android_tool_prefix-"
-            ;;
-        esac
-    ;;
-
-    pc)
-        aros_target_arch="pc"
-        aros_shared_default="no"
-        target_bootloader="grub2gfx"
-        aros_kernel_toolchain=$aros_toolchain
-        kernel_toolchain_c_compiler=$toolchain_c_compiler
-        kernel_toolchain_cxx_compiler=$toolchain_cxx_compiler
-        if test "$aros_kernel_toolchain" = "llvm"; then
-            aros_kernel_llvmwrapper=yes
-        fi
-        case "$target_cpu" in
-            *i?86*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                aros_target_cpu="i386"
-
-                dnl If somebody hasn't already set the target object
-                dnl format, then use this value. Mostly to support
-                dnl FreeBSD cross-compilation.
-                dnl TODO: Remove when we always use our compiler.
-
-                if test "$aros_object_format" = "" ; then
-                    aros_object_format="elf_i386"
-                fi
-                aros_flavour="standalone"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Di386"
-                aros_isa_flags="$""(ISA_X86_FLAGS)"
-                x86_64_isa_extra="$x86_64_isa_extra $""(CFLAGS_NO_RED_ZONE)"
-                aros_kernel_ldflags="-Wl,-melf_i386"
-                aros_nominal_width=640
-                aros_nominal_height=480
-                gcc_target_cpu="i386"
-                llvm_target_cpu="X86"
-                ;;
-            *x86_64*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                with_log_resource="yes"
-                aros_target_cpu="x86_64"
-                if test "$aros_object_format" = "" ; then
-                    aros_object_format="elf_$""(AROS_TARGET_CPU)"
-                fi
-                aros_flavour="standalone"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Dx86_64"
-                aros_isa_flags="$""(ISA_X8664_FLAGS))$export_newline""ISA_32_FLAGS                  = $""(strip $""(ISA_X86_FLAGS)"
-                dnl CFLAGS_GENERAL_REGS_ONLY expands to the explicit
-                dnl -mno-mmx/-mno-sse equivalents for compilers (clang)
-                dnl that ignore -mgeneral-regs-only on x86
-                aros_kernel_isa_extra="$""(CFLAGS_GENERAL_REGS_ONLY)"
-                x86_64_isa_extra="$x86_64_isa_extra $""(CFLAGS_NO_RED_ZONE)"
-                aros_config_cflags="$aros_config_cflags $""(CFLAGS_NO_ASYNCHRONOUS_UNWIND_TABLES) $""(CFLAGS_NO_OMIT_FP)"
-                aros_config_cxxflags="$aros_config_cxxflags $""(CFLAGS_NO_ASYNCHRONOUS_UNWIND_TABLES) $""(CFLAGS_NO_OMIT_FP)"
-                aros_kernel_ldflags=""
-                aros_nominal_width=640
-                aros_nominal_height=480
-                case "$aros_target_variant" in
-                    smp)
-                        ENABLE_EXECSMP="#define __AROSEXEC_SMP__"
-                    ;;
-                esac
-                llvm_target_cpu="X86"
-
-                # export flags/options needed to build 32bit
-                # components
-                aros_target_cpu32="i386"
-                target_isa_extra="TARGET_ISA_32_CFLAGS          = $""(ISA_32_FLAGS)$export_newline""TARGET_ISA_32_CXXFLAGS        = $""(ISA_32_FLAGS)$export_newline""TARGET_ISA_32_OBJCFLAGS       = $""(TARGET_ISA_32_CFLAGS)$export_newline""TARGET_ISA_32_AFLAGS          = $""(ISA_32_FLAGS)$export_newline""TARGET_ISA_32_LDFLAGS         = $""(ISA_32_FLAGS)$export_newline"
-                case "$aros_toolchain" in
-                    *llvm*)
-                        target_link_extra="TARGET_32_C_LIBS              = $""(strip -L$""(CROSSTOOLSDIR)/lib/clang/$""(TARGET_LLVM_VER)/lib/aros -lclang_rt.builtins-$""(AROS_TARGET_CPU32))$export_newline"
-                        ;;
-                esac
-                ;;
-            *)
-                AC_MSG_ERROR("Unknown native CPU -- $target_cpu")
-                ;;
-        esac
-        ;;
-
-    prep)
-        aros_target_arch="prep"
-        aros_shared_default="no"
-        aros_target_cpu="ppc"
-        aros_object_format="elf32ppc"
-        aros_flavour="ppcnative"
-        aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Dppc"
-        aros_kernel_ldflags=""
-        aros_nominal_width=640
-        aros_nominal_height=480
-        gcc_target_cpu="ppc"
-        llvm_target_cpu="PowerPC"
-        ;;
-
-    freebsd*)
-        PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-        HOST_WANTS_X11=yes
-        HOST_WANTS_GLX=yes
-        HOST_WANTS_SDL=yes
-        HOST_WANTS_DBUS=yes
-        HOST_WANTS_DLOPEN=yes
-        aros_target_arch="freebsd"
-        aros_target_family="unix"
-        aros_target_cpu="i386"
-        aros_flavour="emulation"
-        aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Di386"
-        gcc_target_cpu="i386"
-        llvm_target_cpu="X86"
-
-        aros_target_strip_flags="-x"
-        ;;
-
-    darwin*)
-        HOST_WANTS_X11=yes
-        HOST_WANTS_GLX=yes
-        HOST_WANTS_SDL=yes
-        HOST_WANTS_DBUS=yes
-        HOST_WANTS_DLOPEN=yes
-        aros_target_arch="darwin"
-        aros_target_family="unix"
-        aros_flavour="emulation"
-        AC_MSG_CHECKING([Where to find the Darwin SDK])
-        darwin_sdk_path=`xcrun --show-sdk-path`
-        AC_MSG_RESULT($darwin_sdk_path)
-        aros_kernel_includes="-isystem $darwin_sdk_path/usr/include"
-        case "$target_cpu" in
-            *i?86*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                aros_ios_platform="iPhoneSimulator"
-                aros_target_cpu="i386"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Di386"
-                aros_isa_flags="$""(ISA_X86_FLAGS)"
-                aros_kernel_isa_flags="-m32"
-                aros_kernel_ldflags=""
-                aros_macosx_version="10.4"
-                aros_nominal_depth=8
-                gcc_target_cpu="i386"
-                aros_object_format="elf_i386"
-                aros_kernel_ar_flags="-cr"
-                aros_target_strip_flags="-x"
-                kernel_tool_flags=""
-                llvm_target_cpu="X86"
-                ;;
-            *x86_64*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                aros_target_cpu="x86_64"
-                aros_object_format="elf_x86_64"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Dx86_64"
-                aros_isa_flags="$""(ISA_X8664_FLAGS))$export_newline""ISA_32_FLAGS                  = $""(strip $""(ISA_X86_FLAGS)"
-                aros_macosx_version="10.6"
-                aros_config_cflags="$aros_config_cflags $""(CFLAGS_NO_OMIT_FP)"
-                aros_config_cxxflags="$aros_config_cxxflags $""(CFLAGS_NO_OMIT_FP)"
-                if test "$aros_host_cpu" = "aarch64" ; then
-                    aros_kernel_isa_flags="-arch x86_64"
-                    aros_kernel_ldflags="-arch x86_64"
-                else
-                    aros_kernel_isa_flags="-m64"
-                    aros_kernel_ldflags="-m64"
-                fi
-                aros_nominal_depth=8
-                aros_kernel_rs="$toolchain_ar"
-                aros_kernel_ar_flags="-cr"
-                aros_kernel_ld="$toolchain_ld"
-                aros_kernel_as="$toolchain_as"
-                aros_kernel_ranlib="ranlib"
-                aros_kernel_nm="nm"
-                aros_kernel_strip="strip"
-                kernel_tool_prefix="i686-apple-darwin10-"
-                llvm_target_cpu="X86"
-                aros_target_cpu32="i386"
-                target_isa_extra="TARGET_ISA_32_CFLAGS          = $""(ISA_32_FLAGS)$export_newline""TARGET_ISA_32_CXXFLAGS        = $""(ISA_32_FLAGS)$export_newline""TARGET_ISA_32_OBJCFLAGS       = $""(TARGET_ISA_32_CFLAGS)$export_newline""TARGET_ISA_32_AFLAGS          = $""(ISA_32_FLAGS)$export_newline""TARGET_ISA_32_LDFLAGS         = $""(ISA_32_FLAGS)$export_newline"
-                case "$aros_toolchain" in
-                    *llvm*)
-                        target_link_extra="TARGET_32_C_LIBS              = $""(strip -L$""(CROSSTOOLSDIR)/lib/clang/$""(TARGET_LLVM_VER)/lib/aros -lclang_rt.builtins-$""(AROS_TARGET_CPU32))$export_newline"
-                        ;;
-                esac
-                ;;
-            *ppc*)
-                aros_target_cpu="ppc"
-                aros_object_format="elf32ppc"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Dppc"
-                aros_kernel_ldflags=""
-                aros_macosx_version="10.0"
-                aros_nominal_depth=8
-                gcc_target_cpu="ppc"
-                aros_kernel_rs="$toolchain_ar"
-                aros_kernel_ar_flags="-cr"
-                aros_kernel_ld="$toolchain_ld -arch ppc"
-                aros_kernel_as="$toolchain_as -arch ppc"
-                aros_kernel_ranlib="ranlib -arch ppc"
-                aros_kernel_nm="nm -arch ppc"
-                aros_kernel_strip="strip -arch ppc"
-                kernel_tool_prefix="powerpc-apple-darwin10-"
-                llvm_target_cpu="PowerPC"
-                ;;
-            *aarch64* | *arm64*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                dnl Apple Silicon hosts enforce W^X: executable seglists must be
-                dnl page-allocated via kernel.resource, not taken from the pool.
-                PLATFORM_EXECWXSEG="#define __AROSPLATFORM_WXSEG__"
-                aros_target_cpu="aarch64"
-                aros_object_format="aarch64elf"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Daarch64"
-                aros_isa_flags="$""(ISA_AARCH64_FLAGS)"
-                aros_macosx_version="11.0"
-                dnl The host SDK headers dispatch their arm64 support on __arm64__,
-                dnl which the AROS-targeted compiler does not define by itself.
-                aros_config_cflags="$aros_config_cflags $""(CFLAGS_NO_OMIT_FP) -D__arm64__"
-                aros_config_cxxflags="$aros_config_cxxflags $""(CFLAGS_NO_OMIT_FP) -D__arm64__"
-                default_llvm_version="20.1.0"
-                aros_kernel_isa_flags="-arch arm64"
-                aros_kernel_ldflags="-arch arm64"
-                aros_nominal_depth=8
-                aros_kernel_rs="$toolchain_ar"
-                aros_kernel_ar_flags="-cr"
-                # mklib_q passes the object list to ar in a response file (@file), which
-                # Apple's ar does not understand. Use the toolchain's ar, like aros_kernel_rs.
-                aros_kernel_ar="$toolchain_ar"
-                aros_kernel_ld="$toolchain_ld -arch arm64"
-                aros_kernel_as="$toolchain_as -arch arm64"
-                aros_kernel_ranlib="ranlib"
-                aros_kernel_nm="nm"
-                aros_kernel_strip="strip"
-                kernel_tool_prefix=""
-                llvm_target_cpu="AArch64"
-                ;;
-            *arm*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                aros_ios_platform="iPhoneOS"
-                aros_target_cpu="arm"
-                aros_object_format="armelf_aros"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Darm"
-                aros_c_libs="$aros_c_libs -laeabi"
-                aros_nominal_depth=8
-                gcc_target_cpu="arm"
-                aros_kernel_rs="$toolchain_ar"
-                aros_kernel_ar_flags="-cr"
-                aros_kernel_ld="$toolchain_ld -arch arm"
-                aros_kernel_ranlib="ranlib -arch arm"
-                kernel_tool_prefix="arm-apple-darwin10-"
-                export PATH="$aros_xcode_path/Platforms/$aros_ios_platform.platform/Developer/usr/bin:$PATH"
-                llvm_target_cpu="ARM"
-                ;;
-            *)
-                AC_MSG_ERROR("Unsupported target CPU for darwin hosted flavour -- $target_cpu")
-                ;;
-        esac
-        case "$aros_target_variant" in
-            ios)
-                make_extra_targetcfg="$export_newline""# Apple iOS stuff for gcc$export_newline""IOS_LDFLAGS  := -F$""(IOS_SDK_PATH)/System/Library/Frameworks$export_newline"
-                aros_ios_version="3.0"
-                aros_nominal_width=320
-                aros_nominal_height=480
-                aros_ios_sdk="$aros_xcode_path/Platforms/$aros_ios_platform.platform/Developer/SDKs/$aros_ios_platform$aros_sdk_version.sdk"
-                target_extra_cfg+="$export_newline""# Apple iOS specific$export_newline""IOS_PLATFORM            := $aros_ios_platform$export_newline""IOS_OS_VERSION          := $aros_ios_version$export_newline""IOS_SDK_PATH            := $aros_ios_sdk$export_newline"
-                kernel_tool_flags="$target_tool_flags -isysroot $aros_ios_sdk"
-                aros_kernel_includes="-isystem $aros_ios_sdk/usr/include"
-                need_x11=no
-                # This is here because it may depend on iOS or SDK version
-                aros_kernel_cflags="$aros_kernel_cflags -miphoneos-version-min=$aros_ios_version"
-                aros_kernel_ldflags="$aros_kernel_ldflags -miphoneos-version-min=$aros_ios_version"
-                aros_kernel_objcflags="-fobjc-abi-version=2 -fobjc-legacy-dispatch"
-            ;;
-            *)
-                case "$host_os" in
-                    darwin*)
-                        aros_kernel_ldflags="$aros_host_baseldflags $aros_kernel_ldflags"
-                    ;;
-                esac
-                aros_kernel_cflags="$aros_kernel_cflags -mmacosx-version-min=$aros_macosx_version"
-                aros_kernel_ldflags="$aros_kernel_ldflags -mmacosx-version-min=$aros_macosx_version"
-            ;;
-        esac
-        ;;
-
-    dragonfly*)
-        HOST_WANTS_X11=yes
-        HOST_WANTS_GLX=yes
-        HOST_WANTS_SDL=yes
-        HOST_WANTS_DBUS=yes
-        HOST_WANTS_DLOPEN=yes
-        aros_target_arch="dragonfly"
-        aros_target_family="unix"
-        aros_flavour="emulation"
-        case "$target_cpu" in
-            *i?86*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                aros_target_cpu="i386"
-                aros_object_format="elf_i386"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Di386 -D__DragonFly__"
-                aros_isa_flags="$""(ISA_X86_FLAGS)"
-                llvm_target_cpu="X86"
-                ;;
-            *x86_64*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                aros_config_cflags="$aros_config_cflags $""(CFLAGS_NO_OMIT_FP)"
-                aros_config_cxxflags="$aros_config_cxxflags $""(CFLAGS_NO_OMIT_FP)"
-                aros_target_cpu="x86_64"
-                aros_object_format="elf_x86_64"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Dx86_64 -D__DragonFly__"
-                aros_isa_flags="$""(ISA_X8664_FLAGS)"
-                llvm_target_cpu="X86"
-                ;;
-            *)
-                AC_MSG_ERROR("Unknown CPU for DragonFly -- $target_cpu")
-                ;;
-        esac
-        ;;
-
-    netbsd*)
-        HOST_WANTS_X11=yes
-        HOST_WANTS_GLX=yes
-        HOST_WANTS_SDL=yes
-        HOST_WANTS_DBUS=yes
-        HOST_WANTS_DLOPEN=yes
-        aros_target_arch="netbsd"
-        aros_target_family="unix"
-        case "$target_cpu" in
-            *m68k*)
-                aros_target_cpu="m68k"
-                aros_object_format="m68kelf"
-                aros_flavour="emulcompat"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -D__mc68000 -D__NetBSD__"
-                aros_isa_flags="$""(ISA_MC68000_FLAGS)"
-                gcc_target_cpu="m68000"
-                llvm_target_cpu="M68k"
-                ;;
-            *i?86*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                aros_target_cpu="i386"
-                aros_object_format="elf_i386"
-                aros_flavour="emulation"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Di386 -D__NetBSD__"
-                aros_isa_flags="$""(ISA_X86_FLAGS)"
-                aros_nominal_depth=8
-                gcc_target_cpu="i386"
-                llvm_target_cpu="X86"
-                ;;
-            *)
-                AC_MSG_ERROR("Unknown CPU for NetBSD -- $target_cpu")
-                ;;
-        esac
-        aros_target_genmap="-Wl,-M -Xlinker >"
-        aros_flavour="emulation"
-        aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Di386"
-        ;;
-
-    openbsd*)
-        HOST_WANTS_X11=yes
-        HOST_WANTS_GLX=yes
-        HOST_WANTS_SDL=yes
-        HOST_WANTS_DBUS=yes
-        HOST_WANTS_DLOPEN=yes
-        aros_target_arch="openbsd"
-        aros_target_family="unix"
-        case "$target_cpu" in
-            *i?86*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                aros_target_cpu="i386"
-                aros_object_format="elf_i386"
-                aros_flavour="emulation"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Di386 -D__OpenBSD__"
-                aros_isa_flags="$""(ISA_X86_FLAGS)"
-                gcc_target_cpu="i386"
-                llvm_target_cpu="X86"
-                ;;
-            *)
-                AC_MSG_ERROR("Unknown CPU for OpenBSD -- $target_cpu")
-                ;;
-        esac
-        aros_target_genmap="-Wl,-M -Xlinker >"
-        aros_target_nm_flags="-u"
-        aros_flavour="emulation"
-        ;;
-
-    solaris*)
-        aros_target_arch="solaris"
-        aros_target_family="unix"
-        case "$target_cpu" in
-           *i?86*)
-               PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-               aros_target_cpu="i386"
-               aros_object_format="elf_i386"
-               aros_flavour="emulation"
-               aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Di386 -D__Solaris__"
-               aros_isa_flags="$""(ISA_X86_FLAGS)"
-               aros_nominal_depth=8
-               gcc_target_cpu="i386"
-                llvm_target_cpu="X86"
-               ;;
-            *sparc*)
-                aros_target_cpu="sparc"
-                aros_object_format="elf_sparc"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Dsparc -D__Solaris__"
-                gcc_target_cpu="sparc"
-                llvm_target_cpu="SPARC"
-                ;;
-            *)
-                AC_MSG_ERROR("Unknown CPU for Solaris -- $target_cpu")
-                ;;
-        esac
-        aros_config_cppflags="$aros_config_cppflags -D$aros_target_cpu"
-        aros_flavour="emulation"
-        ;;
-
-    morphos*)
-        aros_target_arch="morphos"
-        aros_shared_default="no"
-        aros_target_cpu="ppc"
-        aros_object_format="elf_ppc"
-        aros_flavour="nativecompat"
-        aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Dppc"
-        gcc_target_cpu="ppc"
-        llvm_target_cpu="PowerPC"
-        ;;
-
-    sam440)
-        aros_target_arch="sam440"
-        aros_shared_default="no"
-        aros_target_cpu="ppc"
-        aros_object_format="elf32ppc"
-        aros_flavour="ppcnative"
-        aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Dppc"
-        aros_kernel_ldflags=""
-        aros_nominal_width=1024
-        aros_nominal_height=768
-        aros_nominal_depth=24
-        aros_isa_flags="$aros_isa_flags -mcpu=440fp -mno-toc"
-        aros_config_cflags="$aros_config_cflags $""(CFLAGS_NO_ASYNCHRONOUS_UNWIND_TABLES)"
-        aros_config_cxxflags="$aros_config_cxxflags $""(CFLAGS_NO_ASYNCHRONOUS_UNWIND_TABLES)"
-        gcc_target_cpu="powerpc"
-        llvm_target_cpu="PowerPC"
-        ;;
-
-    efika)
-        aros_target_arch="efika"
-        aros_shared_default="no"
-        aros_target_cpu="arm"
-        aros_object_format="armelf_aros"
-        aros_flavour="standalone"
-        aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Darm"
-        aros_kernel_ldflags=""
-        aros_nominal_width=1024
-        aros_nominal_height=600
-        aros_c_libs="$aros_c_libs -laeabi"
-        aros_isa_flags="$aros_isa_flags -mtune=cortex-a8"
-        aros_config_cflags="$aros_config_cflags $""(CFLAGS_NO_STRICT_ALIASING) $""(CFLAGS_NO_ASYNCHRONOUS_UNWIND_TABLES)"
-        aros_config_cxxflags="$aros_config_cxxflags $""(CFLAGS_NO_STRICT_ALIASING) $""(CFLAGS_NO_ASYNCHRONOUS_UNWIND_TABLES)"
-        aros_config_aflags="$aros_config_aflags $""(CFLAGS_NO_STRICT_ALIASING) $""(CFLAGS_NO_ASYNCHRONOUS_UNWIND_TABLES)"
-        if test "$optimization" = "default"; then
-            optimization_level=$toolchain_size_opt_lvl
-        fi
-        case "$target_cpu" in
-            *armhf*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                gcc_default_float_abi="hard"
-                gcc_float_fpu="vfpv3"
-                gcc_soft_fpu=$gcc_float_fpu
-                gcc_default_fpu="$""(GCC_FLOAT_FPU)"
-
-                target_cpu=arm
-                aros_target_cpu=arm
-                llvm_target_cpu="ARM"
-                ;;
-            *arm*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                gcc_default_float_abi="soft"
-                gcc_float_fpu="vfpv3"
-                gcc_soft_fpu=
-                gcc_default_fpu=
-                llvm_target_cpu="ARM"
-                ;;
-            *)
-                AC_MSG_ERROR("Unknown CPU for EfikaMX $target_cpu")
-                ;;
-        esac
-        ;;
-
-    chrp)
-        aros_target_arch="chrp"
-        aros_shared_default="no"
-        aros_target_cpu="ppc"
-        aros_object_format="elf32ppc"
-        aros_flavour="ppcnative"
-        aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Dppc"
-        aros_kernel_ldflags=""
-        aros_nominal_width=640
-        aros_nominal_height=480
-        aros_isa_flags="$aros_isa_flags -mno-toc"
-        aros_config_cflags="$aros_config_cflags $""(CFLAGS_NO_ASYNCHRONOUS_UNWIND_TABLES)"
-        aros_config_cxxflags="$aros_config_cxxflags $""(CFLAGS_NO_ASYNCHRONOUS_UNWIND_TABLES)"
-        gcc_target_cpu="powerpc"
-        llvm_target_cpu="PowerPC"
-        case "$aros_target_variant" in
-            efika)
-                aros_isa_flags="$aros_isa_flags -mcpu=603e"
-                aros_config_cppflags="$aros_config_cppflags -DBIG_ENDIAN_OHCI=1"
-            ;;
-        esac
-        ;;
-
-    r*pi)
-        PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-        aros_flavour="standalone"
-        aros_target_arch="raspi"
-
-        aros_shared_default="no"
-
-        aros_target_mkdep="$aros_target_mkdep -D__GNUC__"
-
-        aros_kernel_toolchain=$aros_toolchain
-        kernel_toolchain_c_compiler=$toolchain_c_compiler
-        kernel_toolchain_cxx_compiler=$toolchain_cxx_compiler
-        if test "$aros_kernel_toolchain" = "llvm"; then
-            aros_kernel_llvmwrapper=yes
-        fi
-
-        case "$target_cpu" in
-            *aarch64*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                aros_target_cpu="aarch64"
-                gcc_default_cpu="armv8-a+crc+simd"
-                gcc_default_cpu_tune="cortex-a53"
-                gcc_default_fpu="neon-fp-armv8"
-                aros_object_format="aarch64elf_aros"
-                llvm_target_cpu="AArch64"
-                aros_isa_flags="$""(ISA_AARCH64_FLAGS)"
-                ;;
-            *armhf*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                if test "$aros_object_format" = "" ; then
-                    aros_object_format="armelf_aros"
-                fi
-                aros_target_cpu="arm"
-                target_cpu="armhf"
-
-                gcc_float_fpu="neon-vfpv4"
-                gcc_soft_fpu=$gcc_float_fpu
-                gcc_default_fpu="$""(GCC_FLOAT_FPU)"
-                llvm_target_cpu="ARM"
-
-                aros_isa_flags="$""(ISA_ARM_FLAGS)"
-                aros_config_cflags="$aros_config_cflags"
-                aros_config_cxxflags="$aros_config_cxxflags"
-                aros_config_aflags="$aros_config_aflags"
-                aros_kernel_cflags="$aros_kernel_cflags"
-                aros_target_mkdep="$aros_target_mkdep -Darm"
-                aros_c_libs="$aros_c_libs -laeabi"
-                ;;
-            *arm*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                # we intentionaly leave
-                # gcc_default_cpu empty here
-                # so the correct value is loaded
-                # later.
-                if test "$aros_object_format" = "" ; then
-                    aros_object_format="armelf_aros"
-                fi
-                aros_target_cpu="arm"
-
-                gcc_float_fpu="neon-vfpv4"
-                gcc_soft_fpu=""
-                gcc_default_fpu=
-                llvm_target_cpu="ARM"
-
-                aros_isa_flags="$""(ISA_ARM_FLAGS)"
-                aros_config_cflags="$aros_config_cflags"
-                aros_config_cxxflags="$aros_config_cxxflags"
-                aros_config_aflags="$aros_config_aflags"
-                aros_kernel_cflags="$aros_kernel_cflags"
-                aros_target_mkdep="$aros_target_mkdep -Darm"
-                aros_c_libs="$aros_c_libs -laeabi -lsoftfloat"
-                ;;
-            *)
-                AC_MSG_ERROR("Unsupported CPU for RasPi $target_cpu")
-                ;;
-        esac
-
-        aros_config_cflags="$aros_config_cflags"
-        aros_config_cxxflags="$aros_config_cxxflags"
-        aros_config_aflags="$aros_config_aflags"
-        aros_kernel_cflags="$aros_kernel_cflags"
-
-        case "$aros_target_variant" in
-            smp)
-                ENABLE_EXECSMP="#define __AROSEXEC_SMP__"
-            ;;
-        esac
-        ;;
-
-    sbi|opensbi)
-        aros_flavour="standalone"
-        aros_target_arch="sbi"
-        aros_isa_flags="$""(ISA_RISCV_FLAGS)"
-        aros_shared_default="no"
-        llvm_target_cpu="RISCV"
-        aros_kernel_toolchain=$aros_toolchain
-        kernel_toolchain_c_compiler=$toolchain_c_compiler
-        kernel_toolchain_cxx_compiler=$toolchain_cxx_compiler
-        if test "$aros_kernel_toolchain" = "llvm"; then
-            aros_kernel_llvmwrapper=yes
-        fi
-        case "$target_cpu" in
-            dnl The ISA and ABI come from the cpu switch further up, so
-            dnl every riscv platform is built the same way
-            *riscv64*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                aros_target_cpu="riscv64"
-                aros_object_format="riscv64elf_aros"
-                case "$aros_target_variant" in
-                    smp)
-                        ENABLE_EXECSMP="#define __AROSEXEC_SMP__"
-                    ;;
-                esac
-                ;;
-            *riscv*)
-                aros_target_cpu="riscv"
-                aros_object_format="riscvelf_aros"
-                ;;
-            *)
-                AC_MSG_ERROR("Unsupported CPU '$target_cpu' for SBI")
-                ;;
-        esac
-        ;;
-
-    stm32f7_discovery)
-        aros_flavour="standalone"
-        aros_target_arch="stm32f7_discovery"
-        aros_target_cpu="arm"
-        aros_target_cpu_mode="thumb2"
-        aros_object_format="armelf_aros"
-        aros_shared_default="no"
-
-        gcc_default_cpu="armv7e-m"
-        gcc_default_cpu_tune="cortex-m7"
-
-        gcc_default_float_abi="hard"
-        gcc_float_fpu="fpv5-sp-d16"
-        gcc_soft_fpu=$gcc_float_fpu
-        gcc_default_fpu="$""(GCC_FLOAT_FPU)"
-        llvm_target_cpu="ARM"
-
-        aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Dthumb"
-        ;;
-
-    amiga*)
-        AROS_PROG(GZIP,[gzip])
-        host_extra_cfg+="$export_newline""GZIP                          := $GZIP"
-        AC_MSG_CHECKING([if we should compress EBF executables])
-        AC_ARG_ENABLE(ebf-packed-exes,AS_HELP_STRING([--enable-ebf-packed-exes],[Create self extracting compressed exes on the Emergency Boot Floppy]),aros_pack_exes=$enableval,aros_pack_exes="no")
-        AC_MSG_RESULT($aros_pack_exes)
-        if test "$aros_pack_exes" = "yes" ; then
-             dnl Check if crcmod is installed..
-             AC_MSG_CHECKING(if Python's crcmod is installed)
-             PC_PYTHON_CHECK_MODULE(crcmod, [], [AC_MSG_FAILURE([failed to detect crcmod])])
-             aros_target_options="$aros_target_options$export_newline""EBFPACKEDEXES                 := yes$export_newline"
-        fi
-        aros_elf_translate="$""(ELF2HUNK)"
-        make_extra_commands="$make_extra_commands$export_newline""ELF2HUNK	:= $""(TOOLDIR)/elf2hunk$""(HOST_EXE_SUFFIX)$export_newline"
-        aros_target_arch="amiga"
-        aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -D_AMIGA -DAMIGA"
-        aros_shared_default="no"
-        if test "$aros_target_variant" = "classic" ; then
-            CLASSIC_VARIANT_DEFINE="#define AROS_VARIANT_CLASSIC"
-        fi
-
-        case "$target_cpu" in
-            *m68k*)
-                AC_ARG_ENABLE(amigaos_compliance,AS_HELP_STRING([--enable-amigaos-compliance=VERSION],[Enforce userspace AmigaOS compliance to a specific KickStart version (default=none).]),aros_amigaos_compliance="$enableval")
-                aros_enable_mmu=no
-                aros_target_cpu="m68k"
-                aros_object_format="m68kelf"
-                aros_flavour="standcompat"
-                gcc_target_cpu="m68000"
-                aros_isa_flags="$""(ISA_MC"$aros_gcc_cpu"_FLAGS)"
-                aros_nowarn_flags="$aros_nowarn_flags NOWARN_VOLATILE_REGISTER_VAR"
-                aros_config_cppflags="$aros_config_cppflags -DNOLIBINLINE"
-                aros_config_cflags="$aros_config_cflags $""(CFLAGS_NO_STRICT_ALIASING) $""(CFLAGS_FREESTANDING) $""(CFLAGS_OMIT_FP) $""(CFLAGS_BUILTIN)"
-                # C++ code is userspace (ports using libstdc++), which needs a hosted
-                # environment - newer libstdc++ omits malloc/free/etc. from <cstdlib>
-                # under -ffreestanding. Keep -ffreestanding for C (OS core) only.
-                aros_config_cxxflags="$aros_config_cxxflags $""(CFLAGS_NO_STRICT_ALIASING) $""(CFLAGS_OMIT_FP) $""(CFLAGS_BUILTIN)"
-                if test "$optimization" = "default"; then
-                    optimization_level=$toolchain_size_opt_lvl
-                fi
-                # ROM-resident code must fit in two 512KB kickstart banks, so it
-                # is always built for size - even when the rest of the system is
-                # built with an explicitly requested --with-optimization level.
-                rom_optimization_level=$toolchain_size_opt_lvl
-                aros_config_aflags="$aros_config_aflags"
-                aros_target_strip_flags="-R.comment --strip-debug"
-                aros_nominal_width=640
-                aros_nominal_height=256
-                aros_nominal_depth=2
-                llvm_target_cpu="M68k"
-                ;;
-            *ppc*)
-                aros_cpu="ppc"
-                aros_flavour="native"
-                gcc_target_cpu="ppc"
-                llvm_target_cpu="PowerPC"
-                ;;
-            *)
-                AC_MSG_ERROR("Unknown CPU for Amiga $target_cpu")
-                ;;
-        esac
-        ;;
-
-    mingw*)
-        aros_target_arch="mingw32"
-        aros_shared_default="no"
-        aros_flavour="emulation"
-        aros_shared_cflags=""
-        need_crosstools="yes"
-        need_dlopen="no"
-        rescomp="windres"
-        case "$target_cpu" in
-            *i?86*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                aros_target_cpu="i386"
-                aros_object_format="elf_i386"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Di386"
-                aros_isa_flags="$""(ISA_X86_FLAGS)"
-                aros_nominal_depth=8
-                gcc_target_cpu="i386"
-                llvm_target_cpu="X86"
-
-                kernel_tool_prefix="i686-w64-mingw32-"
-                ;;
-            *x86_64*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                aros_target_cpu="x86_64"
-                aros_object_format="elf_x86_64"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Dx86_64"
-                aros_isa_flags="$""(ISA_X8664_FLAGS)"
-                aros_config_cflags="$aros_config_cflags $""(CFLAGS_NO_OMIT_FP)"
-                aros_config_cxxflags="$aros_config_cxxflags $""(CFLAGS_NO_OMIT_FP)"
-                aros_nominal_depth=8
-                kernel_tool_prefix="x86_64-w64-mingw32-"
-                llvm_target_cpu="X86"
-                ;;
-            *arm*)
-                PLATFORM_EXECSMP="#define __AROSPLATFORM_SMP__"
-                aros_target_cpu="arm"
-                aros_object_format="armelf_aros"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Darm"
-                aros_c_libs="$aros_c_libs -laeabi -lsoftfloat"
-                aros_nominal_depth=8
-                gcc_target_cpu="arm"
-                gcc_default_float_abi="soft"
-                kernel_tool_prefix="arm-mingw32ce-"
-                aros_nominal_width=160
-                aros_nominal_height=160
-                llvm_target_cpu="ARM"
-                ;;
-            *)
-                AC_MSG_ERROR("Unknown CPU for Mingw32 -- $target_cpu")
-                ;;
-        esac
-        if test $host_os = "cygwin"; then
-                aros_kernel_cflags="-mno-cygwin"
-        fi
-    ;;
-    pp*)
-        aros_target_arch="pp"
-        aros_shared_default="no"
-        case "$target_cpu" in
-            *m68k*)
-                aros_target_cpu="m68k"
-                aros_object_format="m68kelf"
-                aros_flavour="palmnative"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Dm68k"
-                aros_isa_flags="$""(ISA_MC68000_FLAGS)"
-                aros_nominal_width=160
-                aros_nominal_height=160
-                aros_nominal_depth=1
-                aros_target_ar_flags="$aros_target_ar_flags""u"
-                aros_c_libs="$aros_c_libs -lgcc1"
-                aros_shared_default=no
-                aros_shared_cflags="-fpic"
-                aros_shared_aflags=""
-                aros_shared_ldflags="-Wl,-rpath,./lib -shared"
-                aros_kernel_ldflags="-Wl,-rpath,./lib"
-                aros_debug_cppflags="$aros_messages_debug"
-                aros_debug_cflags="$aros_symbols_debug"
-                aros_debug_aflags=""
-                aros_debug_ldflags="$aros_symbols_debug"
-                aros_mungwall_debug="0"
-                aros_modules_debug="0"
-                gcc_target_cpu="m68000"
-                llvm_target_cpu="M68k"
-                ignore_undefined_symbols="-ius"
-                ;;
-           *)
-                AC_MSG_ERROR("Unknown CPU for PalmPilot -- $target_cpu")
-                ;;
-        esac
-        ;;
-
-    mac*)
-        aros_target_arch="mac"
-        aros_shared_default="no"
-        case "$target_cpu" in
-            *m68k*)
-                aros_target_cpu="m68k"
-                aros_object_format="m68kelf"
-                aros_flavour="mac68knative"
-                aros_target_mkdep="$aros_target_mkdep -D__GNUC__ -Dm68k"
-                aros_isa_flags="$""(ISA_MC68000_FLAGS)"
-                aros_nominal_width=512
-                aros_nominal_height=384
-                aros_nominal_depth=8
-                aros_target_ar_flags="$aros_target_ar_flags""u"
-                aros_c_libs="$aros_c_libs -lgcc1"
-                aros_shared_default=no
-                aros_shared_cflags="-fpic"
-                aros_shared_aflags=""
-                aros_shared_ldflags="-Wl,-rpath,./lib -shared"
-                aros_kernel_ldflags="-Wl,-rpath,./lib"
-                aros_debug_cppflags="$aros_messages_debug"
-                aros_debug_cflags="$aros_symbols_debug"
-                aros_debug_aflags=""
-                aros_debug_ldflags="$aros_symbols_debug"
-                aros_mungwall_debug="0"
-                aros_modules_debug="0"
-                gcc_target_cpu="m68000"
-                llvm_target_cpu="M68k"
-                ignore_undefined_symbols="-ius"
-                ;;
-           *)
-                AC_MSG_ERROR("Unknown CPU for Mac68k -- $target_cpu")
-                ;;
-        esac
-        ;;
-
-    *)
-        AC_MSG_ERROR([Unsupported target architecture $target])
-        ;;
-esac
+AC_ARG_ENABLE(amigaos_compliance,AS_HELP_STRING([--enable-amigaos-compliance=VERSION],[Enforce userspace AmigaOS compliance to a specific KickStart version (default=none).]),aros_amigaos_compliance="$enableval")
+aros_enable_mmu=0
+aros_target_cpu="m68k"
+aros_object_format="m68kelf"
+aros_flavour="standalone"
+aros_flavour_uc="(AROS_FLAVOUR_STANDALONE|AROS_FLAVOUR_BINCOMPAT)"
+gcc_target_cpu="m68000"
+aros_nowarn_flags="$aros_nowarn_flags NOWARN_VOLATILE_REGISTER_VAR"
+aros_config_cppflags="$aros_config_cppflags -DNOLIBINLINE"
+aros_config_cflags="$aros_config_cflags $""(CFLAGS_NO_STRICT_ALIASING) $""(CFLAGS_FREESTANDING) $""(CFLAGS_OMIT_FP) $""(CFLAGS_BUILTIN)"
+# C++ code is userspace (ports using libstdc++), which needs a hosted
+# environment - newer libstdc++ omits malloc/free/etc. from <cstdlib>
+# under -ffreestanding. Keep -ffreestanding for C (OS core) only.
+aros_config_cxxflags="$aros_config_cxxflags $""(CFLAGS_NO_STRICT_ALIASING) $""(CFLAGS_OMIT_FP) $""(CFLAGS_BUILTIN)"
+if test "$optimization" = "default"; then
+    optimization_level=$toolchain_size_opt_lvl
+fi
+# ROM-resident code must fit in two 512KB kickstart banks, so it
+# is always built for size - even when the rest of the system is
+# built with an explicitly requested --with-optimization level.
+rom_optimization_level=$toolchain_size_opt_lvl
+aros_target_strip_flags="-R.comment --strip-debug"
+aros_nominal_width=640
+aros_nominal_height=256
+aros_nominal_depth=2
+llvm_target_cpu="M68k"
 
 #-----------------------------------------------------------------------------
 crosstools_guess="yes"
@@ -2487,95 +1246,6 @@ if test "$aros_tool_prefix" = "yes" ; then
 fi
 AC_MSG_RESULT($aros_tool_prefix)
 
-AC_PATH_PROG([NASM], [nasm], [no])
-if test "$NASM" != "no"; then
-    have_nasm=yes
-else
-    NASM=
-    have_nasm=no
-    dnl nasm is only used to assemble the libaom SIMD code that accelerates
-    dnl AVIF decoding in heic.datatype, and only on x86 targets. AVIF still
-    dnl decodes without it, just without SIMD acceleration.
-    case "$aros_target_cpu" in
-        i386|x86_64)
-            AROS_CONFIG_WARNING([nasm not found - AVIF decoding in heic.datatype will not be SIMD accelerated])
-            ;;
-    esac
-fi
-
-case "$target_bootloader" in
-    grub2*)
-        AC_MSG_CHECKING([which version of grub2 to build])
-        AC_ARG_WITH(grub2-version,AS_HELP_STRING([--with-grub2-version=VERSION],[Use Grub2-VERSION for building AROS]),use_grub2_version="$withval",use_grub2_version="")
-        if test "$use_grub2_version" = ""; then
-                target_grub2_version="$default_grub2_version"
-        else
-            target_grub2_version="$use_grub2_version"
-        fi
-        AC_MSG_RESULT($target_grub2_version)
-        if test "$target_bootloader" = "grub2gfx"; then
-            AC_MSG_CHECKING([which grub2 splash screen to use])
-            AC_ARG_WITH(grub2-splash,AS_HELP_STRING([--with-grub2-splash=...],[Specify the splash image to use for grub2 (defaults to 'orig')]),grub2_splash="$withval",grub2_splash="")
-            if test "x$grub2_splash" = "x"; then
-                grub2_splash="orig"
-            fi
-            AC_MSG_RESULT($grub2_splash)
-            AC_SUBST([grub2_splash])
-        fi
-
-        AC_ARG_ENABLE([lzma],
-          [AS_HELP_STRING([--disable-lzma], [Disable optional liblzma support])],
-          [],
-          [enable_lzma=yes]
-        )
-        if test "x$enable_lzma" != "xno"; then
-          PKG_CHECK_MODULES([LZMA], [liblzma], [
-            have_lzma=yes
-            AC_DEFINE([HAVE_LZMA], [1], [Define if liblzma is available])
-          ], [
-            have_lzma=no
-            AROS_CONFIG_WARNING([liblzma not found - the grub2 boot image will not be LZMA compressed])
-          ])
-        else
-          have_lzma=no
-        fi
-
-        AC_PATH_PROG([XORRISO], [xorriso], [no])
-        if test "$XORRISO" != "no"; then
-            have_xorriso=yes
-        else
-            XORRISO=
-        fi
-
-        AC_PATH_PROG([MTOOLS], [mtools], [no])
-        if test "$MTOOLS" != "no"; then
-            have_mtools=yes
-        else
-            MTOOLS=
-        fi
-
-        if test "x-$have_xorriso" != "x-yes" -o "x-$have_mtools" != "x-yes" ; then
-            AROS_CONFIG_WARNING([xorriso and/or mtools not found - the boot ISO will not have EFI boot support])
-        fi
-
-        AC_CHECK_HEADERS([libelf.h], have_libelf_h=yes, have_libelf_h=no)
-
-        AC_CHECK_LIB([elf], [elf_version], have_libelf_lib=yes, have_libelf_lib=no)
-
-        if test "x-$have_libelf_h" = "x-yes" -a "x-$have_libelf_lib" = "x-yes" ; then
-            have_libelf=yes
-        else
-            AROS_CONFIG_WARNING([libelf not found - EFI shim (secure boot) support will not be built for grub2])
-        fi
-        ;;
-
-    *)
-        have_libelf=no
-        have_lzma=no
-        ;;
-esac
-
-
 #-----------------------------------------------------------------------------
 #   Checking if we should build crosstools..
 AC_MSG_CHECKING([whether to build crosstools])
@@ -2600,9 +1270,7 @@ else
     AROS_CROSSTOOLSDIR="$aros_toolchain_install"
     PATH="$AROS_CROSSTOOLSDIR:$PATH"
     if test "$crosstools_guess" = "no" ; then
-        if test "x-$aros_flavour" != "x-emulation" -a "x-$aros_flavour" != "x-emulcompat" ; then
-            aros_kernel_sysroot="$""(TARGET_SYSROOT)"
-        fi
+        aros_kernel_sysroot="$""(TARGET_SYSROOT)"
     fi
 fi
 if test "$aros_toolchain" = "gnu" ; then
@@ -2629,20 +1297,6 @@ if test "$use_binutils_version" = ""; then
 else
     target_binutils_version="$use_binutils_version"
 fi
-dnl riscv support in the toolchain is still improving release to release,
-dnl and these are the oldest this target is built and tested against.
-dnl Anything older is raised to them rather than left to fail later.
-riscv_min_gcc="16.2.0"
-riscv_min_binutils="2.47"
-case "$aros_target_cpu" in
-    riscv*)
-        if test "$(printf '%s\n' "$riscv_min_binutils" "$target_binutils_version" | sort -V | head -n1)" != "$riscv_min_binutils" ; then
-            AC_MSG_NOTICE([$aros_target_cpu needs binutils $riscv_min_binutils, raising it from $target_binutils_version])
-            target_binutils_version="$riscv_min_binutils"
-        fi
-        ;;
-esac
-
 if test "$aros_toolchain" = "gnu" ; then
     AC_MSG_RESULT($target_binutils_version)
 fi
@@ -2688,16 +1342,6 @@ if test "$use_gcc_version" = ""; then
 else
     target_gcc_version="$use_gcc_version"
 fi
-dnl As above - the oldest this target is built and tested against
-case "$aros_target_cpu" in
-    riscv*)
-        if test "$(printf '%s\n' "$riscv_min_gcc" "$target_gcc_version" | sort -V | head -n1)" != "$riscv_min_gcc" ; then
-            AC_MSG_NOTICE([$aros_target_cpu needs gcc $riscv_min_gcc, raising it from $target_gcc_version])
-            target_gcc_version="$riscv_min_gcc"
-        fi
-        ;;
-esac
-
 jpegxl_toolchainsupport=""
 nouveau_toolchainsupport=""
 if test "$aros_toolchain" = "gnu" ; then
@@ -2729,54 +1373,9 @@ if test "$aros_toolchain" = "gnu" ; then
         nouveau_toolchainsupport="no"
     fi
 
-    gcc_fix_bitfields="false"
-    if test "$GCC_VERSION_MAJOR" -gt "4" ; then
-        gcc_fix_bitfields="true"
-    else
-        if test "$GCC_VERSION_MAJOR" -gt "3" ; then
-            if test "$GCC_VERSION_MINOR" -gt "6" ; then
-                gcc_fix_bitfields="true"
-            fi
-        fi
-    fi
-
     if test "$GCC_VERSION_MAJOR" -lt "10" ; then
         aros_config_cflags="$aros_config_cflags $""(CFLAGS_NO_COMMON)"
     fi
-
-    case "$aros_target_cpu" in
-    *arm*)
-        # from gcc 8, <arm arch><features> (e.g. armv7-a+fp) is used to specify
-        # hard-float, etc.
-        if test "$gcc_default_cpu" = ""; then
-            default_arm_cpu=armv7-a
-        else
-            default_arm_cpu=$gcc_default_cpu
-        fi
-        AX_GCC_ARM_MARCH_CONFIG($default_arm_cpu, [gcc_soft_cpu], [gcc_float_cpu])
-        ;;
-    *x86_64* | *i?86*)
-        if test "$gcc_fix_bitfields" = "true" ; then
-            x86_isa_extra="$x86_isa_extra $""(CFLAGS_NO_MS_BITFIELDS)"
-            x86_64_isa_extra="$x86_64_isa_extra $""(CFLAGS_NO_MS_BITFIELDS)"
-        fi
-        ;;
-    esac
-elif test "$aros_toolchain" = "llvm" ; then
-    case "$aros_target_cpu" in
-    *arm*)
-        # clang accepts the modern <arm arch><features> form (armv7-a+fp/+nofp)
-        if test "$gcc_default_cpu" = ""; then
-            default_arm_cpu=armv7-a
-        else
-            default_arm_cpu=$gcc_default_cpu
-        fi
-        gcc_soft_cpu="$default_arm_cpu+nofp"
-        gcc_float_cpu="$default_arm_cpu+fp"
-        AC_SUBST([gcc_soft_cpu])
-        AC_SUBST([gcc_float_cpu])
-        ;;
-    esac
 fi
 
 # Helper to identify llvm version
@@ -2869,203 +1468,32 @@ else
 fi
 
 spec_obj_format="-m $aros_object_format"
-# Now process extra architecture-specific options.
-# Currently this is implemented only for ARM. We can specify which minimum CPU and FPU to use,\
-# as well as floating-point ABI.
-case "$aros_target_cpu" in
-    *m68k*)
-        gcc_default_cpu="68000"
-        aros_isa_targets="M68K_ISA_TARGETS              :=MC68020 MC68040"
-        aros_isa_extra="$aros_isa_extra$export_newline$aros_isa_targets$export_newline"
-        aros_isa_extra="$aros_isa_extra$m68k_isa_extra$export_newline$m68k_020_isa_extra$export_newline$m68k_030_isa_extra$export_newline$m68k_040_isa_extra$export_newline$m68k_060_isa_extra$export_newline$m68k_ac080_isa_extra$export_newline"
-        aros_isa_extra="$aros_isa_extra$m68k_020_cppflags$export_newline$m68k_030_cppflags$export_newline$m68k_040_cppflags$export_newline$m68k_060_cppflags$export_newline"
-        aros_isa_extra="$aros_isa_extra$m68k_020_cflags$export_newline$m68k_030_cflags$export_newline$m68k_040_cflags$export_newline$m68k_060_cflags$export_newline"
-        aros_isa_extra="$aros_isa_extra$m68k_020_ldflags$export_newline$m68k_030_ldflags$export_newline$m68k_040_ldflags$export_newline$m68k_060_ldflags$export_newline"
-        aros_isa_extra="$aros_isa_extra$m68k_020_ext$export_newline$m68k_030_ext$export_newline$m68k_040_ext$export_newline$m68k_060_ext$export_newline"
 
-        AC_MSG_CHECKING([which minimum CPU to use])
-        AC_ARG_WITH(cpu,AS_HELP_STRING([--with-cpu=<spec>],[Specify minumum CPU (default=$gcc_default_cpu).]),aros_gcc_cpu="$withval",aros_gcc_cpu=)
-        if test "$aros_gcc_cpu" = ""; then
-            case "$gcc_default_cpu" in
-                \$\(*)
-                    AC_MSG_RESULT(default)
-                    ;;
-                *)
-                    AC_MSG_RESULT([$gcc_default_cpu])
-                    ;;
-            esac
-            aros_gcc_cpu="$""(GCC_DEFAULT_CPU)"
-        else
-            case "$aros_gcc_cpu" in
-                \$\(*)
-                    AC_MSG_RESULT(default)
-                    ;;
-                *)
-                    AC_MSG_RESULT([$aros_gcc_cpu])
-                    ;;
-            esac
-        fi
+# Export the supported m68k ISA flags.
+gcc_default_cpu="68000"
+aros_isa_targets="M68K_ISA_TARGETS              :=MC68020 MC68040"
+aros_isa_extra="$aros_isa_extra$export_newline$aros_isa_targets$export_newline"
+aros_isa_extra="$aros_isa_extra$m68k_isa_extra$export_newline$m68k_020_isa_extra$export_newline$m68k_030_isa_extra$export_newline$m68k_040_isa_extra$export_newline$m68k_060_isa_extra$export_newline$m68k_ac080_isa_extra$export_newline"
+aros_isa_extra="$aros_isa_extra$m68k_020_cppflags$export_newline$m68k_030_cppflags$export_newline$m68k_040_cppflags$export_newline$m68k_060_cppflags$export_newline"
+aros_isa_extra="$aros_isa_extra$m68k_020_cflags$export_newline$m68k_030_cflags$export_newline$m68k_040_cflags$export_newline$m68k_060_cflags$export_newline"
+aros_isa_extra="$aros_isa_extra$m68k_020_ldflags$export_newline$m68k_030_ldflags$export_newline$m68k_040_ldflags$export_newline$m68k_060_ldflags$export_newline"
+aros_isa_extra="$aros_isa_extra$m68k_020_ext$export_newline$m68k_030_ext$export_newline$m68k_040_ext$export_newline$m68k_060_ext$export_newline"
 
-        if test "$gcc_default_cpu" != "$aros_gcc_cpu"; then
-            aros_target_cpu_type=$aros_gcc_cpu
-            gcc_target_cpu=mc$aros_gcc_cpu
-        fi
-        aros_isa_flags="$""(ISA_MC"$aros_gcc_cpu"_FLAGS)"
-        ;;
-    *x86_64*)
-        aros_isa_extra="$export_newline$x86_isa_extra$export_newline$x86_64_isa_extra$export_newline"
-        dnl x86_64 can build 32 or 64bit code
-        spec_obj_format="%{!m32:-m elf_x86_64} %{m32:-m elf_i386}"
-        ;;
-    aarch64*)
-        aros_isa_extra="$export_newline$aarch64_isa_extra$export_newline"
-        ;;
-    arm*)
-        dnl use the ARM float defaults unless overriden in per-target section above)
-        aros_isa_extra="$export_newline$arm_isa_extra"
-
-        if test "$gcc_default_float_abi" = ""; then
-            if test "$target_cpu" = "armhf"; then
-                gcc_default_float_abi="hard"
-                if test "$gcc_default_fpu" = ""; then
-                    gcc_float_fpu="vfpv3"
-                    gcc_soft_fpu=$gcc_float_fpu
-                    gcc_default_fpu="$""(GCC_FLOAT_FPU)"
-                fi
-            else
-                gcc_float_fpu="vfpv3"
-                gcc_soft_fpu=
-                gcc_default_fpu=
-
-                gcc_default_float_abi="soft"
-            fi
-        fi
-
-        if test "$gcc_default_cpu" = ""; then
-            if test "$gcc_default_float_abi" = "hard"; then
-                gcc_default_cpu="$""(GCC_FLOAT_CPU)"
-            else
-                gcc_default_cpu="$""(GCC_SOFT_CPU)"
-            fi
-        fi
-
-        aros_target_nostartup_objects="$""(AROS_LIB)/arm-exidx-unwind.o"
-
-        AC_MSG_CHECKING([which minimum CPU to use])
-        AC_ARG_WITH(cpu,AS_HELP_STRING([--with-cpu=<spec>],[Specify minumum CPU (default=$gcc_default_cpu).]),aros_gcc_cpu="$withval",aros_gcc_cpu=)
-        if test "$aros_gcc_cpu" = ""; then
-            case "$gcc_default_cpu" in
-                \$\(GCC_FLOAT*)
-                    AC_MSG_RESULT($gcc_float_cpu)
-                    ;;
-                \$\(GCC_SOFT*)
-                    AC_MSG_RESULT($gcc_soft_cpu)
-                    ;;
-                \$\(*)
-                    AC_MSG_RESULT(default)
-                    ;;
-                *)
-                    AC_MSG_RESULT([$gcc_default_cpu])
-                    ;;
-            esac
-            aros_gcc_cpu="$""(GCC_DEFAULT_CPU)"
-        else
-            case "$aros_gcc_cpu" in
-                \$\(GCC_FLOAT*)
-                    AC_MSG_RESULT($gcc_float_cpu)
-                    ;;
-                \$\(GCC_SOFT*)
-                    AC_MSG_RESULT($gcc_soft_cpu)
-                    ;;
-                \$\(*)
-                    AC_MSG_RESULT(default)
-                    ;;
-                *)
-                    AC_MSG_RESULT([$aros_gcc_cpu])
-                    ;;
-            esac
-        fi
-
-        AC_MSG_CHECKING([which minimum FPU to use])
-        AC_ARG_WITH(fpu,AS_HELP_STRING([--with-fpu=<spec>],[Specify minumum FPU (default=$gcc_float_fpu).]),aros_gcc_fpu="$withval",aros_gcc_fpu=)
-        if test "$aros_gcc_fpu" = ""; then
-            case "$gcc_float_fpu" in
-                \$\(*)
-                    AC_MSG_RESULT(default)
-                    ;;
-                *)
-                    AC_MSG_RESULT([$gcc_float_fpu])
-                    ;;
-            esac
-            # aros_gcc_fpu="$""(GCC_DEFAULT_FPU)"
-        else
-            case "$aros_gcc_fpu" in
-                \$\(*)
-                    AC_MSG_RESULT(default)
-                    ;;
-                *)
-                    AC_MSG_RESULT([$aros_gcc_fpu])
-                    ;;
-            esac
-        fi
-
-        AC_MSG_CHECKING([which floating point ABI to use])
-        AC_ARG_WITH(float,AS_HELP_STRING([--with-float=<spec>],[Specify floating point ABI (default=$gcc_default_float_abi).]),aros_gcc_float_abi="$withval",aros_gcc_float_abi=$gcc_default_float_abi)
-        AC_MSG_RESULT($aros_gcc_float_abi)
-
-        AC_MSG_CHECKING([which ARM mode to use])
-        if test "$aros_target_cpu_mode" = ""; then
-            aros_target_cpu_mode="arm32"
-            AC_MSG_RESULT([Defaulting to $aros_target_cpu_mode])
-        else
-            AC_MSG_RESULT([$aros_target_cpu_mode])
-        fi
-
-        case "$aros_target_cpu_mode" in
-        arm32)
-            gcc_default_mode="arm"
-            aros_isa_extra="$aros_isa_extra -march=$""(GCC_CONFIG_CPU)"
-        ;;
-        arm64)
-            AC_MSG_ERROR([ARM 64-bit mode is unsupported])
-        ;;
-        thumb)
-            AC_MSG_ERROR([Thumb1 16-bit mode is unsupported])
-        ;;
-        thumb1)
-            AC_MSG_ERROR([Thumb1 16-bit mode is unsupported])
-        ;;
-        thumb2)
-            gcc_default_mode="thumb"
-            # Do not specify -mthumb-interwork as it may add extra code to support arm/thumb interwork
-            aros_isa_extra="$aros_isa_extra -march=$""(GCC_CONFIG_CPU)"
-        ;;
-        *)
-            AC_MSG_ERROR([Unsupported ARM mode specified $aros_target_cpu_mode])
-        ;;
-        esac
-
-        aros_isa_extra="$export_newline""ISA_ARM_FLOAT_FLAGS           = -mfpu=$gcc_float_fpu$aros_isa_extra"
-        if test "$gcc_default_fpu" != ""; then
-            aros_isa_extra="$aros_isa_extra $""(ISA_ARM_FLOAT_FLAGS)$export_newline"
-        else
-            aros_isa_extra="$aros_isa_extra$export_newline"
-        fi
-
-        aros_config_cflags="$aros_config_cflags $""(CFLAGS_NO_UNWIND_TABLES) $""(CFLAGS_NO_ASYNCHRONOUS_UNWIND_TABLES)"
-        aros_config_cxxflags="$aros_config_cxxflags $""(CFLAGS_NO_UNWIND_TABLES) $""(CFLAGS_NO_ASYNCHRONOUS_UNWIND_TABLES)"
-        aros_config_aflags="$aros_config_aflags $""(CFLAGS_NO_UNWIND_TABLES) $""(CFLAGS_NO_ASYNCHRONOUS_UNWIND_TABLES)"
-        aros_kernel_cflags="$aros_kernel_cflags"
-        aros_kernel_export_cflags="$aros_kernel_export_cflags $""(CFLAGS_NO_UNWIND_TABLES) $""(CFLAGS_NO_ASYNCHRONOUS_UNWIND_TABLES)"
-        ;;
-    i386)
-        aros_isa_extra="$x86_isa_extra$export_newline$x86_64_isa_extra$export_newline"
-        aros_kernel_ldflags="$aros_kernel_ldflags -m32"
-        ;;
-    riscv*)
-        aros_isa_extra="$riscv_isa_extra$export_newline"
-        ;;
+AC_MSG_CHECKING([which minimum CPU to use])
+AC_ARG_WITH([cpu],
+    AS_HELP_STRING([--with-cpu=CPU],[Minimum CPU (68000, 68020, 68030, 68040 or 68060, default 68000)]),
+    [aros_gcc_cpu=$withval], [aros_gcc_cpu=])
+case "$aros_gcc_cpu" in
+    "") AC_MSG_RESULT([$gcc_default_cpu])
+        aros_gcc_cpu="$""(GCC_DEFAULT_CPU)" ;;
+    68000|68020|68030|68040|68060) AC_MSG_RESULT([$aros_gcc_cpu]) ;;
+    *) AC_MSG_ERROR([Unsupported CPU $aros_gcc_cpu for amiga-m68k.]) ;;
 esac
+if test "$gcc_default_cpu" != "$aros_gcc_cpu"; then
+    aros_target_cpu_type=$aros_gcc_cpu
+    gcc_target_cpu=mc$aros_gcc_cpu
+fi
+aros_isa_flags="$""(ISA_MC"$aros_gcc_cpu"_FLAGS)"
 
 # Some architectures may need custom ELF specs.
 if test -f $SRCDIR/config/${aros_object_format}-specs.in; then
@@ -3074,8 +1502,7 @@ else
     elf_specs_in=config/elf-specs.in
 fi
 
-# Some compilers (ppc-elf-gcc is known to) have CPU defines in specs
-# Since we override specs, we may need to put these defines there
+# Supply the CPU define when overriding the compiler specs.
 if test "$gcc_target_cpu" != ""; then
     gcc_target_cpu="-D__${gcc_target_cpu}__"
 fi
@@ -3088,15 +1515,6 @@ else
     AROS_PORTSSRCDIR="$with_portssrcdir"
 fi
 AC_MSG_RESULT($AROS_PORTSSRCDIR)
-
-AC_MSG_CHECKING([which bootloader to use])
-AC_ARG_WITH(bootloader,AS_HELP_STRING([--with-bootloader=NAME],[Use a specific bootloader]),target_bootloader=$withval,target_bootloader=$target_bootloader)
-if test "$target_bootloader" = "none"; then
-    aros_target_bootloader=""
-else
-    aros_target_bootloader="$target_bootloader"
-fi
-AC_MSG_RESULT($target_bootloader)
 
 AC_MSG_CHECKING([which icon-set to use])
 AC_ARG_WITH(iconset,AS_HELP_STRING([--with-iconset=NAME],[Use a specific Icon-set (default=Gorilla).]),target_iconset=$withval,target_iconset="default")
@@ -3126,59 +1544,8 @@ aros_target_options+="$export_newline""# Enable MesaGL$export_newline""OPT_MESAG
 # for target code)
 cross_compiling=no
 
-dnl The first case is simple. If we are compiling for another CPU, we are cross-compiling for sure
-if test "$aros_host_cpu" != "$aros_target_cpu" ; then
-    cross_compiling=yes
-fi
-
-dnl x86-64 toolchains can also produce i386 binaries, given -m32 flag.
-dnl The flag itself is given in per-target section, because some targets require to pass it
-dnl in a different manner, otherwise some tests fail.
-dnl TODO: Justify this.
-if test "$aros_host_cpu" == "x86_64" ; then
-    if test "$aros_target_cpu" == "i386" ; then
-        cross_compiling=no
-    fi
-fi
-
-dnl Apple Clang on arm64 macOS can produce x86_64 binaries via -arch x86_64.
-if test "$aros_host_cpu" == "aarch64" ; then
-    if test "$aros_target_cpu" == "x86_64" ; then
-        if test "$aros_host_arch" == "darwin" ; then
-            cross_compiling=no
-        fi
-    fi
-fi
-
-if test "x-$aros_flavour" = "x-emulation" -o "x-$aros_flavour" = "x-emulcompat" ; then
-    dnl For a hosted build we are cross-compiling if host OS differs from build OS.
-    dnl TODO: This might get a little bit more tricky if we ever cross-compile ARM-Android-hosted
-    dnl AROS on ARM Linux, or even vice versa (Linux-hosted ARM AROS building on ARM Android).
-    dnl ARM ABIs of Linux and Android are not compatible (despite very close), so host_cc can't be
-    dnl used to build bootstrap for target arch in either case.
-    dnl For us Android is not a separate OS, but a variant of Linux, so both systems will be
-    dnl identified as 'linux'. If this ever involves, we'll have to implement some additional check,
-    dnl perhaps introducing aros_host_variant
-
-    if test "$aros_host_arch" != "$aros_target_arch" ; then
-        cross_compiling=yes
-    fi
-    AC_CHECK_HEADERS(ucontext.h)
-    AC_CHECK_HEADERS(sys/ucontext.h,,,[#include <signal.h>])
-else
-    dnl For a native build we only care if our host_cc can produce static ELF files. If so, we can use
-    dnl it as kernel_cc. If not, (e.g. we are on Windows or Darwin), we need a crosscompiler.
-    dnl if test "$host_cc_elf" = "no" ; then
-        cross_compiling=yes
-    dnl fi
-fi
-
-if test "$cross_compiling" = "no" ; then
-    kernel_tool_prefix=""
-    if test "$host_cc_elf" = "yes" ; then
-        elf_tool_prefix=""
-    fi
-fi
+# Native Amiga builds always use a cross toolchain.
+cross_compiling=yes
 
 if test "$kernel_tool_version" != ""; then
     kernel_tool_version="-$kernel_tool_version"
@@ -3243,106 +1610,99 @@ if test "$kernel_tool_prefix" != "" ; then
     AC_MSG_RESULT([$kernel_tool_prefix]);
 fi
 
-if test "$kernel_tool_prefix" = "none" ; then
-    dnl ELF wrapper can be used only for native bootstrap
-    if test "x-$aros_flavour" = "x-emulation" -o "x-$aros_flavour" = "x-emulcompat" ; then
-        AC_MSG_ERROR([--with-kernel-toolchain-prefix= is required for this arch])
+if test "$kernel_tool_prefix" != "none" ; then
+    # Kernel tools required - find them
+    # Note that 'normally', aros_kernel_* overrides will be
+    # empty, unless specified in the per-arch sections above.
+
+    AC_MSG_NOTICE([Checking kernel tools])
+
+    test_kernel_cc=yes
+    if test "x$aros_kernel_cpp" = "x"; then
+        aros_kernel_cpp=${kernel_tool_prefix}${CPP_BASE}
     fi
-else
-    if test "x-$aros_flavour" != "x-standalone" -o "x-$aros_flavour" != "x-standcompat" ; then
-        # Kernel tools required - find them
-        # Note that 'normally', aros_kernel_* overrides will be
-        # empty, unless specified in the per-arch sections above.
+    AROS_BUILDCMD(aros_kernel_cpp,$aros_kernel_cpp,${kernel_tool_version})
+    AROS_TOOL_KERNEL(aros_kernel_cpp,cpp,$aros_kernel_cpp)
+    AROS_REQUIRED(cpp,$aros_kernel_cpp)
 
-        AC_MSG_NOTICE([Checking kernel tools])
+    if test "x$aros_kernel_cc" = "x"; then
+        aros_kernel_cc=${kernel_tool_prefix}${CC_BASE}
+    fi
+    AROS_BUILDCMD(aros_kernel_cc,$aros_kernel_cc,${kernel_tool_version})
+    AROS_TOOL_KERNEL(aros_kernel_cc,cc,$aros_kernel_cc)
 
-        test_kernel_cc=yes
-        if test "x$aros_kernel_cpp" = "x"; then
-            aros_kernel_cpp=${kernel_tool_prefix}${CPP_BASE}
-        fi
-        AROS_BUILDCMD(aros_kernel_cpp,$aros_kernel_cpp,${kernel_tool_version})
-        AROS_TOOL_KERNEL(aros_kernel_cpp,cpp,$aros_kernel_cpp)
-        AROS_REQUIRED(cpp,$aros_kernel_cpp)
+    AROS_REQUIRED(cc,$aros_kernel_cc)
 
-        if test "x$aros_kernel_cc" = "x"; then
-            aros_kernel_cc=${kernel_tool_prefix}${CC_BASE}
-        fi
-        AROS_BUILDCMD(aros_kernel_cc,$aros_kernel_cc,${kernel_tool_version})
-        AROS_TOOL_KERNEL(aros_kernel_cc,cc,$aros_kernel_cc)
+    if test "x$aros_kernel_cxx" = "x"; then
+        aros_kernel_cxx=${kernel_tool_prefix}${CXX_BASE}
+    fi
+    AROS_BUILDCMD(aros_kernel_cxx,$aros_kernel_cxx,${kernel_tool_version})
+    AROS_TOOL_KERNEL(aros_kernel_cxx,cxx,$aros_kernel_cxx)
+    # If it's set, make sure it's really there
+    if test "x$aros_kernel_cxx" != "x" ; then
+        AROS_REQUIRED(cxx,$aros_kernel_cxx)
+    fi
 
-        AROS_REQUIRED(cc,$aros_kernel_cc)
+    AC_MSG_CHECKING([kernel c++ compiler])
+    AC_MSG_RESULT([$aros_kernel_cxx]);
 
-        if test "x$aros_kernel_cxx" = "x"; then
-            aros_kernel_cxx=${kernel_tool_prefix}${CXX_BASE}
-        fi
-        AROS_BUILDCMD(aros_kernel_cxx,$aros_kernel_cxx,${kernel_tool_version})
-        AROS_TOOL_KERNEL(aros_kernel_cxx,cxx,$aros_kernel_cxx)
-        # If it's set, make sure it's really there
-        if test "x$aros_kernel_cxx" != "x" ; then
-            AROS_REQUIRED(cxx,$aros_kernel_cxx)
-        fi
-
-        AC_MSG_CHECKING([kernel c++ compiler])
-        AC_MSG_RESULT([$aros_kernel_cxx]);
-
-        if test "x$aros_kernel_ld" = "x"; then
-            aros_kernel_ld=${kernel_tool_prefix}${LD_BASE}
-        fi
-        AROS_TOOL_KERNEL(aros_kernel_ld,ld,$aros_kernel_ld)
-        AROS_REQUIRED(ld,$aros_kernel_ld)
+    if test "x$aros_kernel_ld" = "x"; then
+        aros_kernel_ld=${kernel_tool_prefix}${LD_BASE}
+    fi
+    AROS_TOOL_KERNEL(aros_kernel_ld,ld,$aros_kernel_ld)
+    AROS_REQUIRED(ld,$aros_kernel_ld)
+    if test "x$aros_kernel_as" = "x"; then
+        aros_kernel_as=$aros_host_as
         if test "x$aros_kernel_as" = "x"; then
-            aros_kernel_as=$aros_host_as
-            if test "x$aros_kernel_as" = "x"; then
-                aros_kernel_as=${HOST_TOOLCHAIN_PREFIX}as${HOST_TOOLCHAIN_SUFFIX}
-            fi
+            aros_kernel_as=${HOST_TOOLCHAIN_PREFIX}as${HOST_TOOLCHAIN_SUFFIX}
         fi
-        AROS_TOOL_KERNEL(aros_kernel_as,as,$aros_kernel_as)
-        AROS_REQUIRED(as,$aros_kernel_as)
+    fi
+    AROS_TOOL_KERNEL(aros_kernel_as,as,$aros_kernel_as)
+    AROS_REQUIRED(as,$aros_kernel_as)
 
-        if test "x$aros_kernel_ar" = "x"; then
-            aros_kernel_ar="${kernel_tool_prefix}${AR_BASE}"
-        fi
-        AROS_BUILDCMD(aros_kernel_ar,$aros_kernel_ar,${kernel_tool_version})
-        AROS_TOOL_KERNEL(aros_kernel_ar,ar,$aros_kernel_ar)
-        AROS_REQUIRED(ar,$aros_kernel_ar)
-        if test "x$aros_kernel_ranlib" = "x"; then
-            aros_kernel_ranlib=${kernel_tool_prefix}${RANLIB_BASE}
-        fi
-        AROS_BUILDCMD(aros_kernel_ranlib,$aros_kernel_ranlib,${kernel_tool_version})
-        AROS_TOOL_KERNEL(aros_kernel_ranlib,ranlib,$aros_kernel_ranlib)
-        AROS_REQUIRED(ranlib,$aros_kernel_ranlib)
+    if test "x$aros_kernel_ar" = "x"; then
+        aros_kernel_ar="${kernel_tool_prefix}${AR_BASE}"
+    fi
+    AROS_BUILDCMD(aros_kernel_ar,$aros_kernel_ar,${kernel_tool_version})
+    AROS_TOOL_KERNEL(aros_kernel_ar,ar,$aros_kernel_ar)
+    AROS_REQUIRED(ar,$aros_kernel_ar)
+    if test "x$aros_kernel_ranlib" = "x"; then
+        aros_kernel_ranlib=${kernel_tool_prefix}${RANLIB_BASE}
+    fi
+    AROS_BUILDCMD(aros_kernel_ranlib,$aros_kernel_ranlib,${kernel_tool_version})
+    AROS_TOOL_KERNEL(aros_kernel_ranlib,ranlib,$aros_kernel_ranlib)
+    AROS_REQUIRED(ranlib,$aros_kernel_ranlib)
+    if test "x$aros_kernel_nm" = "x"; then
+        aros_kernel_nm=$aros_host_nm
         if test "x$aros_kernel_nm" = "x"; then
-            aros_kernel_nm=$aros_host_nm
-            if test "x$aros_kernel_nm" = "x"; then
-                aros_kernel_nm=${HOST_TOOLCHAIN_PREFIX}nm${HOST_TOOLCHAIN_SUFFIX}
-            fi
+            aros_kernel_nm=${HOST_TOOLCHAIN_PREFIX}nm${HOST_TOOLCHAIN_SUFFIX}
         fi
-        AROS_TOOL_KERNEL(aros_kernel_nm,nm,$aros_kernel_nm)
-        AROS_REQUIRED(nm,$aros_kernel_nm)
-        AROS_TOOL_KERNEL(aros_kernel_strip,strip,$aros_kernel_strip)
-        AROS_REQUIRED(strip,$aros_kernel_strip)
+    fi
+    AROS_TOOL_KERNEL(aros_kernel_nm,nm,$aros_kernel_nm)
+    AROS_REQUIRED(nm,$aros_kernel_nm)
+    AROS_TOOL_KERNEL(aros_kernel_strip,strip,$aros_kernel_strip)
+    AROS_REQUIRED(strip,$aros_kernel_strip)
 
-        # Objcopy and objdump are not required for the kernel
-        # toolchain on many architectures.
-        # So we'll look for them, but not make them strictly required.
+    # Objcopy and objdump are not required for the kernel
+    # toolchain on many architectures.
+    # So we'll look for them, but not make them strictly required.
+    if test "x$aros_kernel_objcopy" = "x"; then
+        aros_kernel_objcopy=$aros_host_objcopy
         if test "x$aros_kernel_objcopy" = "x"; then
-            aros_kernel_objcopy=$aros_host_objcopy
-            if test "x$aros_kernel_objcopy" = "x"; then
-                aros_kernel_objcopy=${HOST_TOOLCHAIN_PREFIX}objcopy${HOST_TOOLCHAIN_SUFFIX}
-            fi
+            aros_kernel_objcopy=${HOST_TOOLCHAIN_PREFIX}objcopy${HOST_TOOLCHAIN_SUFFIX}
         fi
-        AROS_TOOL_KERNEL(aros_kernel_objcopy,objcopy,$aros_kernel_objcopy)
+    fi
+    AROS_TOOL_KERNEL(aros_kernel_objcopy,objcopy,$aros_kernel_objcopy)
+    if test "x$aros_kernel_objdump" = "x"; then
+        aros_kernel_objdump=$aros_host_objdump
         if test "x$aros_kernel_objdump" = "x"; then
-            aros_kernel_objdump=$aros_host_objdump
-            if test "x$aros_kernel_objdump" = "x"; then
-                aros_kernel_objdump=${HOST_TOOLCHAIN_PREFIX}objdump${HOST_TOOLCHAIN_SUFFIX}
-            fi
+            aros_kernel_objdump=${HOST_TOOLCHAIN_PREFIX}objdump${HOST_TOOLCHAIN_SUFFIX}
         fi
-        AROS_TOOL_KERNEL(aros_kernel_objdump,objdump,$aros_kernel_objdump)
-        if test "x${crosstools}" != "xyes" ; then
-            AROS_REQUIRED(objcopy,$aros_kernel_objcopy)
-            AROS_REQUIRED(objdump,$aros_kernel_objdump)
-        fi
+    fi
+    AROS_TOOL_KERNEL(aros_kernel_objdump,objdump,$aros_kernel_objdump)
+    if test "x${crosstools}" != "xyes" ; then
+        AROS_REQUIRED(objcopy,$aros_kernel_objcopy)
+        AROS_REQUIRED(objdump,$aros_kernel_objdump)
     fi
 fi
 
@@ -3542,105 +1902,6 @@ fi
 aros_plain_nm="${prefix}${toolchain_nm}"
 aros_plain_ar="${prefix}${toolchain_ar}"
 
-AC_ARG_ENABLE(includes,
-AS_HELP_STRING([--enable-includes=dir],[Alternative system include directory]),
-[aros_target_incl=$enable_includes], [aros_target_incl=no])
-
-if test "x$aros_target_incl" = "xno"; then
-    if test "x$test_kernel_cc" != "xno"; then
-        aros_target_incl=`$aros_kernel_cc -print-sysroot 2>/dev/null`/`$aros_kernel_cc --print-sysroot-headers-suffix 2>/dev/null || echo usr/include`
-    else
-        aros_target_incl=
-    fi
-fi
-
-if test "x$aros_kernel_includes" = "x"; then
-    if test "x-$aros_flavour" = "x-emulation" -o "x-$aros_flavour" = "x-emulcompat" ; then
-        if test "x$aros_target_incl" != "x"; then
-            aros_kernel_includes="-isystem $aros_target_incl"
-        fi
-    fi
-fi
-
-if test "x$test_kernel_cc" != "xno"; then
-    if test "$aros_kernel_includes" != "" ; then
-        dnl find out about the kernel cc's include path
-        AC_MSG_CHECKING([for the kernel compiler's include path])
-        if test "$aros_kernel_cc_includes" = "" ; then
-            # Try to guess where the directory is.
-            aros_kernel_cc_includes=`dirname \`${aros_kernel_cc} ${aros_kernel_cflags} -print-libgcc-file-name\``/include
-            if test -d $aros_kernel_cc_includes; then
-                # Check if there is also an include-fixed directory and add it
-                # to kernel compiler's include path as it may contain some of
-                # the headers we need.
-                if test -d "$aros_kernel_cc_includes"-fixed; then
-                    aros_kernel_cc_includes+=" -isystem $aros_kernel_cc_includes"-fixed
-                fi
-                case "$target_os" in
-                    linux*)
-                        # Check for specific includes directory. Needed for Ubuntu 11.10 and Debian
-                        targetabi=gnu
-                        kernelcpu=$target_cpu
-                        case "$kernelcpu" in
-                            i*86)
-                                kernelcpu=i686
-                                ;;
-                            *armhf*)
-                                targetabi=gnueabihf
-                                kernelcpu=$aros_target_cpu
-                                ;;
-                            *arm*)
-                                targetabi=gnueabi
-                                ;;
-                        esac
-                        if test -d "/usr/include/${kernelcpu}-linux-${targetabi}"; then
-                            aros_kernel_cc_includes+=" -isystem /usr/include/${kernelcpu}-linux-${targetabi}"
-                        else
-                            if test -d "/usr/${kernelcpu}-linux-${targetabi}/include"; then
-                                aros_kernel_cc_includes+=" -isystem /usr/${kernelcpu}-linux-${targetabi}/include"
-                            fi
-                        fi
-                    ;;
-                esac
-            else
-                # The directory doesn't exist, we need to do some more work.
-                aros_kernel_cc_includes=${PWD}/${aros_gendir}/cc_include
-
-                # These are the headers we're looking for.
-                headers="limits.h mmintrin.h stdbool.h syslimits.h float.h \
-                         stddef.h xmmintrin.h iso646.h stdarg.h unwind.h   \
-                         zutil.h stdint.h"
-
-                dirs=
-                for h in $headers; do
-                    # Which other headers are needed by each of the above?
-                    deps=$(echo "#include <$h>" | \
-                           $aros_kernel_cc -E -M - 2>/dev/null | \
-                           sed 's/^.*://; s/\\$/ /g; s/[[ \t]]\+/ /g')
-
-                    # Copy all the needed headers to a directory beneath gendir.
-                    for d in $deps; do
-                        h=$(basename $d)
-                        dir=${aros_kernel_cc_includes}$(echo $(dirname $d) | \
-                                                sed -n "s,^.*/include\(/.*\),\1,p")
-                        ! test -d $dir && mkdir -p $dir
-                        ! test -f $dir/$h && { cp $d $dir; chmod u+w $dir/$h; }
-                    done
-                done
-            fi
-        fi
-        AC_MSG_RESULT($aros_kernel_cc_includes)
-        # Adding -nostdinc to kernel includes as they are always used together.
-        aros_kernel_includes="$aros_target_nostdinc_cflags -isystem $aros_kernel_cc_includes $aros_kernel_includes"
-        AC_MSG_CHECKING([for the kernel linker's search paths])
-        LD_DIRS="$(${aros_kernel_ld} --verbose 2>/dev/null | \
-          grep 'SEARCH_DIR' | \
-          awk -F'"' '{ for (i=2; i<=NF; i+=2) { gsub(/^=/, "", $i); printf "-L%s ", $i } }')"
-        AC_MSG_RESULT([$LD_DIRS])
-        aros_kernel_ldflags="$aros_kernel_ldflags $LD_DIRS"
-    fi
-fi
-
 if test "$crosstools" != "yes"; then
     dnl find out about the target cc's include path
     AC_MSG_CHECKING([for the target compiler's include path])
@@ -3796,14 +2057,6 @@ else
     AC_MSG_RESULT(no)
 fi
 
-dnl See if the user wants the palm debug output hack for palm native flavour
-AC_MSG_CHECKING([whether palm debug hack is enabled])
-AC_ARG_ENABLE(palm_debug_hack,AS_HELP_STRING([--enable-palm-debug-hack],[Enable palm debug output hack in palm native (default=no)]),palm_debug_hack="yes",palm_debug_hack="no")
-if test "$palm_debug_hack" = "yes" ; then
-    aros_palm_debug_hack="1"
-fi
-AC_MSG_RESULT($palm_debug_hack)
-
 dnl See if debug/logging should be done using log.resource
 AC_MSG_CHECKING([use log.resource])
 if test "$with_log_resource" != "no"; then
@@ -3822,267 +2075,6 @@ if test "$usb30_code" = "yes" ; then
     aros_kernel_cppflags="$aros_kernel_cppflags -DAROS_USB30_CODE"
 fi
 AC_MSG_RESULT($usb30_code)
-
-dnl See if the user wants nesting supervisor activated for unix flavour
-AC_MSG_CHECKING([whether nesting supervisor support is enabled])
-AC_ARG_ENABLE(nesting_supervisor,AS_HELP_STRING([--enable-nesting-supervisor],[Enable nesting supervisor support in unix (default=no)]),nesting_supervisor="yes",nesting_supervisor="no")
-if test "$nesting_supervisor" = "yes" ; then
-    aros_nesting_supervisor="1"
-fi
-AC_MSG_RESULT($nesting_supervisor)
-
-dnl See if the user wants to disable MMU support
-dnl This can be overriden on per-target basis,
-dnl set $aros_enable_mmu to "yes" or "no" to do this
-if test "$aros_enable_mmu" = "" ; then
-    AC_MSG_CHECKING([whether MMU support is enabled])
-    dnl Enabled by default
-    AC_ARG_ENABLE(mmu,AS_HELP_STRING([--disable-mmu],[Disable MMU support (default=enabled)]),aros_enable_mmu=$enableval,aros_enable_mmu="yes")
-    if test "$aros_enable_mmu" = "" ; then
-        aros_enable_mmu="yes"
-    fi
-    AC_MSG_RESULT($aros_enable_mmu)
-fi
-if test "$aros_enable_mmu" = "no" ; then
-    aros_enable_mmu="0"
-else
-    aros_enable_mmu="1"
-fi
-
-
-dnl things specifically required for hosted flavours
-if test "x-$aros_flavour" = "x-emulation" -o "x-$aros_flavour" = "x-emulcompat" ; then
-
-    if test "x-$need_dlopen" != "x-no" ; then
-      save_libs="$LIBS"
-      LIBS=""
-      dnl some kind of dynamic library access system is required for hostlib.resource
-      AC_CHECK_FUNC(dlopen, have_dl="yes", have_dl="no")
-      if test "x-$have_dl" = "x-no" ; then
-          AC_CHECK_LIB(dl, dlopen, [have_dl="yes"
-                                    aros_host_ldflags="$aros_host_ldflags -ldl"],
-                                    have_dl="no")
-      fi
-      if test "x-$have_dl" = "x-no" ; then
-          AC_MSG_ERROR([dlopen() dynamic linker functions not available])
-      fi
-      LIBS="$save_libs"
-    fi
-
-    AC_ARG_ENABLE([alsa],
-      [AS_HELP_STRING([--enable-alsa], [Enable ALSA support @<:@default=yes@:>@])],
-      [enable_alsa="$enableval"],
-      [enable_alsa=yes])
-
-    AS_IF([test "x$enable_alsa" = "xyes"], [
-      PKG_CHECK_MODULES([ALSA], [alsa >= 1.0.0],
-        [AC_DEFINE([HAVE_ALSA], [1], [Define if ALSA is available])
-         have_alsa=yes],
-        [have_alsa=no
-         AROS_CONFIG_WARNING([ALSA development files not found - the hosted ALSA audio driver will not be built])])
-    ])
-
-    if test "x-$have_alsa" = "x-yes" ; then
-        aros_target_options+="$export_newline""# Enable ALSA Audio Driver$export_newline""OPT_HOST_ALSA               := yes$export_newline"
-    fi
-
-    dnl x11 hidd
-    AC_ARG_ENABLE(x11_hidd, AS_HELP_STRING([--enable-x11-hidd],[build X11 hidd for hosted (default=auto)]),
-                                           x11_hidd="$enableval",
-                                           x11_hidd="$need_x11")
-    case "x-$x11_hidd" in
-        x-yes|x-no|x-auto)                 ;;
-        *)                 x11_hidd="$need_x11" ;;
-    esac
-
-    ENABLE_X11=0
-
-    dnl they want it
-    if test "x-$x11_hidd" != "x-no" ; then
-
-        dnl find x11 stuff
-        AC_PATH_X
-
-        if test "x-$no_x" = "x-yes" ; then
-
-            dnl didn't find it
-            if test "x-$x11_hidd" != "x-auto" ; then
-                dnl and they explicitly asked for it, bail out
-                AC_MSG_ERROR([X11 libs/headers not found, cannot build X11 hidd as requested])
-            fi
-            dnl auto mode: just disable it, but let the user know
-            AROS_CONFIG_WARNING([X11 libraries/headers not found - the hosted X11 graphics driver will not be built])
-
-        else
-            dnl found it, setup the metatarget
-            aros_target_options+="$export_newline""# Enable X11 Gfx Driver$export_newline""OPT_HOST_X11GFX               := yes$export_newline"
-            if test "x-$host_feature_glx" != "x-no" ; then
-                aros_target_options+="$export_newline""# Enable X11 HostGL 3D Passthrough$export_newline""OPT_HOST_X11_HOSTGL           := yes$export_newline"
-            else
-                AROS_CONFIG_WARNING([GL/glx.h not found - 3D passthrough (HostGL) will not be available in the hosted X11 driver])
-            fi
-            ENABLE_X11=1
-
-            case "$host_os" in
-                darwin*)
-                    if test -z "$x_includes"; then
-                        x_includes="/usr/X11/include"
-                    fi
-                    if test -z "$x_libraries"; then
-                        x_libraries="/usr/X11/lib"
-                    fi
-                ;;
-            esac
-
-            if test -n "$x_includes"; then
-                X_CFLAGS="$X_CFLAGS -I$x_includes"
-            fi
-
-            if test -n "$x_libraries"; then
-                X_LIBS="$X_LIBS -L$x_libraries"
-            fi
-
-            aros_host_x11_cflags="$X_CFLAGS"
-            aros_host_x11_ldflags="$X_LIBS  -lX11"
-
-            dnl setup shared memory extensions
-            AC_ARG_ENABLE(x11_shm, AS_HELP_STRING([--enable-x11-shm],[use X11 shared memory (default=auto)]),
-                                                  x11_hidd_shm="$enableval",
-                                                  x11_hidd_shm="auto")
-            case "x-$x11_hidd_shm" in
-                x-yes|x-no|x-auto)                     ;;
-                *)                 x11_hidd_shm="auto" ;;
-            esac
-
-            have_xshm=no
-
-            dnl they want it
-            if test "x-$x11_hidd_shm" != "x-no" ; then
-
-                dnl system shm headers
-                AC_CHECK_HEADERS(sys/ipc.h)
-                AC_CHECK_HEADERS(sys/shm.h)
-
-                dnl got them
-                if test "x-$ac_cv_header_sys_ipc_h" = "x-yes" -a "x-$ac_cv_header_sys_shm_h" = "x-yes" ; then
-
-                    dnl make sure X libs have shm functions
-                    save_cflags="$CFLAGS"
-                    save_ldflags="$LDFLAGS"
-                    CFLAGS="$CFLAGS $X_CFLAGS"
-                    LDFLAGS="$LDFLAGS $X_LIBS"
-                    AC_CHECK_LIB(Xext, XShmQueryExtension, have_xshm=yes)
-                    CFLAGS="$save_cflags"
-                    LDFLAGS="$save_ldflags"
-                fi
-            fi
-
-            dnl detection done, prepare output
-            if test "x-$have_xshm" = "x-yes" ; then
-                dnl we can do shm
-                DO_XSHM_SUPPORT="1"
-            elif test "x-$x11_hidd_shm" = "x-yes" ; then
-                dnl they explicitly asked for it, but we can't do it
-                AC_MSG_ERROR([X11 has no support for shared memory, cannot enable it as requested])
-            else
-                dnl otherwise just disable it
-                DO_XSHM_SUPPORT="0"
-                if test "x-$x11_hidd_shm" != "x-no" ; then
-                    AROS_CONFIG_WARNING([X11 MIT-SHM extension not available - the hosted X11 driver will use slower screen transfers])
-                fi
-            fi
-
-
-            dnl setup vidmode (fullscreen) extensions
-            AC_ARG_ENABLE(x11_vidmode, AS_HELP_STRING([--enable-x11-vidmode],[use X11 vidmode extension (default=auto)]),
-                                                      x11_hidd_vidmode="$enableval",
-                                                      x11_hidd_vidmode="auto")
-            case "x-$x11_hidd_vidmode" in
-                x-yes|x-no|x-auto)                         ;;
-                *)                 x11_hidd_vidmode="auto" ;;
-            esac
-
-            have_vidmode=no
-
-            dnl they want it
-            if test "x-$x11_hidd_vidmode" != "x-no" ; then
-
-                dnl make sure X libs have vidmode functions
-                save_cflags="$CFLAGS"
-                save_ldflags="$LDFLAGS"
-                CFLAGS="$CFLAGS $X_CFLAGS"
-                LDFLAGS="$LDFLAGS $X_LIBS"
-                AC_CHECK_LIB(Xxf86vm, XF86VidModeQueryExtension, have_vidmode=yes)
-                CFLAGS="$save_cflags"
-                LDFLAGS="$save_ldflags"
-            fi
-
-            dnl detection done, prepare output
-            if test "x-$have_vidmode" = "x-yes" ; then
-                dnl we can do vidmode
-                DO_VIDMODE_SUPPORT="1"
-            elif test "x-$x11_hidd_vidmode" = "x-yes" ; then
-                dnl they explicitly asked for it, but we can't do it
-                AC_MSG_ERROR([X11 vidmode extension not available, cannot enable it as requested])
-            else
-                dnl otherwise just disable it
-                DO_VIDMODE_SUPPORT="0"
-                if test "x-$x11_hidd_vidmode" != "x-no" ; then
-                    AROS_CONFIG_WARNING([X11 VidMode extension not available - fullscreen mode will not be available in the hosted X11 driver])
-                fi
-            fi
-        fi
-    fi
-
-    dnl sdl hidd
-    AC_ARG_ENABLE(sdl_hidd, AS_HELP_STRING([--enable-sdl-hidd],[build SDL hidd for hosted (default=auto)]),
-                                           sdl_hidd="$enableval",
-                                           sdl_hidd="auto")
-    case "x-$sdl_hidd" in
-        x-yes|x-no|x-auto)                 ;;
-        *)                 sdl_hidd="auto" ;;
-    esac
-
-    dnl they want it
-    if test "x-$sdl_hidd" != "x-no" ; then
-
-        dnl find sdl
-        SDL_VERSION=1.2.5
-        AM_PATH_SDL($SDL_VERSION, [have_sdl="yes"],
-            [have_sdl="no"])
-
-        if test "x-$have_sdl" != "x-yes" ; then
-
-            dnl didn't find it
-            if test "x-$sdl_hidd" != "x-auto" ; then
-                dnl and they explicitly asked for it, bail out
-                AC_MSG_ERROR([SDL libs/headers not found, cannot build SDL hidd as requested])
-            fi
-            dnl auto mode: just disable it, but let the user know
-            AROS_CONFIG_WARNING([SDL libraries/headers not found - the hosted SDL graphics driver will not be built])
-
-        else
-            dnl found it, enable the build
-            aros_target_options+="$export_newline""# Enable SDL Gfx Driver$export_newline""OPT_HOST_SDLGFX               := yes$export_newline"
-            aros_host_sdl_cflags=$SDL_CFLAGS
-            aros_host_sdl_libs=$SDL_LIBS
-        fi
-    fi
-
-    if test "x-$HOST_WANTS_DBUS" = "x-yes" ; then
-        dnl See if the user wants dbus.library
-        AC_MSG_CHECKING([whether building of dbus.library is enabled])
-        AC_ARG_ENABLE(dbus,AS_HELP_STRING([--enable-dbus],[Enable DBUS support via dbus.library (default=no)]),dbus="yes",dbus="no")
-        if test "$dbus" = "yes" ; then
-            DBUS_CFLAGS=`pkg-config --cflags dbus-1`
-            DBUS_LIBFLAGS=`pkg-config --libs dbus-1`
-            KERNEL_DBUS_KOBJ=kernel-dbus-kobj
-            KERNEL_DBUS_INCLUDES=kernel-dbus-includes
-            aros_target_options+="$export_newline""# Enable DBUS Support$export_newline""OPT_HOST_DBUS              := yes$export_newline"
-        fi
-        AC_MSG_RESULT($dbus)
-    fi
-fi
 
 if test "$use_kernel_cc_wrapper" = "yes" || test "$aros_kernel_llvmwrapper" = "yes" ; then
     aros_kernel_cc="${PWD}/${aros_tools_dir}/${aros_target_cpu}-${aros_target_arch}${aros_target_suffix}-elf-${toolchain_c_compiler}"
@@ -4122,110 +2114,10 @@ if test "$aros_config_unittests" != "no"; then
 fi
 AC_MSG_RESULT($aros_config_unittests)
 
-dnl
-dnl export the gcc cpu flags to target.cfg
-dnl if needed.
-dnl
-
-case "$aros_target_cpu" in
-    riscv*)
-        export_target_gcccpu="yes"
-        ;;
-    arm)
-        export_target_gcccpu="yes"
-        ;;
-    m68k)
-        export_target_gcccpu="yes"
-        ;;
-    *)
-        ;;
-esac
-
-if test "$export_target_gcccpu" = "yes" ; then
-    export_firstextraline="$export_newline# GCC CPU Config$export_newline"
-    if ! test "$aros_gcc_cpu" = "" ; then
-        target_extra_cfg+="$export_firstextraline""GCC_CONFIG_CPU                = $aros_gcc_cpu$export_newline"
-        export_firstextraline=""
-    else
-        target_extra_cfg+="$export_firstextraline""GCC_CONFIG_CPU                = $""(GCC_DEFAULT_CPU)$export_newline"
-        export_firstextraline=""
-    fi
-    if ! test "$gcc_soft_cpu" = "" ; then
-        target_extra_cfg+="$export_firstextraline""GCC_SOFT_CPU                  := $gcc_soft_cpu$export_newline"
-        export_firstextraline=""
-    fi
-    if ! test "$gcc_float_cpu" = "" ; then
-        target_extra_cfg+="$export_firstextraline""GCC_FLOAT_CPU                 := $gcc_float_cpu$export_newline"
-        export_firstextraline=""
-    fi
-    if ! test "$gcc_default_cpu" = "" ; then
-        target_extra_cfg+="$export_firstextraline""GCC_DEFAULT_CPU               := $gcc_default_cpu$export_newline"
-        export_firstextraline=""
-    else
-        if test "$gcc_config_float_abi" = "hard" ; then
-            target_extra_cfg+="$export_firstextraline""GCC_DEFAULT_CPU               := $""(GCC_FLOAT_CPU)$export_newline"
-        else
-            target_extra_cfg+="$export_firstextraline""GCC_DEFAULT_CPU               := $""(GCC_SOFT_CPU)$export_newline"
-        fi
-        export_firstextraline=""
-    fi
-
-    if ! test "$gcc_config_fpu" = "" ; then
-        target_extra_cfg+="$export_firstextraline""GCC_CONFIG_FPU               = $gcc_config_fpu$export_newline"
-        export_firstextraline=""
-    else
-        target_extra_cfg+="$export_firstextraline""GCC_CONFIG_FPU                = $""(GCC_DEFAULT_FPU)$export_newline"
-        export_firstextraline=""
-    fi
-    if ! test "$gcc_soft_fpu" = "" ; then
-        target_extra_cfg+="$export_firstextraline""GCC_SOFT_FPU                  := $gcc_soft_fpu$export_newline"
-        export_firstextraline=""
-    fi
-    if ! test "$gcc_float_fpu" = "" ; then
-        target_extra_cfg+="$export_firstextraline""GCC_FLOAT_FPU                 := $gcc_float_fpu$export_newline"
-        export_firstextraline=""
-    fi
-    if ! test "$gcc_default_fpu" = "" ; then
-        target_extra_cfg+="$export_firstextraline""GCC_DEFAULT_FPU               := $gcc_default_fpu$export_newline"
-        export_firstextraline=""
-    else
-        if test "$gcc_config_float_abi" = "hard" ; then
-            target_extra_cfg+="$export_firstextraline""GCC_DEFAULT_FPU               := $""(GCC_FLOAT_FPU)$export_newline"
-        else
-            target_extra_cfg+="$export_firstextraline""GCC_DEFAULT_FPU               := $""(GCC_SOFT_FPU)$export_newline"
-        fi
-        export_firstextraline=""
-    fi
-
-    if ! test "$gcc_config_float_abi" = "" ; then
-        target_extra_cfg+="$export_firstextraline""GCC_CONFIG_FLOAT_ABI          = $gcc_config_float_abi$export_newline"
-        export_firstextraline=""
-    else
-        target_extra_cfg+="$export_firstextraline""GCC_CONFIG_FLOAT_ABI          = $""(GCC_DEFAULT_FLOAT_ABI)$export_newline"
-        export_firstextraline=""
-    fi
-    if ! test "$gcc_soft_abi" = "" ; then
-        target_extra_cfg+="$export_firstextraline""GCC_SOFT_ABI                  := $gcc_soft_abi$export_newline"
-        export_firstextraline=""
-    fi
-    if ! test "$gcc_float_abi" = "" ; then
-        target_extra_cfg+="$export_firstextraline""GCC_FLOAT_ABI                 := $gcc_float_abi$export_newline"
-        export_firstextraline=""
-    fi
-    if ! test "$gcc_default_float_abi" = "" ; then
-        if test "$gcc_default_float_abi" = "hard" ; then
-            target_extra_cfg+="$export_firstextraline""GCC_DEFAULT_FLOAT_ABI         := $""(GCC_FLOAT_ABI)$export_newline"
-        else
-            target_extra_cfg+="$export_firstextraline""GCC_DEFAULT_FLOAT_ABI         := $""(GCC_SOFT_ABI)$export_newline"
-        fi
-        export_firstextraline=""
-    fi
-
-    if ! test "$gcc_default_mode" = "" ; then
-        target_extra_cfg+="$export_firstextraline""GCC_DEFAULT_MODE              := $gcc_default_mode$export_newline"
-        export_firstextraline=""
-    fi
-fi
+# Export the selected CPU to target.cfg.
+target_extra_cfg+="$export_newline# GCC CPU Config$export_newline"
+target_extra_cfg+="GCC_CONFIG_CPU                = $aros_gcc_cpu$export_newline"
+target_extra_cfg+="GCC_DEFAULT_CPU               := $gcc_default_cpu$export_newline"
 
 if test "$use_libatomic" = "yes" ; then
     aros_cxx_libs="$aros_cxx_libs  -latomic"
@@ -4239,33 +2131,7 @@ make_extra_commands="$make_extra_commands$export_newline""GENCTBL	:= $""(TOOLDIR
 
 aros_kernel_cflags="$aros_kernel_cflags $aros_kernel_export_cflags"
 
-if test "$aros_target_variant" = ""; then
-    aros_target_platform="$aros_target_arch-$aros_target_cpu"
-else
-    case "$aros_target_variant" in
-        smp)
-            # SMP is a build flavour of the platform, not a platform of its
-            # own: keep the real platform name so that distfiles-$(platform)
-            # and AROS_ARCHITECTURE resolve exactly as for the non-SMP build
-            # (e.g. raspi-aarch64, not smp-aarch64).
-            aros_target_platform="$aros_target_arch-$aros_target_cpu"
-            ;;
-        *)
-            case "$target_os" in
-                pc)
-                    aros_target_platform="$aros_target_arch-$aros_target_cpu"
-                    ;;
-                *)
-                    aros_target_platform="$aros_target_variant-$aros_target_cpu"
-                    ;;
-            esac
-            ;;
-    esac
-fi
-
-if ! test "$aros_target_cpu32" = "" ; then
-aros_target_cpu_extra="$export_newline""AROS_TARGET_CPU32       ?= $aros_target_cpu32$export_newline"
-fi
+aros_target_platform="$aros_target_arch-$aros_target_cpu"
 
 dnl strip trailing spaces ...
 CC=m4_normalize($CC)
@@ -4293,7 +2159,6 @@ aros_cxx_libs=m4_normalize($aros_cxx_libs)
 
 aros_host_ldflags=m4_normalize($aros_host_ldflags)
 aros_host_strip=m4_normalize($aros_host_strip)
-aros_host_x11_ldflags=m4_normalize($aros_host_x11_ldflags)
 
 aros_kernel_ar=m4_normalize($aros_kernel_ar)
 aros_kernel_as=m4_normalize($aros_kernel_as)
@@ -4307,37 +2172,13 @@ aros_kernel_objdump=m4_normalize($aros_kernel_objdump)
 aros_kernel_ranlib=m4_normalize($aros_kernel_ranlib)
 
 # Values used to generate the meson cross file (config/conf.meson.in).
-# Meson has its own well known set of cpu_family names, so map the AROS
-# target cpu to the matching meson name.
-case "$aros_target_cpu" in
-    i386)
-        aros_target_meson_cpu_family="x86"
-        ;;
-    riscv)
-        aros_target_meson_cpu_family="riscv32"
-        ;;
-    *)
-        aros_target_meson_cpu_family="$aros_target_cpu"
-        ;;
-esac
-if test "$gcc_default_endian" = "big-endian"; then
-    aros_target_meson_endian="big"
-else
-    case "$aros_target_cpu" in
-        m68k|ppc|sparc)
-            aros_target_meson_endian="big"
-            ;;
-        *)
-            aros_target_meson_endian="little"
-            ;;
-    esac
-fi
+aros_target_meson_cpu_family="$aros_target_cpu"
+aros_target_meson_endian="big"
 
 # Generic
 AC_SUBST(aros_arch)
 AC_SUBST(aros_cpu)
 AC_SUBST(aros_target_cpu_type)
-AC_SUBST(aros_target_cpu_extra)
 AC_SUBST(aros_flavour)
 AC_SUBST(aros_flavour_uc)
 AC_SUBST(aros_target_toolchain)
@@ -4396,7 +2237,6 @@ AC_SUBST(aros_target_options)
 
 AC_SUBST(aros_target_guitheme)
 AC_SUBST(aros_target_iconset)
-AC_SUBST(aros_target_bootloader)
 AC_SUBST(aros_target_arch)
 AC_SUBST(aros_target_family)
 AC_SUBST(aros_target_cpu)
@@ -4503,49 +2343,15 @@ AC_SUBST(with_log_resource)
 
 # Native version related
 AC_SUBST(aros_serial_debug)
-AC_SUBST(PLATFORM_EXECSMP)
-AC_SUBST(ENABLE_EXECSMP)
-AC_SUBST(PLATFORM_EXECWXSEG)
 
 # MMU related
 AC_SUBST(aros_enable_mmu)
 
-# Bootloader related
-AC_SUBST(target_grub2_version)
-AC_SUBST([host_has_lzma], [$have_lzma])
-AC_SUBST([host_has_libelf],[$have_libelf])
-AC_SUBST(have_xorriso)
-AC_SUBST(have_mtools)
-
-AC_SUBST(have_nasm)
-
-# Unix/Hosted version related
-AC_SUBST(aros_nesting_supervisor)
-
 # Define set if classic variant is chosen
 AC_SUBST(CLASSIC_VARIANT_DEFINE)
 
-# ARM default GCC target related
+# Default m68k CPU
 AC_SUBST(gcc_default_cpu)
-AC_SUBST(gcc_default_cpu_tune)
-AC_SUBST(gcc_default_fpu)
-AC_SUBST(gcc_default_float_abi)
-AC_SUBST(gcc_default_mode)
-
-# Palm native version related
-AC_SUBST(aros_palm_debug_hack)
-
-# Apple iOS related
-AC_SUBST(aros_ios_platform)
-AC_SUBST(aros_ios_version)
-AC_SUBST(aros_ios_sdk)
-
-# Android related
-AC_SUBST(ant)
-AC_SUBST(android_tool)
-AC_SUBST(aros_android_level)
-AC_SUBST(aros_android_antapk)
-
 # Debug related
 AC_SUBST(aros_debug)
 AC_SUBST(aros_mungwall_debug)
@@ -4576,28 +2382,6 @@ AC_SUBST(target_rust_version)
 AC_SUBST(jpegxl_toolchainsupport)
 AC_SUBST(nouveau_toolchainsupport)
 
-# DBUS related
-AC_SUBST(DBUS_CFLAGS)
-AC_SUBST(DBUS_LIBFLAGS)
-AC_SUBST(KERNEL_DBUS_KOBJ)
-AC_SUBST(KERNEL_DBUS_INCLUDES)
-
-#ALSA
-AC_SUBST([ALSA_CFLAGS])
-AC_SUBST([ALSA_LIBS])
-
-#X11 related
-AC_SUBST(ENABLE_X11)
-AC_SUBST(DO_XSHM_SUPPORT)
-AC_SUBST(DO_VIDMODE_SUPPORT)
-
-AC_SUBST(aros_host_x11_cflags)
-AC_SUBST(aros_host_x11_ldflags)
-
-#SDL related
-AC_SUBST(aros_host_sdl_cflags)
-AC_SUBST(aros_host_sdl_libs)
-
 # USB3.0 code
 AC_SUBST(aros_usb30_code)
 
@@ -4608,30 +2392,6 @@ AC_SUBST(config_prefs_set)
 AC_SUBST(mmake_ignore_dirs)
 
 AC_SUBST(aros_config_unittests)
-
-dnl Prepare for output, make up all the generated patches
-case "$aros_flavour" in
-emulation)      aros_flavour_uc="AROS_FLAVOUR_EMULATION"
-                aros_flavour="emulation" ;;
-emulcompat)     aros_flavour_uc="(AROS_FLAVOUR_EMULATION|AROS_FLAVOUR_BINCOMPAT)"
-                aros_flavour="emulation" ;;
-standalone)     aros_flavour_uc="AROS_FLAVOUR_STANDALONE"
-                aros_flavour="standalone";;
-standcompat)    aros_flavour_uc="(AROS_FLAVOUR_STANDALONE|AROS_FLAVOUR_BINCOMPAT)"
-                aros_flavour="standalone";;
-native)         aros_flavour_uc="AROS_FLAVOUR_NATIVE"
-                aros_flavour="native" ;;
-nativecompat)   aros_flavour_uc="(AROS_FLAVOUR_NATIVE|AROS_FLAVOUR_BINCOMPAT)"
-                aros_flavour="native" ;;
-linklib)        aros_flavour_uc="AROS_FLAVOUR_LINKLIB"
-                aros_flavour="linklib" ;;
-palmnative)     aros_flavour_uc="(AROS_FLAVOUR_STANDALONE|AROS_FLAVOUR_EMULATION)"
-                aros_flavour="palmnative" ;;
-mac68knative)   aros_flavour_uc="(AROS_FLAVOUR_STANDALONE|AROS_FLAVOUR_EMULATION)"
-                aros_flavour="mac68knative" ;;
-ppcnative)      aros_flavour_uc="(AROS_FLAVOUR_STANDALONE|AROS_FLAVOUR_BINCOMPAT)"
-                aros_flavour="ppcnative" ;;
-esac
 
 if test ! -d ${aros_inc_dir} ; then
     ${MKDIR} ${aros_inc_dir}
@@ -4674,31 +2434,12 @@ AC_CONFIG_FILES(
     ${aros_targetcfg_dir}/target.cfg:config/target.cfg.in
     ${aros_targetcfg_dir}/build.cfg:config/build.cfg.in
     mmake.config
-    compiler/include/geninc.cfg:compiler/include/geninc.cfg.in
     ${aros_targetcfg_dir}/make.defaults:config/make.defaults.in
     ${aros_tools_dir}/genmf.py:tools/genmf/genmf.py
     ${AROS_CROSSTOOLSDIR}/${aros_target_cpu}-aros-uname:scripts/uname.in
     ${aros_host_gendir}/tools/collect-aros/env.h:tools/collect-aros/env.h.in
     ${aros_gendir}/tools/collect-aros/env.h:tools/collect-aros/env.h.in
 )
-
-if test "x$target_needs_collect32" = "xyes"; then
-  AC_CONFIG_FILES([
-    ${aros_host_gendir}/tools/collect-aros32/env.h:tools/collect-aros/env.h.in
-  ])
-
-  dnl Properly expand shell variables via the 3rd argument
-  AC_CONFIG_COMMANDS([collect-aros32], [
-    echo "Patching collect-aros32/env.h with 32-bit target CPU: $AROS_TARGET32_CPU"
-    sed -i.bak "s/^#define TARGET_CPU_.*/#define TARGET_CPU_$AROS_TARGET32_CPU/" "$AROS_HOST_GENDIR/tools/collect-aros32/env.h"
-    rm -f "$AROS_GENDIR/tools/collect-aros32/env.h.bak"
-  ],
-  [AROS_TARGET32_CPU=$aros_target_cpu32
-   AROS_HOST_GENDIR=$aros_host_gendir])
-
-   aros_collect32_target="$""(COLLECT-AROS32)"
-   AC_SUBST(aros_collect32_target)
-fi
 
 # Binutils
 AC_CONFIG_COMMANDS([binutils-support],
@@ -4828,11 +2569,6 @@ if test -n "$PKG_CONFIG"; then
     AC_CONFIG_FILES(
         ${aros_tools_dir}/${aros_target_cpu}-aros-pkg-config:scripts/pkg-config.in
     )
-fi
-
-# Android support
-if test "$aros_target_variant" == "android"; then
-    AC_CONFIG_FILES(${aros_gendir}/arch/all-android/bootstrap/app/default.properties:arch/all-android/bootstrap/app/default.properties.in)
 fi
 
 # cmake helper

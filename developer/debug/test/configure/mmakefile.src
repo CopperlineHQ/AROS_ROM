@@ -1,0 +1,17 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+
+#MM- test-host : test-host-configure
+#MM- test-host-quick : test-host-configure-quick
+#MM- test-host-configure : test-configure-target
+#MM- test-host-configure-quick : test-configure-target-quick
+
+#MM
+test-configure-target:
+	$(PYTHON) $(SRCDIR)/$(CURDIR)/host_test.py
+
+#MM
+test-configure-target-quick: test-configure-target
+
+%common

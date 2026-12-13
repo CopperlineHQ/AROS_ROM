@@ -21,9 +21,6 @@ FILES := \
 	detach  \
 	elf-startup \
 	relbases
-ifneq (,$(findstring arm,$(AROS_TARGET_CPU)))
-FILES += arm-exidx-unwind
-endif
 
 CXXFILES := \
         static-cxx-ops \
@@ -38,11 +35,6 @@ NIXDEPS  := $(addprefix $(GENDIR)/$(CURDIR)/nix/,$(addsuffix .d,$(NIXFILES)))
 CXXDEPS  := $(addprefix $(GENDIR)/$(CURDIR)/cxx/,$(addsuffix .d,$(CXXFILES)))
 DEPS  := $(addprefix $(GENDIR)/$(CURDIR)/,$(addsuffix .d,$(FILES)))
 
-ifneq ($(AROS_TARGET_CPU32),)
-OBJS    += $(addprefix $(AROS_LIB32)/,$(addsuffix .o,$(FILES)))
-DEPS  += $(addprefix $(GENDIR)/$(CURDIR)/32bit,$(addsuffix .d,$(FILES)))
-STARTUP_DIRS += $(GENDIR)/$(CURDIR)/32bit $(AROS_LIB32)
-endif
 
 linklibs-startup: $(NIXOBJS) $(CXXOBJS) $(OBJS)
 
@@ -56,14 +48,6 @@ $(AROS_LIB)/%.o : $(GENDIR)/$(CURDIR)/%.o
 
 %rule_compile basename=% targetdir=$(GENDIR)/$(CURDIR)
 
-ifneq ($(AROS_TARGET_CPU32),)
-# 32biit startup files
-
-$(AROS_LIB32)/%.o : $(GENDIR)/$(CURDIR)/32bit/%.o
-	@$(CP) $< $@
-
-%rule_compile mmake=startup-32 basename=% targetdir=$(GENDIR)/$(CURDIR)/32bit cflags="$(strip $(TARGET_ISA_32_CFLAGS) $(TARGET_CFLAGS))"
-endif
 
 # Posix/*nix startup object rules ...
 

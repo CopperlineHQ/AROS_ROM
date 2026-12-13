@@ -39,10 +39,6 @@ include $(SRCDIR)/config/aros.cfg
 #MM crosstools-compiler-rt-cmake : crosstools-compiler-rt-setup tools-crosstools-autolibs
 #MM- crosstools-compiler-rt-quick : crosstools-compiler-rt-setup tools-crosstools-llvm-toolchain-quick
 
-#MM crosstools-compiler-rt32 : crosstools-compiler-rt-setup crosstools-linklibs-toolchain-$(TARGET_LLVM_RUNTIMES_STYLE) tools-crosstools-autolibs32
-#MM crosstools-compiler-rt32-cmake : crosstools-compiler-rt-setup tools-crosstools-autolibs32
-#MM- crosstools-compiler-rt32-quick : crosstools-compiler-rt-setup tools-crosstools-llvm-toolchain-quick
-
 #MM- crosstools-llvm-libcxx-setup : tools-crosstools-llvm-libcxx-setup tools-crosstools-llvm-libcxxabi-setup
 #MM crosstools-llvm-libcxx : crosstools-llvm-libcxx-setup tools-crosstools-llvm-toolchain
 #MM- crosstools-llvm-libcxx-quick : \
@@ -80,18 +76,6 @@ include $(SRCDIR)/config/aros.cfg
 #MM crosstools-llvm-toolchain : setup tools-crosstools-llvm-setup tools-crosstools-llvm-lld-setup tools-crosstools-clang-setup
 #MM- crosstools-llvm-toolchain-quick : setup tools-crosstools-llvm-setup tools-crosstools-llvm-lld-setup tools-crosstools-clang-setup
 
-# Build for supported targets -:
-
-#MM- tools-crosstools-llvm-i386     : tools-crosstools-llvm-toolchain
-#MM- tools-crosstools-llvm-x86_64   : tools-crosstools-llvm-toolchain
-#MM- toolchain-linklibs-llvm-x86_64 : crosstools-compiler-rt32
-#MM- tools-crosstools-llvm-ppc      : tools-crosstools-llvm-toolchain
-#MM- tools-crosstools-llvm-arm      : tools-crosstools-llvm-toolchain
-#MM- toolchain-linklibs-llvm-arm    : linklibs-arm
-#MM- toolchain-linklibs-llvm-armeb  : linklibs-armeb
-#MM- tools-crosstools-llvm-aarch64  : tools-crosstools-llvm-toolchain
-#MM- tools-crosstools-llvm-riscv    : tools-crosstools-llvm-toolchain
-#MM- tools-crosstools-llvm-riscv64  : tools-crosstools-llvm-toolchain
 #MM- tools-crosstools-llvm-m68k    : tools-crosstools-llvm-toolchain
 
 # Flags used for stages of the build
@@ -110,7 +94,6 @@ llvm-installflag := $(CROSSTOOLSDIR)/.installflag-llvm-$(LLVM_VERSION)-$(AROS_TA
 llvm-libcxx-installflag := $(CROSSTOOLSDIR)/.installflag-llvm-libcxx-$(LLVM_VERSION)-$(AROS_TARGET_CPU)
 llvm-libcxxabi-installflag := $(CROSSTOOLSDIR)/.installflag-llvm-libcxxabi-$(LLVM_VERSION)-$(AROS_TARGET_CPU)
 crosstools-compiler-rt-installflag := $(CROSSTOOLSDIR)/.installflag-compiler_rt-$(LLVM_VERSION)-$(AROS_TARGET_CPU)
-crosstools-compiler-rt32-installflag := $(CROSSTOOLSDIR)/.installflag-compiler_rt32-$(LLVM_VERSION)-$(AROS_TARGET_CPU)
 crosstools-libunwind-installflag := $(CROSSTOOLSDIR)/.installflag-libunwind-$(LLVM_VERSION)-$(AROS_TARGET_CPU)
 
 # Variables used to configure/build Clang and co.
@@ -190,21 +173,7 @@ COMPILER_RT_LINKLIB_SRCDIR   := $(COMPILER_RT_BUILDBASE)
 LLVM_RUNTIMES_LINKLIB_SRCDIR := $(MONOTREE_BUILDBASE)/runtimes
 endif
 
-#LLVM_ALL_TARGETS        := yes
-
-ifeq ($(LLVM_ALL_TARGETS),yes)
-LLVM_TARGETS            := "X86;ARM;AArch64;PowerPC;RISCV"
-ifeq ($(shell test $(LLVM_VERSION_MAJOR) -gt 19; echo $$?),0)
-LLVM_TARGETS            := "M68k;$(LLVM_TARGETS)"
-endif
-else
 LLVM_TARGETS            := $(LLVM_TARGET_CPU)
-endif
-
-ifneq ($(AROS_TARGET_CPU32),)
-LLVM_TARGET32           ?= $(LLVM_TARGET_CPU)
-LLVM_CRT_TARGET32       := $(AROS_TARGET_CPU32)
-endif
 
 LLVM_HOST               := "$(AROS_TARGET_CPU)"
 
@@ -506,19 +475,8 @@ LLVM_COMPILER_RT_CMAKEBASE :=                                                   
   -DCOMPILER_RT_BUILTINS_ENABLE_PIC=OFF
 
 # The builtins are linked into AROS modules, whose ELF loader does not
-# handle PIC (GOT-based) relocations - large-model PIC in particular
-# emits R_X86_64_GOTPC64. Build them as non-PIC.
+# handle PIC (GOT-based) relocations.
 LLVM_COMPILER_RT_EXTRA_CFLAGS := -fno-PIC -fno-pic -fno-PIE -fno-pie
-
-# ARM-specific compiler-rt build options
-ifneq (,$(findstring arm,$(AROS_TARGET_CPU)))
-# Without COMPILER_RT_ARMHF_TARGET, compiler-rt tags its builtins with
-# __pcs__("aapcs"), forcing the soft-float return ABI even under
-# -mfloat-abi=hard, so hard-float callers read garbage from e.g. __floatundidf.
-ifneq (,$(findstring -mfloat-abi=hard,$(ISA_FLAGS)))
-LLVM_COMPILER_RT_EXTRA_CFLAGS += -DCOMPILER_RT_ARMHF_TARGET
-endif
-endif
 
 LLVM_COMPILER_RT_CMAKEOPTIONS :=                                                                                                        \
   $(LLVM_COMPILER_RT_CMAKEBASE)                                                                                                         \
@@ -534,9 +492,6 @@ LLVM_COMPILER_RT_CMAKEOPTIONS :=                                                
 %build_with_cmake mmake=crosstools-compiler-rt package=compiler-rt srcdir=$(COMPILER_RT_LINKLIB_SRCDIR)                                 \
     prefix="$(CROSSTOOLSDIR)" extraoptions="$(LLVM_COMPILER_RT_CMAKEOPTIONS)" compiler=host usecppflags=no
 
-# Clang's driver looks for libclang_rt.builtins-armhf.a on hard-float targets,
-# but compiler-rt builds it as builtins-arm.a. Provide it under both names
-# (copied, not symlinked, as AROS' build tools define no $(LN)).
 COMPILER_RT_CLANG_LIBDIR := $(CROSSTOOLSDIR)/lib/clang/$(LLVM_VERSION)/lib/aros
 
 # compiler-rt installs under the full LLVM version, but from clang 16 the
@@ -547,32 +502,11 @@ COMPILER_RT_RESOURCE_LIBDIR := $(CROSSTOOLSDIR)/lib/clang/$(LLVM_VERSION_MAJOR)/
 
 #MM crosstools-compiler-rt-fixup : crosstools-compiler-rt
 crosstools-compiler-rt-fixup :
-	$(Q)$(IF) $(TEST) -f $(COMPILER_RT_CLANG_LIBDIR)/libclang_rt.builtins-arm.a -a \
-	    ! -e $(COMPILER_RT_CLANG_LIBDIR)/libclang_rt.builtins-armhf.a ; then \
-	    $(CP) $(COMPILER_RT_CLANG_LIBDIR)/libclang_rt.builtins-arm.a $(COMPILER_RT_CLANG_LIBDIR)/libclang_rt.builtins-armhf.a ; \
-	fi
 	$(Q)$(IF) $(TEST) -d $(COMPILER_RT_CLANG_LIBDIR) -a \
 	    "$(COMPILER_RT_CLANG_LIBDIR)" != "$(COMPILER_RT_RESOURCE_LIBDIR)" ; then \
 	    $(MKDIR) $(COMPILER_RT_RESOURCE_LIBDIR) ; \
 	    $(CP) $(COMPILER_RT_CLANG_LIBDIR)/libclang_rt.*.a $(COMPILER_RT_RESOURCE_LIBDIR)/ ; \
 	fi
-
-ifneq ($(AROS_TARGET_CPU32),)
-LLVM_COMPILER_RT32_CMAKEOPTIONS :=                                                                                                      \
-  $(LLVM_COMPILER_RT_CMAKEBASE)                                                                                                         \
-  -DCMAKE_C_COMPILER_TARGET=$(AROS_TARGET_CPU32)-unknown-aros                                                                           \
-  -DCMAKE_CXX_COMPILER=$(LLVM_BUILD_BINDIR)/clang++                                                                                     \
-  -DCMAKE_C_FLAGS="--target=$(AROS_TARGET_CPU32)-unknown-aros -B$(AROS_LIB32)"                                                          \
-  -DCMAKE_CXX_FLAGS="--target=$(AROS_TARGET_CPU32)-unknown-aros -B$(AROS_LIB32)"                                                        \
-  -DCMAKE_EXE_LINKER_FLAGS="-nodefaultlibs -nostartfiles $(AROS_LIB32)/startup.o -L$(AROS_LIB32) -larossupport -lamiga -lautoinit -Wl,--allow-multiple-definition" \
-  -DLLVM_TARGETS_TO_BUILD=$(LLVM_TARGET32)                                                                                              \
-  -DCOMPILER_RT_TARGETS_TO_BUILD=$(LLVM_CRT_TARGET32)
-
-#LLVM_COMPILER_RT32_CMAKEOPTIONS      +=-DCMAKE_VERBOSE_MAKEFILE:BOOL=ON
-
-%build_with_cmake mmake=crosstools-compiler-rt32 package=compiler-rt32 srcdir=$(COMPILER_RT_LINKLIB_SRCDIR)                             \
-    prefix="$(CROSSTOOLSDIR)" extraoptions="$(LLVM_COMPILER_RT32_CMAKEOPTIONS)" compiler=host usecppflags=no
-endif
 
 # Up to llvm 21 each component had its own release archive. From llvm 22
 # upstream publishes only the monorepo, so a single fetch replaces the nine

@@ -8,8 +8,6 @@ BASEFILES := \
         sysexp_library \
         sysexp_locale \
         computer_page_cl \
-        cpu_arm \
-        cpu_i386 \
         device_page_cl \
         generic_window_cl
 

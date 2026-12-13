@@ -1,4 +1,4 @@
-# Copyright (C) 1995-2025, The AROS Development Team. All rights reserved.
+# Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
 include $(SRCDIR)/config/aros.cfg
 
@@ -42,7 +42,6 @@ query :
 	@$(ECHO) "KERNEL_LD             : $(KERNEL_LD)"
 	@$(ECHO) "KERNEL_LDFLAGS        : $(KERNEL_LDFLAGS)"
 	@$(ECHO) "AROS_TARGET_TOOLCHAIN : $(AROS_TARGET_TOOLCHAIN)"
-	@$(ECHO) "AROS_TARGET_CPU32     : $(AROS_TARGET_CPU32)"
 	@$(ECHO) "TARGET_CPP            : $(TARGET_CPP)"
 	@$(ECHO) "TARGET_CC             : $(TARGET_CC)"
 	@$(ECHO) "TARGET_CFLAGS         : $(TARGET_CFLAGS)"

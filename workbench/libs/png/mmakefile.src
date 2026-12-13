@@ -37,28 +37,6 @@ FILES := png pngerror \
 
 NOWARN_FLAGS := $(NOWARN_DEPRECATED_DECLARATIONS) $(NOWARN_IMPLICIT_FUNCTION_DECL)
 USER_CFLAGS := $(NOWARN_FLAGS)
-ifeq ($(AROS_TARGET_CPU),x86_64)
-TARGET_ISA_CFLAGS +=  -msse -mfpmath=sse
-USER_CPPFLAGS += -DPNG_INTEL_SSE
-FILES += \
-	intel/intel_init \
-	intel/filter_sse2_intrinsics
-endif
-
-ifeq ($(AROS_TARGET_CPU),aarch64)
-FILES += \
-	arm/arm_init \
-	arm/filter_neon_intrinsics \
-	arm/palette_neon_intrinsics
-endif
-
-# Clang auto-defines __ARM_NEON for armv7-a+fp even with -mfpu=vfpv3-d16,
-# which makes pngpriv.h enable PNG_ARM_NEON_OPT=2 and reference the
-# arm/*_neon implementations above. Until those are wired in, force the
-# NEON path off so the link resolves.
-ifeq ($(AROS_TARGET_CPU),arm)
-USER_CPPFLAGS += -DPNG_ARM_NEON_OPT=0
-endif
 
 #MM- core-linklibs : linklibs-png
 #MM- linklibs-png : workbench-libs-png-pkgconfig

@@ -7,9 +7,8 @@
       BREAK <task|0xaddr|JOB=n> [C|D|E|F]
                                   (control) send a break signal (default C)
       BACKTRACE <task|0xaddr> [MAX=<bytes>]
-                                  (control) a waiting task's saved PC and
-                                  link register, then the return addresses
-                                  found on its stack
+                                  (control) possible return addresses on a
+                                  waiting task's stack
       ADDRESS <symbol|prefix*> [module]
                                   addresses of a symbol (debug.library)
       MODULES [filter]            modules debug.library knows symbols for
@@ -40,15 +39,6 @@
 #include <libraries/debug.h>
 #include <utility/hooks.h>
 #include <aros/asmcall.h>
-#if defined(__riscv) && (__riscv_xlen == 64)
-#include <aros/riscv64/cpucontext.h>
-#elif defined(__riscv)
-#include <aros/riscv/cpucontext.h>
-#elif defined(__aarch64__)
-#include <aros/aarch64/cpucontext.h>
-#elif defined(__x86_64__)
-#include <aros/x86_64/cpucontext.h>
-#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -425,66 +415,10 @@ usage:
 
 /* ---- BACKTRACE ---------------------------------------------------------- */
 
-/*
- * TRUE when the code just before addr is a call that would have left addr
- * as its return address. Used to tell return addresses on the stack from
- * stale pointers to code.
- */
-static BOOL dbg_after_call(IPTR addr)
-{
-#if defined(__riscv)
-    if (addr & 1)
-        return FALSE;
-    if (dbg_readable(addr - 4, 4))
-    {
-        ULONG ins = *(volatile UWORD *)(addr - 4) | ((ULONG)*(volatile UWORD *)(addr - 2) << 16);
-        ULONG op = ins & 0x7f, rd = (ins >> 7) & 0x1f;
-
-        if ((ins & 3) == 3 && rd == 1 && (op == 0x6f || (op == 0x67 && ((ins >> 12) & 7) == 0)))
-            return TRUE;                    /* jal ra / jalr ra */
-    }
-    if (dbg_readable(addr - 2, 2))
-    {
-        UWORD h = *(volatile UWORD *)(addr - 2);
-
-        if ((h & 0xf07f) == 0x9002 && ((h >> 7) & 0x1f) != 0)
-            return TRUE;                    /* c.jalr */
-    }
-    return FALSE;
-#elif defined(__aarch64__)
-    if ((addr & 3) || !dbg_readable(addr - 4, 4))
-        return FALSE;
-    {
-        ULONG ins = *(volatile ULONG *)(addr - 4);
-
-        return ((ins & 0xfc000000) == 0x94000000 ||     /* bl */
-                (ins & 0xfffffc1f) == 0xd63f0000);      /* blr */
-    }
-#elif defined(__x86_64__) || defined(__i386__)
-    if (dbg_readable(addr - 5, 5) && *(volatile UBYTE *)(addr - 5) == 0xe8)
-        return TRUE;                        /* call rel32 */
-    {
-        static const UBYTE back[] = { 2, 3, 6, 7 };   /* call r/m: ff /2 forms */
-        ULONG i;
-
-        for (i = 0; i < sizeof(back); i++)
-        {
-            if (dbg_readable(addr - back[i], 2) &&
-                *(volatile UBYTE *)(addr - back[i]) == 0xff &&
-                (*(volatile UBYTE *)(addr - back[i] + 1) & 0x38) == 0x10)
-                return TRUE;
-        }
-    }
-    return FALSE;
-#else
-    return TRUE;                            /* no decoder: any code pointer */
-#endif
-}
-
 struct BtData
 {
-    IPTR    pc, lr, sp, fp, lower, upper;
-    BOOL    haveregs, running, bad;
+    IPTR    sp, lower, upper;
+    BOOL    running, bad;
     char    name[64];
     IPTR   *copy;
     ULONG   max, words;
@@ -494,7 +428,6 @@ struct BtData
 static void bt_fn(struct Task *task, void *data)
 {
     struct BtData *d = data;
-    struct ETask *et = GetETask(task);
     IPTR start, end;
 
     arda_safe_str(d->name, sizeof(d->name), task->tc_Node.ln_Name ? task->tc_Node.ln_Name : "");
@@ -502,22 +435,6 @@ static void bt_fn(struct Task *task, void *data)
     d->lower = (IPTR)task->tc_SPLower;
     d->upper = (IPTR)task->tc_SPUpper;
     d->sp    = (IPTR)task->tc_SPReg;
-
-    if (!d->running && et && et->et_RegFrame && TypeOfMem(et->et_RegFrame))
-    {
-        struct ExceptionContext *ctx = (struct ExceptionContext *)et->et_RegFrame;
-
-#if defined(__riscv)
-        d->pc = ctx->pc; d->lr = ctx->ra; d->sp = ctx->sp; d->fp = ctx->fp;
-        d->haveregs = TRUE;
-#elif defined(__aarch64__)
-        d->pc = ctx->pc; d->lr = ctx->lr; d->sp = ctx->sp; d->fp = ctx->fp;
-        d->haveregs = TRUE;
-#elif defined(__x86_64__)
-        d->pc = ctx->rip; d->sp = ctx->rsp; d->fp = ctx->rbp;
-        d->haveregs = TRUE;
-#endif
-    }
 
     /* the stack from the saved SP up to its top, as far as MAX allows */
     start = d->sp & ~(IPTR)(sizeof(IPTR) - 1);
@@ -586,28 +503,15 @@ void arda_cmd_backtrace(struct Arda *a, char *args)
     }
 
     arda_resp_begin(&a->resp);
-    arda_resp_line(&a->resp, "TASK NAME=\"%s\" PC=0x%lx LR=0x%lx SP=0x%lx FP=0x%lx LOWER=0x%lx UPPER=0x%lx REGS=%s",
-                   d.name, (unsigned long)d.pc, (unsigned long)d.lr, (unsigned long)d.sp,
-                   (unsigned long)d.fp, (unsigned long)d.lower, (unsigned long)d.upper,
-                   d.haveregs ? "saved" : "none");
-    if (d.pc)
-    {
-        dbg_sym(sym, sizeof(sym), d.pc);
-        arda_resp_line(&a->resp, "FRAME=%lu KIND=pc VALUE=0x%lx%s", (unsigned long)frames++, (unsigned long)d.pc, sym);
-    }
-    /* The link register is the caller only while the function has not saved
-       and reused it; listed when it is a plausible return address. */
-    if (d.lr && dbg_segment(d.lr, &start, &end, NULL) && dbg_after_call(d.lr))
-    {
-        dbg_sym(sym, sizeof(sym), d.lr);
-        arda_resp_line(&a->resp, "FRAME=%lu KIND=lr VALUE=0x%lx%s", (unsigned long)frames++, (unsigned long)d.lr, sym);
-    }
+    /* Keep the wire format for clients that parse the register fields. */
+    arda_resp_line(&a->resp, "TASK NAME=\"%s\" PC=0x0 LR=0x0 SP=0x%lx FP=0x0 LOWER=0x%lx UPPER=0x%lx REGS=none",
+                   d.name, (unsigned long)d.sp, (unsigned long)d.lower, (unsigned long)d.upper);
     for (i = 0; i < d.words && frames < BT_FRAMES; i++)
     {
         IPTR v = d.copy[i];
         BOOL text = FALSE;
 
-        if (v == d.lr || !dbg_segment(v, &start, &end, &text) || !text || !dbg_after_call(v))
+        if (!v || !dbg_segment(v, &start, &end, &text) || !text)
             continue;
         dbg_sym(sym, sizeof(sym), v);
         arda_resp_line(&a->resp, "FRAME=%lu KIND=stack AT=0x%lx OFF=0x%lx VALUE=0x%lx%s",

@@ -27,11 +27,6 @@ static char rcsid[] = "$FreeBSD: src/lib/msun/src/s_cbrtl.c,v 1.1 2011/03/12 19:
 
 #include "fpmath.h"
 #include "math_private.h"
-#if defined(__x86_64__)
-#include "x86_64/ieeefp.h"
-#elif defined(__i386__)
-#include "i386/ieeefp.h"
-#endif
 
 
 #define	BIAS	(LDBL_MAX_EXP - 1)

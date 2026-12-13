@@ -642,11 +642,6 @@ ac_includes_default="\
 ac_header_c_list=
 ac_subst_vars='LTLIBOBJS
 LIBOBJS
-HAVE_WASAPI
-HAVE_PULSEAUDIO
-HAVE_ALSA
-HAVE_OSS
-HAVE_DMA_H
 HAVE_OPENPCI
 HAVE_ASMIO
 AHI_BUILDHANDLER
@@ -3386,26 +3381,6 @@ fi
 rm -f conftest.s conftest.o
 
 case $host in
- i?86be-pc-amithlon)
-  : ${CPU="i686"}
-  cflags="$target_cflags -noixemul"
-  optflags="-mcpu=${CPU} $target_optflags"
-  linkerflags="$target_ldflags -noixemul -mcpu=${CPU} -r"
-  asflags="$target_asflags ${ASDEFSYM}CPU=${CPU} ${ASDEFSYM}LITTLE_ENDIAN=1"
-  ascppflags="-DLITTLE_ENDIAN=1"
-  resident=""                                        stripflag=""
- ;;
- i?86-*-aros)
- : ${CPU="i486"}
-  cflags="$target_cflags "
-  optflags="-m32 -march=${CPU} $target_optflags"
-  linkerflags="$target_ldflags"
-  asflags="$target_asflags ${ASDEFSYM}CPU=${CPU} ${ASDEFSYM}LITTLE_ENDIAN=1"
-  ascppflags="-DLITTLE_ENDIAN=1"
-  resident=""
-  buildhandler="true"
-  stripflag=""
- ;;
  m68k-unknown-amigaos)
   : ${CPU="68020-60"}
   cflags="$target_cflags -noixemul"
@@ -3430,93 +3405,8 @@ case $host in
   buildhandler="true"
   stripflag=""
  ;;
- powerpc-unknown-amigaos)
-  : ${CPU="603"}
-
-printf "%s\n" "#define __USE_INLINE__ 1" >>confdefs.h
-
-
-printf "%s\n" "#define __USE_BASETYPE__ 1" >>confdefs.h
-
-  cflags="$target_cflags "
-  optflags="-mcpu=${CPU} $target_optflags"
-  linkerflags="$target_ldflags -mcpu=${CPU}"
-  asflags="$target_asflags -m${CPU} -mregnames ${ASDEFSYM}CPU=${CPU}"
-  ascppflags=""
-  resident=""                                        stripflag=""
- ;;
- powerpc-unknown-morphos)
-  : ${CPU="603"}
-
-printf "%s\n" "#define USE_INLINE_STDARG 1" >>confdefs.h
-
-  cflags="$target_cflags -noixemul"
-  optflags="-mcpu=${CPU} $target_optflags"
-  linkerflags="$target_ldflags -noixemul -mcpu=${CPU}"
-  asflags="$target_asflags -m${CPU} -mregnames ${ASDEFSYM}CPU=${CPU}"
-  ascppflags=""
-  resident="-mresident32"
-  buildhandler="true"
-  stripflag=""
- ;;
- x86_64-*-aros)
- : ${CPU="x86_64"}
-  cflags="$target_cflags "
-  optflags="$target_optflags -fomit-frame-pointer"
-  linkerflags="$target_ldflags"
-  asflags="$target_asflags ${ASDEFSYM}CPU=${CPU} ${ASDEFSYM}LITTLE_ENDIAN=1 ${ASDEFSYM}x86_64=1"
-  ascppflags="-DLITTLE_ENDIAN=1"
-  resident=""
-  buildhandler="true"
-  stripflag=""
- ;;
- aarch64*-*-aros)
- : ${CPU="aarch64"}
-  cflags="$target_cflags "
-  optflags="$target_optflags -fomit-frame-pointer"
-  linkerflags="$target_ldflags"
-  asflags="$target_asflags ${ASDEFSYM}CPU=${CPU} ${ASDEFSYM}LITTLE_ENDIAN=1"
-  ascppflags="-DLITTLE_ENDIAN=1"
-  resident=""
-  buildhandler="true"
-  stripflag=""
- ;;
- arm*-*-aros)
- : ${CPU="arm"}
-  cflags="$target_cflags "
-  optflags="$target_optflags -fomit-frame-pointer"
-  linkerflags="$target_ldflags"
-  asflags="$target_asflags ${ASDEFSYM}CPU=${CPU} ${ASDEFSYM}LITTLE_ENDIAN=1"
-  ascppflags="-DLITTLE_ENDIAN=1"
-  resident=""
-  buildhandler="true"
-  stripflag=""
- ;;
- powerpc*-*-aros)
- : ${CPU="440fp"}
-  cflags="$target_cflags "
-  optflags="$target_optflags -fomit-frame-pointer"
-  linkerflags="$target_ldflags"
-  asflags="$target_asflags ${ASDEFSYM}CPU=${CPU}"
-  ascppflags=""
-  resident=""
-  buildhandler="true"
-  stripflag=""
- ;;
- riscv*-*-aros)
- : ${CPU="arm"}
-  cflags="$target_cflags "
-  optflags="$target_optflags -fomit-frame-pointer"
-  linkerflags="$target_ldflags"
-  asflags="$target_asflags ${ASDEFSYM}CPU=${CPU} ${ASDEFSYM}LITTLE_ENDIAN=1"
-  ascppflags="-DLITTLE_ENDIAN=1"
-  resident=""
-  buildhandler="true"
-  stripflag=""
- ;;
  *)
-  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: WARNING: Unknown architecture!" >&5
-printf "%s\n" "$as_me: WARNING: Unknown architecture!" >&2;}
+  as_fn_error $? "AHI requires an m68k target" "$LINENO" 5
  ;;
 esac
 
@@ -5393,13 +5283,6 @@ fi
 
 
 
-case $host in
- i?86be-pc-amithlon)
-  : ${CPU="i686"}
-  LIBS="-lm $LIBS"  ;;
-esac
-
-
 
 
 ac_header= ac_cache=
@@ -5459,186 +5342,6 @@ esac
 fi
 
 done
-
-
-
-
-       for ac_header in proto/dma.h
-do :
-  ac_fn_c_check_header_compile "$LINENO" "proto/dma.h" "ac_cv_header_proto_dma_h" "$ac_includes_default"
-if test "x$ac_cv_header_proto_dma_h" = xyes
-then :
-  printf "%s\n" "#define HAVE_PROTO_DMA_H 1" >>confdefs.h
-  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: DMA resource found - Raspberry Pi audio drivers will be built" >&5
-printf "%s\n" "DMA resource found - Raspberry Pi audio drivers will be built" >&6; }; HAVE_DMA_H=1
-fi
-
-done
-
-
-
-       for ac_header in proto/oss.h
-do :
-  ac_fn_c_check_header_compile "$LINENO" "proto/oss.h" "ac_cv_header_proto_oss_h" "$ac_includes_default"
-if test "x$ac_cv_header_proto_oss_h" = xyes
-then :
-  printf "%s\n" "#define HAVE_PROTO_OSS_H 1" >>confdefs.h
-  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: Hosted OSS Driver will be built" >&5
-printf "%s\n" "Hosted OSS Driver will be built" >&6; }; HAVE_OSS=1
-fi
-
-done
-
-
-
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for ALSA_Init in -lalsa-bridge" >&5
-printf %s "checking for ALSA_Init in -lalsa-bridge... " >&6; }
-if test ${ac_cv_lib_alsa_bridge_ALSA_Init+y}
-then :
-  printf %s "(cached) " >&6
-else case e in #(
-  e) ac_check_lib_save_LIBS=$LIBS
-LIBS="-lalsa-bridge  $LIBS"
-cat confdefs.h - <<_ACEOF >conftest.$ac_ext
-/* end confdefs.h.  */
-
-/* Override any GCC internal prototype to avoid an error.
-   Use char because int might match the return type of a GCC
-   builtin and then its argument prototype would still apply.
-   The 'extern "C"' is for builds by C++ compilers;
-   although this is not generally supported in C code supporting it here
-   has little cost and some practical benefit (sr 110532).  */
-#ifdef __cplusplus
-extern "C"
-#endif
-char ALSA_Init (void);
-int
-main (void)
-{
-return ALSA_Init ();
-  ;
-  return 0;
-}
-_ACEOF
-if ac_fn_c_try_link "$LINENO"
-then :
-  ac_cv_lib_alsa_bridge_ALSA_Init=yes
-else case e in #(
-  e) ac_cv_lib_alsa_bridge_ALSA_Init=no ;;
-esac
-fi
-rm -f core conftest.err conftest.$ac_objext conftest.beam \
-    conftest$ac_exeext conftest.$ac_ext
-LIBS=$ac_check_lib_save_LIBS ;;
-esac
-fi
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_lib_alsa_bridge_ALSA_Init" >&5
-printf "%s\n" "$ac_cv_lib_alsa_bridge_ALSA_Init" >&6; }
-if test "x$ac_cv_lib_alsa_bridge_ALSA_Init" = xyes
-then :
-   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: Hosted Alsa Driver will be built" >&5
-printf "%s\n" "Hosted Alsa Driver will be built" >&6; }; HAVE_ALSA=1
-fi
-
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for PULSEA_Init in -lpulseaudio-bridge" >&5
-printf %s "checking for PULSEA_Init in -lpulseaudio-bridge... " >&6; }
-if test ${ac_cv_lib_pulseaudio_bridge_PULSEA_Init+y}
-then :
-  printf %s "(cached) " >&6
-else case e in #(
-  e) ac_check_lib_save_LIBS=$LIBS
-LIBS="-lpulseaudio-bridge  $LIBS"
-cat confdefs.h - <<_ACEOF >conftest.$ac_ext
-/* end confdefs.h.  */
-
-/* Override any GCC internal prototype to avoid an error.
-   Use char because int might match the return type of a GCC
-   builtin and then its argument prototype would still apply.
-   The 'extern "C"' is for builds by C++ compilers;
-   although this is not generally supported in C code supporting it here
-   has little cost and some practical benefit (sr 110532).  */
-#ifdef __cplusplus
-extern "C"
-#endif
-char PULSEA_Init (void);
-int
-main (void)
-{
-return PULSEA_Init ();
-  ;
-  return 0;
-}
-_ACEOF
-if ac_fn_c_try_link "$LINENO"
-then :
-  ac_cv_lib_pulseaudio_bridge_PULSEA_Init=yes
-else case e in #(
-  e) ac_cv_lib_pulseaudio_bridge_PULSEA_Init=no ;;
-esac
-fi
-rm -f core conftest.err conftest.$ac_objext conftest.beam \
-    conftest$ac_exeext conftest.$ac_ext
-LIBS=$ac_check_lib_save_LIBS ;;
-esac
-fi
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_lib_pulseaudio_bridge_PULSEA_Init" >&5
-printf "%s\n" "$ac_cv_lib_pulseaudio_bridge_PULSEA_Init" >&6; }
-if test "x$ac_cv_lib_pulseaudio_bridge_PULSEA_Init" = xyes
-then :
-   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: Hosted PulseAudio Driver will be built" >&5
-printf "%s\n" "Hosted PulseAudio Driver will be built" >&6; }; HAVE_PULSEAUDIO=1
-fi
-
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for WASAPI_Init in -lWASAPI-bridge" >&5
-printf %s "checking for WASAPI_Init in -lWASAPI-bridge... " >&6; }
-if test ${ac_cv_lib_WASAPI_bridge_WASAPI_Init+y}
-then :
-  printf %s "(cached) " >&6
-else case e in #(
-  e) ac_check_lib_save_LIBS=$LIBS
-LIBS="-lWASAPI-bridge  $LIBS"
-cat confdefs.h - <<_ACEOF >conftest.$ac_ext
-/* end confdefs.h.  */
-
-/* Override any GCC internal prototype to avoid an error.
-   Use char because int might match the return type of a GCC
-   builtin and then its argument prototype would still apply.
-   The 'extern "C"' is for builds by C++ compilers;
-   although this is not generally supported in C code supporting it here
-   has little cost and some practical benefit (sr 110532).  */
-#ifdef __cplusplus
-extern "C"
-#endif
-char WASAPI_Init (void);
-int
-main (void)
-{
-return WASAPI_Init ();
-  ;
-  return 0;
-}
-_ACEOF
-if ac_fn_c_try_link "$LINENO"
-then :
-  ac_cv_lib_WASAPI_bridge_WASAPI_Init=yes
-else case e in #(
-  e) ac_cv_lib_WASAPI_bridge_WASAPI_Init=no ;;
-esac
-fi
-rm -f core conftest.err conftest.$ac_objext conftest.beam \
-    conftest$ac_exeext conftest.$ac_ext
-LIBS=$ac_check_lib_save_LIBS ;;
-esac
-fi
-{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $ac_cv_lib_WASAPI_bridge_WASAPI_Init" >&5
-printf "%s\n" "$ac_cv_lib_WASAPI_bridge_WASAPI_Init" >&6; }
-if test "x$ac_cv_lib_WASAPI_bridge_WASAPI_Init" = xyes
-then :
-   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: Hosted WASAPI Driver will be built" >&5
-printf "%s\n" "Hosted WASAPI Driver will be built" >&6; }; HAVE_WASAPI=1
-fi
-
-
 
 
 
@@ -6015,7 +5718,7 @@ printf "%s\n" "#define AC_APPLE_UNIVERSAL_BUILD 1" >>confdefs.h
 
 
 
-ac_config_files="$ac_config_files Makefile AHI/Makefile AHI-Handler/Makefile AddAudioModes/Makefile Device/Makefile Docs/Makefile Drivers/Makefile Drivers/Common/Makefile.common Drivers/Device/Makefile Drivers/Filesave/Makefile Drivers/Void/Makefile Drivers/ac97/Makefile Drivers/VIA-AC97/Makefile Drivers/HDAudio/Makefile Drivers/CMI8738/Makefile Drivers/SB128/Makefile Drivers/EMU10kx/Makefile Drivers/Envy24HT/Makefile Drivers/Envy24/Makefile Drivers/Alsa/Makefile Drivers/OSS/Makefile Drivers/PulseAudio/Makefile Drivers/WASAPI/Makefile Drivers/RPiPWM/Makefile Drivers/RPiHDMI/Makefile Drivers/RPiI2S/Makefile Drivers/NVHDMI/Makefile Examples/Makefile Examples/Device/PlayTest/Makefile Examples/Extras/CloneAudioModes/Makefile Examples/Low-level/PlaySineEverywhere/Makefile Examples/Low-level/Test-7.1/Makefile Examples/Low-level/ScanAudioModes/Makefile Include/Makefile"
+ac_config_files="$ac_config_files Makefile AHI/Makefile AHI-Handler/Makefile AddAudioModes/Makefile Device/Makefile Docs/Makefile Drivers/Makefile Drivers/Common/Makefile.common Drivers/Device/Makefile Drivers/Filesave/Makefile Drivers/Void/Makefile Drivers/ac97/Makefile Drivers/VIA-AC97/Makefile Drivers/HDAudio/Makefile Drivers/CMI8738/Makefile Drivers/SB128/Makefile Drivers/EMU10kx/Makefile Drivers/Envy24HT/Makefile Drivers/Envy24/Makefile Drivers/NVHDMI/Makefile Examples/Makefile Examples/Device/PlayTest/Makefile Examples/Extras/CloneAudioModes/Makefile Examples/Low-level/PlaySineEverywhere/Makefile Examples/Low-level/Test-7.1/Makefile Examples/Low-level/ScanAudioModes/Makefile Include/Makefile"
 
 ac_config_commands="$ac_config_commands default"
 
@@ -6732,13 +6435,6 @@ do
     "Drivers/EMU10kx/Makefile") CONFIG_FILES="$CONFIG_FILES Drivers/EMU10kx/Makefile" ;;
     "Drivers/Envy24HT/Makefile") CONFIG_FILES="$CONFIG_FILES Drivers/Envy24HT/Makefile" ;;
     "Drivers/Envy24/Makefile") CONFIG_FILES="$CONFIG_FILES Drivers/Envy24/Makefile" ;;
-    "Drivers/Alsa/Makefile") CONFIG_FILES="$CONFIG_FILES Drivers/Alsa/Makefile" ;;
-    "Drivers/OSS/Makefile") CONFIG_FILES="$CONFIG_FILES Drivers/OSS/Makefile" ;;
-    "Drivers/PulseAudio/Makefile") CONFIG_FILES="$CONFIG_FILES Drivers/PulseAudio/Makefile" ;;
-    "Drivers/WASAPI/Makefile") CONFIG_FILES="$CONFIG_FILES Drivers/WASAPI/Makefile" ;;
-    "Drivers/RPiPWM/Makefile") CONFIG_FILES="$CONFIG_FILES Drivers/RPiPWM/Makefile" ;;
-    "Drivers/RPiHDMI/Makefile") CONFIG_FILES="$CONFIG_FILES Drivers/RPiHDMI/Makefile" ;;
-    "Drivers/RPiI2S/Makefile") CONFIG_FILES="$CONFIG_FILES Drivers/RPiI2S/Makefile" ;;
     "Drivers/NVHDMI/Makefile") CONFIG_FILES="$CONFIG_FILES Drivers/NVHDMI/Makefile" ;;
     "Examples/Makefile") CONFIG_FILES="$CONFIG_FILES Examples/Makefile" ;;
     "Examples/Device/PlayTest/Makefile") CONFIG_FILES="$CONFIG_FILES Examples/Device/PlayTest/Makefile" ;;

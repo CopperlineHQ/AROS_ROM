@@ -81,30 +81,6 @@ $(top_builddir)/$(CUR_MESADIR)/glapi/glprocs.h: $(top_srcdir)/$(CUR_MESADIR)/gla
 
 GLAPI_GEN_FILES+=$(top_builddir)/$(CUR_MESADIR)/glapi/glprocs.h
 
-$(top_builddir)/$(CUR_MESADIR)/glapi/glapi_x86.s: $(top_srcdir)/$(CUR_MESADIR)/glapi/gen/gl_x86_asm.py
-	%mkdir_q dir="$(dir $@)"
-	$(Q)$(ECHO) "Generating $(if $(filter /%,$@),$(if $(filter $(SRCDIR)/%,$(abspath $@)),$(patsubst $(SRCDIR)/%,%,$(abspath $@)),$(patsubst $(TOP)/%,%,$(abspath $@))),$(patsubst $(SRCDIR)/%,%,$(abspath $(SRCDIR)/$(CURDIR)/$@)))"
-	$(Q)$(PYTHON) $(PYTHON_FLAGS) $< -f $(top_srcdir)/$(CUR_MESADIR)/glapi/gen/gl_and_es_API.xml > $@
-
-ifeq ($(MESA_USE_X86),TRUE)
-GLAPI_GEN_FILES += $(top_builddir)/$(CUR_MESADIR)/glapi/glapi_x86.s
-MESA3DGL_GLAPI_SOURCES_ASM += $(top_builddir)/$(CUR_MESADIR)/glapi/glapi_x86
-USER_INCLUDES += \
-            -iquote $(top_srcdir)/src/mesa
-endif
-
-$(top_builddir)/$(CUR_MESADIR)/glapi/glapi_x86-64.s: $(top_srcdir)/$(CUR_MESADIR)/glapi/gen/gl_x86-64_asm.py
-	%mkdir_q dir="$(dir $@)"
-	$(Q)$(ECHO) "Generating $(if $(filter /%,$@),$(if $(filter $(SRCDIR)/%,$(abspath $@)),$(patsubst $(SRCDIR)/%,%,$(abspath $@)),$(patsubst $(TOP)/%,%,$(abspath $@))),$(patsubst $(SRCDIR)/%,%,$(abspath $(SRCDIR)/$(CURDIR)/$@)))"
-	$(Q)$(PYTHON) $(PYTHON_FLAGS) $< -f $(top_srcdir)/$(CUR_MESADIR)/glapi/gen/gl_and_es_API.xml > $@
-
-ifeq ($(MESA_USE_X86_64),TRUE)
-GLAPI_GEN_FILES += $(top_builddir)/$(CUR_MESADIR)/glapi/glapi_x86-64.s
-MESA3DGL_GLAPI_SOURCES_ASM += $(top_builddir)/$(CUR_MESADIR)/glapi/glapi_x86-64
-USER_INCLUDES += \
-            -iquote $(top_srcdir)/src/mesa
-endif
-
 #MM
 mesa3d-linklib-glapi-generate : $(GLAPI_GEN_FILES)
 

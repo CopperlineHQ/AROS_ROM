@@ -264,13 +264,6 @@ FILES_OTHERS = \
 FILES = $(FILES_PRIMITIVES) $(FILES_OTHERS)
 USER_INCLUDES := -I$(GENDIR)/$(CURDIR) -iquote $(SOFTFLOATARCHSRCDIR)/source/include
 
-ifneq (,$(findstring arm,$(AROS_TARGET_CPU)))
-FILES += $(addprefix ARM-VFPv2/,$(FILES_SPECIALIZE))
-USER_INCLUDES += -iquote $(SOFTFLOATARCHSRCDIR)/source/ARM-VFPv2
-ifeq (be,$(AROS_TARGET_VARIANT))
-SOFTFLOATLE = 0
-endif
-endif
 ifeq (,$(SOFTFLOATLE))
 SOFTFLOATLE = 1
 endif

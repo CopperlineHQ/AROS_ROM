@@ -2,23 +2,13 @@
 #define ASM_IO_H
 
 /*
-    Copyright © 1995-2011, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
     $Id$
 
     I/O operations, generic header.
 */
 
 #include <aros/macros.h>
-
-/* Include the actual CPU-dependent definitions */
-#if defined __i386__
-#  include <asm/i386/io.h>
-#elif defined __x86_64__
-/* I/O operations are the same on i386 and x86-64 */
-#  include <asm/i386/io.h>
-#elif defined __powerpc__
-#  include <asm/ppc/io.h>
-#else
 
 /* Default version for memory-mapped I/O with strong ordering */
 
@@ -29,8 +19,6 @@
 #define outb(value, address) *((volatile unsigned char  *)(address)) = (value)
 #define outw(value, address) *((volatile unsigned short *)(address)) = (value)
 #define outl(value, address) *((volatile unsigned int   *)(address)) = (value)
-
-#endif
 
 #ifndef port_t
 #define port_t void *

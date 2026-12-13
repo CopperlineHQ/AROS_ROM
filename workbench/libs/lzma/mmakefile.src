@@ -37,9 +37,7 @@ USER_CPPFLAGS := \
 
 # xz's own build systems provide this via configure; without it liblzma
 # builds the little-endian CRC slicing code on big-endian targets.
-ifneq (,$(filter m68k ppc,$(AROS_TARGET_CPU)))
 USER_CPPFLAGS += -DWORDS_BIGENDIAN
-endif
 
 %fetch mmake=xz-fetch archive=$(ARCHBASE) destination=$(PORTSDIR)/xz \
     location=$(PORTSSOURCEDIR) destination=$(PORTSDIR)/xz \
@@ -104,15 +102,9 @@ FILES += \
     common/microlzma_decoder \
     common/lzip_decoder
 
-#ifeq ($(AROS_TARGET_CPU),x86_64)
-ASMIFILES += \
-    check/crc64_x86 \
-    check/crc32_x86
-#else
 FILES += \
     check/crc64_fast \
     check/crc32_fast
-#endif
 FILES += \
     check/sha256
 FILES += \

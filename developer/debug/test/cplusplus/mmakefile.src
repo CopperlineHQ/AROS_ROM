@@ -1,13 +1,16 @@
-# This mmakefile relies on existing and working C++ compiler. Additionally the build fails on ARM CPU.
-# Because of this I did not add it to the build by default.
-# This target needs to be built manually.
+# Build these tests explicitly with a working C++ compiler.
 
 include $(SRCDIR)/config/aros.cfg
 
 #MM- test-cxx : test-cxx-headertest test-cxx-exception
 #MM- test-cxx-quick : test-cxx-headertest-quick test-cxx-exception-quick
 
-#MM test-cxx-headertest : includes linklibs
+#MM test-cxx-headertest : includes linklibs linklibs-libatomic kernel-ahci-includes \
+#MM     workbench-devs-AHI \
+#MM     external-bz2-lib-includes workbench-devs-diskimage-device-includes \
+#MM     workbench-libs-dxtn-includes workbench-libs-expat-lib-includes \
+#MM     workbench-libs-freetype-module-includes workbench-libs-identify-lib-includes \
+#MM     workbench-libs-pccard-includes workbench-libs-version-includes
 #MM test-cxx-exception : includes linklibs
 
 EXEDIR := $(AROS_TESTS)/cplusplus

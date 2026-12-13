@@ -1,9 +1,6 @@
 [submodule "workbench/libs/muimaster/catalogs"]
 	path = workbench/libs/muimaster/catalogs
 	url = https://github.com/aros-translation-team/muimaster.library.git
-[submodule "arch/all-native/acpitool/catalogs"]
-	path = arch/all-native/acpitool/catalogs
-	url = https://github.com/aros-translation-team/acpitool.git
 [submodule "rom/dos/catalogs"]
 	path = rom/dos/catalogs
 	url = https://github.com/aros-translation-team/dos.library.git
@@ -121,9 +118,6 @@
 [submodule "workbench/prefs/reqtools/catalogs"]
 	path = workbench/prefs/reqtools/catalogs
 	url = https://github.com/aros-translation-team/reqtools-prefs.git
-[submodule "workbench/prefs/boot/catalogs"]
-	path = workbench/prefs/boot/catalogs
-	url = https://github.com/aros-translation-team/boot-prefs.git
 [submodule "workbench/prefs/icontrol/catalogs"]
 	path = workbench/prefs/icontrol/catalogs
 	url = https://github.com/aros-translation-team/icontrol-prefs.git
@@ -220,12 +214,6 @@
 [submodule "workbench/prefs/firewall/catalogs"]
 	path = workbench/prefs/firewall/catalogs
 	url = https://github.com/aros-translation-team/firewall-prefs.git
-[submodule "rom/m68kemu/Moira"]
-	path = rom/m68kemu/Moira
-	url = https://github.com/dirkwhoffmann/Moira.git
-[submodule "workbench/prefs/wifi/catalogs"]
-	path = workbench/prefs/wifi/catalogs
-	url = https://github.com/aros-translation-team/wifi-prefs.git
 [submodule "workbench/system/accounts/catalogs"]
 	path = workbench/system/accounts/catalogs
 	url = https://github.com/aros-translation-team/accounts.git

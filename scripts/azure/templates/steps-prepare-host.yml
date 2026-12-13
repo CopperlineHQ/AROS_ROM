@@ -69,26 +69,6 @@ steps:
     if [ "$AROSBUILD_TARGET" = "amiga-m68k" ]; then
       sudo apt-get install -y python3-crcmod
     fi
-    if [ "$AROSBUILD_TARGET" = "linux-arm" ]; then
-      sudo dpkg --add-architecture armel
-      sudo apt-get update
-      sudo apt-get install -y libc6-armel-cross libc6-dev-armel-cross binutils-arm-linux-gnueabi libncurses5-dev build-essential libssl-dev bc gcc-arm-linux-gnueabi g++-arm-linux-gnueabi linux-libc-dev-armel-cross
-      sudo apt-get install -y libasound2-dev:armel
-    fi
-    if [ "$AROSBUILD_TARGET" = "linux-armhf" ]; then
-      sudo dpkg --add-architecture armhf
-      sudo apt-get update
-      sudo apt-get install -y libc6-armhf-cross libc6-dev-armhf-cross binutils-arm-linux-gnueabihf libncurses5-dev build-essential libssl-dev bc gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf linux-libc-dev-armhf-cross
-      sudo apt-get install -y libasound2-dev:armhf
-    fi
-    if [ "$AROSBUILD_TARGET" = "mingw32-i386" ]; then
-      sudo apt-get install -y mingw-w64-i686-dev gcc-mingw-w64-i686 g++-mingw-w64-i686 mingw-w64-tools
-      CONFIGOPTS="$CONFIGOPTS --with-kernel-toolchain-prefix=i686-w64-mingw32-"
-    fi
-    if [ "$AROSBUILD_TARGET" = "mingw32-x86_64" ]; then
-      sudo apt-get install -y mingw-w64-x86-64-dev gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 mingw-w64-tools
-      CONFIGOPTS="$CONFIGOPTS --with-kernel-toolchain-prefix=x86_64-w64-mingw32-"
-    fi
     CONFIGOPTS="$CONFIGOPTS --enable-ccache --enable-build-type=nightly --with-portssources=$(AROSPORTSSRCSDIR)"
     echo "##vso[task.setvariable variable=AROSCONFIGOPTIONS;]$CONFIGOPTS"
   condition: eq( variables['Agent.OS'], 'Linux' )
@@ -167,13 +147,6 @@ steps:
     echo "##vso[task.setvariable variable=AROSCONFIGOPTIONS;]$CONFIGOPTS"
   condition: eq( variables['Agent.OS'], 'Darwin' )
   displayName: 'Installing AROS build dependencies for MacOS'
-
-- script: |
-    brew list gcc@10 &>/dev/null || brew install gcc@10
-    echo "##vso[task.setvariable variable=CC;]gcc-10"
-    echo "##vso[task.setvariable variable=CXX;]g++-10"
-  condition: and( eq( variables['arosbuild.usegcc'], 'yes' ), and( eq( variables['Agent.OS'], 'Darwin' ), eq( variables['arosbuild.target'], 'darwin-x86_64' )))
-  displayName: 'Install GCC10 toolchain for MacOS'
 
 - script: |
     echo "PATH=${PATH}"

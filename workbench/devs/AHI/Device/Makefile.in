@@ -79,10 +79,6 @@ ifeq ($(host_cpu)-$(host-os),m68k-amigaos)
 OBJECTS		+= addroutines_68k.o dspechofuncs_68k.o
 endif
 
-#ifeq ($(host_cpu),powerpc)
-#OBJECTS		+= addroutines_ppc.o
-#endif
-
 GENERATED	= version.h \
 		  gatestubs.c gatestubs.h ${builddir}/localize.h
 
@@ -223,7 +219,6 @@ Makefile.dep:	$(DEPEND_SOURCES) $(GENERATED)
 
 -include Makefile.dep
 
-addroutines_ppc.o:	addroutines_ppc.s
 addroutines_68k.o:	addroutines_68k.s
 dspechofuncs_68k.o:	dspechofuncs_68k.s
 

@@ -1,5 +1,5 @@
 # 
-#  Copyright (C) 2013, The AROS Development Team
+#  Copyright (C) 2013-2026, The AROS Development Team
 #  All right reserved.
 #  Author: Jason S. McMullan <jason.mcmullan@gmail.com>
 # 
@@ -9,14 +9,7 @@ include $(SRCDIR)/config/aros.cfg
 
 EXEDIR := $(AROS_TESTS)/objc
 
-# gcc 4.6.2 can't build arm Objective C support without
-# a compiler error.
-#MM- test : test-$(OBJC_TARGET)-$(CPU)
-#MM- test-objc-i386 : test-objc
-#MM- test-objc-x86_64 : test-objc
-#MM- test-objc-ppc : test-objc
-##MM- test-quick : test-objc-quick
-
+# Objective-C tests require a toolchain built with --enable-objc.
 #MM- test-objc: test-objc-hello
 #MM- test-objc-quick: test-objc-hello-quick
 
