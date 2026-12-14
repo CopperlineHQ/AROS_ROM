@@ -43,6 +43,7 @@
     INTERNALS
 
     HISTORY
+        14-Dec-26 Keep chunk links valid when clipping variable-sized regions.
         27-11-96    digulla automatically created from
                             graphics_lib.fd and clib/graphics_protos.h
         16-01-97    mreckt  initial version
@@ -65,18 +66,11 @@
                 /* The region is not completely contained in the rectangle */
 
                 struct RegionRectangle *rr, *PtrToFirst;
-                struct RegionRectangleExt RRE;
+                struct RegionRectangle head;
                 struct Rectangle Rect2;
                 LONG OffX, OffY;
 
-                PtrToFirst  = &RRE.RR;
-
-                /*
-                   Set the counter to its maximum value so that
-                      Chunk(rr->Prev)->Rects[SIZERECTBUF-1].RR.Next = NextRR
-                   can actually work out well.
-                */
-                RRE.Counter = SIZERECTBUF - 1;
+                PtrToFirst = &head;
 
                 PtrToFirst->Next = Reg->RegionRectangle;
                 Reg->RegionRectangle->Prev = PtrToFirst;
@@ -121,15 +115,16 @@
                             NextRR->Prev = rr->Prev;
                         }
 
-                        /* Is this RegionRectangle the last one in its chunk? */
-                        if(Chunk(rr->Prev) != Chunk(rr) && Chunk(NextRR) != Chunk(rr)) {
-                            /*
-                               If so then update the previous chunk's pointer to the next chunk
-                               to point to the correct chunk's rectangle.
-                            */
-                            Chunk(rr->Prev)->Rects[SIZERECTBUF - 1].RR.Next = NextRR;
-                            /* And dispose this chunk. */
-                            _DisposeRegionRectangleExtChunk(Chunk(rr));
+                        /* Update the chunk chain separately from the live
+                         * rectangle links. The temporary head has no chunk. */
+                        struct RegionRectangleExtChunk *prevchunk =
+                            rr->Prev == PtrToFirst ? NULL : Chunk(rr->Prev);
+                        struct RegionRectangleExtChunk *chunk = Chunk(rr);
+                        if (prevchunk != chunk && Chunk(NextRR) != chunk)
+                        {
+                            if (prevchunk)
+                                ChunkLastRect(prevchunk)->Next = NextRR;
+                            _DisposeRegionRectangleExtChunk(chunk);
                         }
                     }
 
@@ -137,8 +132,19 @@
                 }
 
                 Reg->RegionRectangle = PtrToFirst->Next;
-                if(PtrToFirst->Next)
-                    PtrToFirst->Next->Prev = NULL;
+                if (Reg->RegionRectangle)
+                {
+                    struct RegionRectangleExtChunk *first = Chunk(Reg->RegionRectangle);
+
+                    Reg->RegionRectangle->Prev = NULL;
+                    /* Leading chunks may have been discarded above. */
+                    if (first->FirstChunk != first)
+                    {
+                        struct RegionRectangleExtChunk *chunk;
+                        for (chunk = first; chunk; chunk = Chunk(ChunkLastRect(chunk)->Next))
+                            chunk->FirstChunk = first;
+                    }
+                }
             }
     }
 

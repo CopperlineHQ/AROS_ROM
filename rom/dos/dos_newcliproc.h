@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2011, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc:
 */
@@ -21,5 +21,6 @@ struct ExtArg
 
 #define EAF_CLOSECES (1L << 0)
 #define EAF_INITIALCOMMAND (1L << 1)
+#define EAF_AUTOCONSOLE (1L << 2)
 
 #endif /* DOS_NEWCLIPROC_H */

@@ -1,11 +1,17 @@
 
 include $(SRCDIR)/config/aros.cfg
 
+-include $(SRCDIR)/arch/$(AROS_TARGET_CPU)-$(AROS_TARGET_ARCH)/lddemon/make.opts
+
 INCLUDE_FILES := lddemon.h
+USER_INCLUDES += -I$(SRCDIR)/rom/exec
 
 USER_CPPFLAGS := \
                -DUSE_EXEC_DEBUG \
                -D__DOS_NOLIBBASE__
+ifdef LDDEMON_IDLE_RAM_LIMIT
+USER_CPPFLAGS += -DLDDEMON_IDLE_RAM_LIMIT=$(LDDEMON_IDLE_RAM_LIMIT)
+endif
 USER_LDFLAGS := -static
 
 ifneq ($(ROM_OPTIMIZATION_CFLAGS),)

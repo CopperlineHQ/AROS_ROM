@@ -14,6 +14,8 @@ extern BOOL display_SoftComposes(struct gfxdisplay_data *display, HIDDT_ModeID h
 /* custom screen bitmaps (OpenScreen() SA_BitMap) shown through composition */
 extern BOOL display_IsBMCompositable(struct BitMap *bm, DisplayInfoHandle handle, struct GfxBase *GfxBase);
 extern BOOL display_SetBMCompositable(struct BitMap *bm, DisplayInfoHandle handle, struct GfxBase *GfxBase);
+extern BOOL display_CanDisplayExternalPlanar(struct BitMap *bitmap, struct gfxdisplay_data *display,
+                                            struct GfxBase *GfxBase);
 
 /* framebuffer functions */
 extern OOP_Object *display_FBCreate(struct monitor_displaydata *mdd, struct GfxBase *GfxBase);

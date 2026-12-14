@@ -49,6 +49,7 @@
     INTERNALS
 
     HISTORY
+        14-Dec-26 Clear the native planar flag when releasing viewport data.
 
 *****************************************************************************/
 {
@@ -81,6 +82,7 @@
             FreeMem(vpd, sizeof(struct HIDD_ViewPortData));
 
             vpe->DriverData[0] = NULL;
+            vpe->Flags &= ~VPXF_NATIVE_PLANAR;
         }
 
         if(vpe->Flags & VPXF_FREE_ME) {

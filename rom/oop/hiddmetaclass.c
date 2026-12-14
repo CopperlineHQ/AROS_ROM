@@ -84,9 +84,87 @@ struct hiddmeta_inst
             
         } *ifinfo;
         struct IFMethod *methodtable;
-        ULONG num_methods;      /* entries in methodtable, all interfaces */
+        ULONG num_methods;
+#ifdef HIDD_ROM_DISPATCH
+        const ULONG *rom_methods;
+        const struct rom_hidd_class *rom_record;
+        const UBYTE *rom_owner_offsets;
+        OOP_Class *rom_owners[5];
+#endif
     } data;
 };
+
+#ifdef HIDD_ROM_DISPATCH
+#include <hidd_romdispatch.h>
+#define HIDD_DEFAULT_METHOD(cl) ((cl)->data.rom_methods ? HIDD_RomDoMethod : HIDD_DoMethod)
+#define HIDD_DEFAULT_COERCE(cl) ((cl)->data.rom_methods ? HIDD_RomCoerceMethod : HIDD_CoerceMethod)
+#else
+#define HIDD_DEFAULT_METHOD(cl) HIDD_DoMethod
+#define HIDD_DEFAULT_COERCE(cl) HIDD_CoerceMethod
+#endif
+
+BOOL HiddNextInterface(OOP_Class *parent, IPTR *cursor, CONST_STRPTR *id,
+                       ULONG *count, struct HiddInterfaceView *view,
+                       struct IntOOPBase *OOPBase)
+{
+    if (!parent)
+        return FALSE;
+    if (OOP_OCLASS(parent) == OOPBase->ob_HIDDMetaClass)
+    {
+        const struct hiddmeta_inst *inst = (const struct hiddmeta_inst *)parent;
+        const struct if_info *entry;
+        if (!inst->data.ifinfo || *cursor >= inst->base.numinterfaces)
+            return FALSE;
+        entry = &inst->data.ifinfo[(*cursor)++];
+        *id = entry->interface_id;
+        *count = entry->num_methods;
+        view->methods = inst->data.methodtable ? inst->data.methodtable + entry->mtab_offset : NULL;
+        view->source_class = parent;
+        view->offset = entry->mtab_offset;
+        return TRUE;
+    }
+    view->methods = meta_iterateifs((OOP_Object *)parent, cursor, id, count);
+    view->source_class = NULL;
+    return view->methods != NULL;
+}
+
+void HiddCopyInterface(struct IFMethod *target, const struct HiddInterfaceView *view,
+                       ULONG count, struct ExecBase *SysBase)
+{
+    if (view->methods)
+        CopyMem(view->methods, target, sizeof(*target) * count);
+#ifdef HIDD_ROM_DISPATCH
+    else
+    {
+        const struct hiddmeta_inst *parent = (const struct hiddmeta_inst *)view->source_class;
+        ULONG index;
+        for (index = 0; index < count; ++index)
+            target[index] = unpackMethod(parent, view->offset + index);
+    }
+#endif
+}
+
+BOOL HiddHasInterface(OOP_Class *parent, CONST_STRPTR id, struct IntOOPBase *OOPBase)
+{
+    if (!parent)
+        return FALSE;
+    if (OOP_OCLASS(parent) == OOPBase->ob_HIDDMetaClass)
+    {
+        const struct hiddmeta_inst *inst = (const struct hiddmeta_inst *)parent;
+        ULONG index;
+        if (!inst->data.ifinfo)
+            return FALSE;
+        for (index = 0; index < inst->base.numinterfaces; index++)
+            if (strcmp(inst->data.ifinfo[index].interface_id, id) == 0)
+                return TRUE;
+        return FALSE;
+    }
+    else
+    {
+        ULONG count;
+        return meta_getifinfo((OOP_Object *)parent, id, &count) != NULL;
+    }
+}
 
 /**********************
 **  HIDDMeta::New()  **
@@ -126,10 +204,10 @@ static OOP_Object *hiddmeta_new(OOP_Class *cl, OOP_Object *o, struct pRoot_New *
         /* Initialize class fields */
                     
         if (!domethod)
-            domethod = HIDD_DoMethod;
+            domethod = HIDD_DEFAULT_METHOD((struct hiddmeta_inst *)o);
                     
         if (!coercemethod)
-            coercemethod = HIDD_CoerceMethod;
+            coercemethod = HIDD_DEFAULT_COERCE((struct hiddmeta_inst *)o);
                     
         if (!dosupermethod)
         {
@@ -140,7 +218,7 @@ static OOP_Object *hiddmeta_new(OOP_Class *cl, OOP_Object *o, struct pRoot_New *
             if (OOP_OCLASS(MD(o)->public.superclass) != (OOP_Class *)cl)
                 dosupermethod = MD(o)->public.superclass->cl_DoSuperMethod;
             else
-                dosupermethod = HIDD_DoSuperMethod;
+            dosupermethod = HIDD_DoSuperMethod;
         }
         
         ((OOP_Class *)o)->cl_DoMethod   = domethod;
@@ -165,6 +243,11 @@ static BOOL hiddmeta_allocdisptabs(OOP_Class *cl, OOP_Object *o, struct P_meta_a
     
     EnterFunc(bug("HIDDMeta::allocdisptabs(cl=%p, ifDescr=%p)\n", cl, msg->ifdescr));
     
+#ifdef HIDD_ROM_DISPATCH
+    if (selectRomClass((struct hiddmeta_inst *)o, msg, OOPBase))
+        return TRUE;
+#endif
+
     /* Find the total number of methods in the superclass */
     get_info_on_ifs(msg->superclass
                                 ,msg->ifdescr
@@ -210,24 +293,18 @@ static BOOL hiddmeta_allocdisptabs(OOP_Class *cl, OOP_Object *o, struct P_meta_a
             CONST_STRPTR interface_id;
             ULONG num_methods;
             IPTR iterval = 0UL;
-            struct IFMethod *ifm;
+            struct HiddInterfaceView view;
             ULONG mtab_offset = 0;
             const struct OOP_InterfaceDescr *ifdescr = msg->ifdescr;
 
             ifinfo = data->ifinfo;
             
-            while ((ifm = meta_iterateifs((OOP_Object *)msg->superclass, &iterval, &interface_id, &num_methods)))
+            while (HiddNextInterface(msg->superclass, &iterval, &interface_id, &num_methods, &view, OOPBase))
             {
-                ULONG copy_size;
                 const struct OOP_InterfaceDescr *ifd;
-                
-                /* Copy interface into dispatch tables */
-                copy_size = UB(&mtab[num_methods]) - UB(&mtab[0]);
-                
-                D(bug("Copying mtab (%p to %p) , size: %ld\n", ifm, mtab, copy_size));
-                CopyMem(ifm, mtab, copy_size);
-                
-                D(bug("mtab copied, mtab=%p\n", mtab));
+
+                HiddCopyInterface(mtab, &view, num_methods, SysBase);
+
                 /* store interface info */
                 
                 /* allready copied by superclass, no need to recopy it */
@@ -296,8 +373,7 @@ static BOOL hiddmeta_allocdisptabs(OOP_Class *cl, OOP_Object *o, struct P_meta_a
                 const struct OOP_MethodDescr *mdescr;
                 ULONG current_idx;
                 
-                ifm = meta_getifinfo((OOP_Object *)msg->superclass, ifdescr->InterfaceID, &num_methods);
-                if (!ifm)
+                if (!HiddHasInterface(msg->superclass, ifdescr->InterfaceID, OOPBase))
                 {
                     ULONG mbase = 0UL;
                     
@@ -409,8 +485,12 @@ static struct IFMethod *hiddmeta_iterateifs(OOP_Class *cl, OOP_Object *o, struct
         *msg->interface_id_ptr  = ifinfo->interface_id;
         *msg->num_methods_ptr   = ifinfo->num_methods;
 
+#ifdef HIDD_ROM_DISPATCH
+        if (!materializeDispatch(inst, SysBase))
+            return NULL;
+#endif
         mtab = &(inst->data.methodtable[ifinfo->mtab_offset]);
-        
+
         (*msg->iterval_ptr) ++;
         
     }
@@ -440,6 +520,10 @@ static struct IFMethod *hiddmeta_getifinfo(OOP_Class *cl, OOP_Object *o, struct 
         if (!strcmp(msg->interface_id, ifinfo->interface_id))
         {
             *(msg->num_methods_ptr) = ifinfo->num_methods;
+#ifdef HIDD_ROM_DISPATCH
+            if (!materializeDispatch(inst, SysBase))
+                break;
+#endif
             mtab = &(inst->data.methodtable[ifinfo->mtab_offset]);
             break;
         }
@@ -459,6 +543,12 @@ struct IFMethod *hiddmeta_findmethod(OOP_Class *cl, OOP_Object *o, struct P_meta
     EnterFunc(bug("HIDDMeta::findmethod(cl=%p, o=%p, mID=%ld)\n",
         cl, o, msg->method_to_find));
         
+    if (msg->method_to_find >= inst->data.num_methods)
+        return NULL;
+#ifdef HIDD_ROM_DISPATCH
+    if (!materializeDispatch(inst, SysBase))
+        return NULL;
+#endif
     m = &(inst->data.methodtable[msg->method_to_find]);
         
 
@@ -552,7 +642,8 @@ static VOID get_info_on_ifs(OOP_Class *super, const struct OOP_InterfaceDescr *i
     *total_num_ifs_ptr = 0UL;
     
     /* Iterate all parent interfaces, counting methods and interfaces */
-    while (meta_iterateifs((OOP_Object *)super, &iterval, &interface_id, &num_methods))
+    struct HiddInterfaceView view;
+    while (HiddNextInterface(super, &iterval, &interface_id, &num_methods, &view, OOPBase))
     {
         const struct OOP_InterfaceDescr *ifd;
 
@@ -580,7 +671,7 @@ static VOID get_info_on_ifs(OOP_Class *super, const struct OOP_InterfaceDescr *i
     /* Go through all interface descrs for this class, and find evt. new ones */
     for (; ifdescr->MethodTable != NULL; ifdescr ++)
     {
-        if (!meta_getifinfo((OOP_Object *)super, ifdescr->InterfaceID, &num_methods))
+        if (!HiddHasInterface(super, ifdescr->InterfaceID, OOPBase))
         {
             /* The interface is new for this class.
                For HIDDMeta class max. one interface can be new for a class
@@ -636,5 +727,10 @@ static IPTR HIDD_DoSuperMethod(OOP_Class *cl, OOP_Object *o, OOP_Msg msg)
 {
     D(bug("HIDD_DoSuperMethod()\n"));
     cl = MD(cl)->public.superclass;
+#ifdef HIDD_ROM_DISPATCH
+    /* A class with a different metaclass can inherit this callback. */
+    if (((const struct hiddmeta_inst *)cl)->data.rom_methods)
+        return invokeRomMethod(cl, o, msg);
+#endif
     IntCallMethod(cl, o, msg);
 }

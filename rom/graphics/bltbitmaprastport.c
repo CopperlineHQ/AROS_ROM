@@ -22,6 +22,11 @@ static ULONG bitmap_render(APTR bitmap_rd, WORD srcx, WORD srcy,
     WORD                       height = rect->MaxY - rect->MinY + 1;
     BOOL                       res;
 
+    if (!brd->srcbm_obj)
+        brd->srcbm_obj = OBTAIN_HIDD_BM(brd->srcbm);
+    if (!brd->srcbm_obj)
+        return 0;
+
 //    D(bug("bitmap_render(%p, %d, %d, %p, %p, %d, %d, %d, %d, %p)\n"
 //      , bitmap_rd, srcx, srcy, dstbm_obj, dst_gc, rect->MinX, rect->MinY, rect->MaxX, rect->MaxY, GfxBase));
 

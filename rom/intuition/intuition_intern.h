@@ -535,6 +535,7 @@ struct IntIntuitionBase
     APTR                    	 OldDisplayErrorFunc;
 
     struct SignalSemaphore  	 ClassListLock;
+    BOOL                          DirectObjectAllocation;
     struct MinList          	 ClassList;
     struct IClass           	 RootClass;
 
@@ -1096,6 +1097,9 @@ extern ULONG FindLegacyScreenMode(const struct NewScreen *screen,
     struct IntuitionBase *IntuitionBase);
 extern void PreparePointerSprite(struct ExtSprite *sprite, struct BitMap *bitmap,
     BOOL legacy, IPTR width, struct IntuitionBase *IntuitionBase);
+extern struct ExtSprite *AllocNativePointerSprite(const UWORD *data, IPTR width,
+    IPTR height, struct IntuitionBase *IntuitionBase);
+extern void GetClassicPointerColors(HIDDT_Color *colors, struct IntuitionBase *IntuitionBase);
 extern BOOL SetDisplayPointerShape(OOP_Object *display,
     struct SharedPointer *pointer, struct BitMap *bitmap,
     struct IntuitionBase *IntuitionBase);

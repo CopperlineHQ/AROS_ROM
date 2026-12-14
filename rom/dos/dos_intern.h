@@ -6,6 +6,8 @@
 #ifndef DOS_INTERN_H
 #define DOS_INTERN_H
 
+#define SEGARRAY_LENGTH 6       /* Minimum needed for HUNK overlays */
+
 #include <aros/system.h>
 #include <bootconsole.h>
 #include <exec/io.h>
@@ -382,13 +384,17 @@ void dos_BogusFileLock(struct FileLock *fl, const char *func, const char *file, 
 /* Shell utilities */
 BPTR internal_OpenBootConsole(BOOL quiet, struct BootConsole *state,
     struct DosLibrary *DOSBase);
+BOOL internal_DeferBootBanner(struct BootConsole *state, BPTR input,
+    STRPTR banner, struct DosLibrary *DOSBase);
 void internal_CloseBootConsole(struct BootConsole *state,
     struct DosLibrary *DOSBase);
 BPTR internal_OpenConsoleOutput(struct DosLibrary *DOSBase);
 #define BOOT_CONSOLE_NAME "CON:////AROS/AUTO/CLOSE/SMART/BOOT"
 BPTR findseg_cli(BOOL isBoot, struct DosLibrary *DOSBase);
 #ifdef DOS_REUSE_BOOT_PROCESS
-LONG internal_RunBootShell(BPTR shellseg, BPTR sis, BPTR sos, BPTR script, struct DosLibrary *DOSBase);
+APTR internal_BootShellEntry(ULONG bootFlags, struct DosLibrary *DOSBase);
+LONG internal_RunBootShell(APTR entry, BPTR sis, BPTR sos, BPTR script, BOOL lazy_console,
+    APTR window, struct DosLibrary *DOSBase);
 #endif
 
 BPTR findseg_shell(BOOL isBoot, struct DosLibrary *DOSBase);

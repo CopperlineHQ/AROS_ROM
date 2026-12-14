@@ -90,6 +90,18 @@ struct HIDD_DisplayCharacteristicData
 
 typedef IPTR HIDDT_StdPixFmt;
 typedef IPTR HIDDT_ModeID;
+
+/* A fixed mode can answer display-info queries without a Sync object. */
+struct HIDD_FixedModeInfo
+{
+    OOP_Object *pixel_format;
+    ULONG pixel_clock;
+    UWORD width, height;
+    UWORD max_display_width, max_display_height;
+    UWORD min_raster_width, min_raster_height;
+    UWORD max_raster_width, max_raster_height;
+    char name[32];
+};
 typedef IPTR HIDDT_DrawMode;
 typedef IPTR HIDDT_ColorModel;
 typedef IPTR HIDDT_BitMapType;
@@ -668,9 +680,9 @@ enum
 /************* Compositor class *****************************/
 
 /*
- * Every Display owns a compositor object (aHidd_Display_Compositor). The
- * compositor is the composition policy: which bitmaps are shown where and
- * how. graphics.library and Intuition reach it only through the Display.
+ * A Display can own a compositor object (aHidd_Display_Compositor). The
+ * compositor determines which bitmaps are shown where and how. Drivers
+ * that present viewport chains themselves can omit the object.
  */
 
 #include <interface/Hidd_Compositor.h>

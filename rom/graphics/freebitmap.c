@@ -46,6 +46,7 @@
     INTERNALS
 
     HISTORY
+        14-Dec-26 Skip freeing the shared identity pixel table.
 
 *****************************************************************************/
 {
@@ -66,7 +67,8 @@
                from which we shared it = to which it belongs */
             if(bmobj)
                 HIDD_BM_SetColorMap(bmobj, NULL);
-        } else if(HIDD_BM_FLAGS(bm) & HIDD_BMF_SCREEN_BITMAP) { // (bm->Flags & BMF_DISPLAYABLE)
+        } else if((HIDD_BM_FLAGS(bm) & (HIDD_BMF_SCREEN_BITMAP | HIDD_BMF_IDENTITY_PIXTAB)) ==
+                  HIDD_BMF_SCREEN_BITMAP) {
             FreeVec(HIDD_BM_PIXTAB(bm));
         }
 

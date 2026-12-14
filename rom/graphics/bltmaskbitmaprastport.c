@@ -22,11 +22,23 @@ static ULONG bltmask_render(APTR bltmask_rd, WORD srcx, WORD srcy,
     WORD width  = rect->MaxX - rect->MinX + 1;
     WORD height = rect->MaxY - rect->MinY + 1;
     OOP_Object *gfxhidd;
+    OOP_Object *src_palette = NULL, *dst_palette = NULL;
     BOOL ok;
 
+    if (!brd->srcbm_obj)
+        brd->srcbm_obj = OBTAIN_HIDD_BM(brd->srcbm);
+    if (!brd->srcbm_obj)
+        return 0;
+
     gfxhidd = SelectDriverObject(brd->srcbm, dstbm_obj, GfxBase);
+    if (IS_HIDD_BM(brd->rsi.curbm) && HIDD_BM_COLMOD(brd->rsi.curbm) == vHidd_ColorModel_TrueColor)
+        src_palette = gfx_AttachPlanarPalette(brd->srcbm, brd->srcbm_obj, GfxBase);
+    if (IS_HIDD_BM(brd->srcbm) && HIDD_BM_COLMOD(brd->srcbm) == vHidd_ColorModel_TrueColor)
+        dst_palette = gfx_AttachPlanarPalette(brd->rsi.curbm, dstbm_obj, GfxBase);
     ok = HIDD_Gfx_CopyBoxMasked(gfxhidd, brd->srcbm_obj, srcx, srcy, dstbm_obj, rect->MinX, rect->MinY, width, height,
                                 brd->mask, dst_gc);
+    gfx_DetachPlanarPalette(dstbm_obj, dst_palette, GfxBase);
+    gfx_DetachPlanarPalette(brd->srcbm_obj, src_palette, GfxBase);
 
     return ok ? width * height : 0;
 }
@@ -80,6 +92,7 @@ static ULONG bltmask_render(APTR bltmask_rd, WORD srcx, WORD srcy,
     INTERNALS
 
     HISTORY
+        14-Dec-26 Attach planar palettes only for true-color conversions.
         27-11-96    digulla automatically created from
                             graphics_lib.fd and clib/graphics_protos.h
 

@@ -293,26 +293,39 @@ OOP_Object *cursorfb_display(struct class_static_data *csd, OOP_Object *bm)
     return NULL;
 }
 
+static OOP_Class *create_cursorfb_class(struct class_static_data *csd);
+
 OOP_Object *create_cursorfb(struct class_static_data *csd, OOP_Object *display, OOP_Object *realbm)
 {
     struct Library *OOPBase = csd->cs_OOPBase;
-    OOP_Object *o;
+    OOP_Class *cursor_class;
+    OOP_Object *object;
 
     if (!realbm)
         return NULL;
 
-    o = OOP_NewObject(csd->cursorfbclass, NULL, NULL);
-    if (o)
+    /* Hardware-cursor displays do not use this wrapper class. */
+    ObtainSemaphore(&csd->sema);
+    if (!csd->cursorfbclass)
+        csd->cursorfbclass = create_cursorfb_class(csd);
+    cursor_class = csd->cursorfbclass;
+    ReleaseSemaphore(&csd->sema);
+
+    if (!cursor_class)
+        return NULL;
+
+    object = OOP_NewObject(cursor_class, NULL, NULL);
+    if (object)
     {
-        struct CursorFBData *data = OOP_INST_DATA(csd->cursorfbclass, o);
+        struct CursorFBData *data = OOP_INST_DATA(cursor_class, object);
         data->realbm = realbm;
         data->display = display;
     }
 
-    return o;
+    return object;
 }
 
-OOP_Class *init_cursorfbclass(struct class_static_data *csd)
+static OOP_Class *create_cursorfb_class(struct class_static_data *csd)
 {
     struct Library *OOPBase = csd->cs_OOPBase;
     OOP_Class *cl;
@@ -416,7 +429,6 @@ OOP_Class *init_cursorfbclass(struct class_static_data *csd)
         /* CSD() recovers the library base from cl->UserData, so point it at the
            IntHIDDGraphicsBase that embeds this class_static_data. */
         cl->UserData = (APTR)((UBYTE *)csd - offsetof(struct IntHIDDGraphicsBase, hdg_csd));
-        csd->cursorfbclass = cl;
     }
     return cl;
 }

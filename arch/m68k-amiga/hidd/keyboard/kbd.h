@@ -2,7 +2,7 @@
 #define HIDD_KBD_H
 
 /*
-    Copyright © 1995-2025, The AROS Development Team. All rights reserved.
+    Copyright © 1995-2026, The AROS Development Team. All rights reserved.
     $Id$
 
     Desc: Include for the kbd HIDD.
@@ -29,6 +29,7 @@
 
 #include <hidd/input.h>
 #include <hidd/keyboard.h>
+#include "amigainput.h"
 
 /****************************************************************************************/
 
@@ -61,10 +62,7 @@ struct abdescr
 struct kbd_staticdata
 {
     struct SignalSemaphore sema; /* Protexting this whole struct */
-    struct Interrupt kbint;
-    struct Resource *ciares;
-    struct timerequest *timerio;
-    struct Library *TimerBase;
+    struct AmigaInput *input;
 
     OOP_Class *kbdclass;
     OOP_Object *kbdhidd;
@@ -88,8 +86,6 @@ struct kbd_data
 {
     InputIrqCallBack_t kbd_callback;
     APTR    callbackdata;
-    struct Library *TimerBase;
-    UBYTE resetstate;
 };
 
 /****************************************************************************************/

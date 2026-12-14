@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2025, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc: OOP base metaclass
 */
@@ -508,13 +508,12 @@ static VOID basemeta_dispose(OOP_Class *cl, OOP_Object *o, OOP_Msg msg)
     FreeVec(data->public.ClassNode.ln_Name);
         
     /* Release interfaces from global interface table */
-    while (meta_iterateifs(o, &iterval, &interface_id, &num_methods))
+    struct HiddInterfaceView view;
+    while (HiddNextInterface((OOP_Class *)o, &iterval, &interface_id, &num_methods, &view, OOPBase))
     {
-        /* Only release the interfaces that were new for the class */
-        if (!meta_getifinfo((OOP_Object *)MD(o)->public.superclass, interface_id, &num_methods))
-             release_idbucket(interface_id, GetOBase(OOPBase));
+        if (!HiddHasInterface(MD(o)->public.superclass, interface_id, OOPBase))
+            release_idbucket(interface_id, GetOBase(OOPBase));
     }
-    
 
     if (data->disptabs_inited)
         meta_freedisptabs(o);

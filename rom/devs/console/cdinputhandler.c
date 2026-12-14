@@ -207,39 +207,23 @@ static VOID releaseconunit(struct ConsoleBase *ConsoleDevice)
 /****************
 ** initCDIH()  **
 ****************/
-/* This function should be executed on the console.device task's context only,
-   so that the inputport is set correctly
-*/
-
 struct Interrupt *initCDIH(struct ConsoleBase *ConsoleDevice)
 {
-    struct Interrupt *cdihandler;
-    struct cdihData *cdihdata;
-
-    D(bug("initCDIH(ConsoleDevice=%p)\n", ConsoleDevice));
-
-    cdihandler =
-        AllocMem(sizeof(struct Interrupt), MEMF_PUBLIC | MEMF_CLEAR);
-    if (cdihandler)
+    struct ConsoleInput
     {
-        cdihdata = &ConsoleDevice->consIHData;
-        cdihdata->inputPort = CreateMsgPort();
-        if (cdihdata->inputPort)
-        {
-            /* Initialize Interrupt struct */
-            cdihandler->is_Code =
-                (VOID_FUNC) AROS_SLIB_ENTRY(CDInputHandler, Console, 7);
-            cdihandler->is_Data = ConsoleDevice;
-            /* Intuition runs at priority 50 and leaves the original event
-             * available to lower-priority handlers.  Run afterwards so its
-             * ActiveWindow is current before obtainconunit() routes the event,
-             * matching the classic console.device input chain. */
-            cdihandler->is_Node.ln_Pri = 0;
-            cdihandler->is_Node.ln_Name = "console.device InputHandler";
+        struct Interrupt handler;
+        struct MsgPort port;
+    };
+    struct ConsoleInput *input = AllocVec(sizeof(*input), MEMF_PUBLIC | MEMF_CLEAR);
+    if (!input)
+        return NULL;
 
-            ReturnPtr("initCDIH", struct Interrupt *, cdihandler);
-        }
-        FreeMem(cdihandler, sizeof(struct Interrupt));
-    }
-    ReturnPtr("initCDIH", struct Interrupt *, NULL);
+    /* The worker assigns its own signal before registering this handler. */
+    ConsoleDevice->consIHData.inputPort = &input->port;
+    input->handler.is_Code = (VOID_FUNC)AROS_SLIB_ENTRY(CDInputHandler, Console, 7);
+    input->handler.is_Data = ConsoleDevice;
+    /* Run after Intuition (priority 50) so ActiveWindow is current. */
+    input->handler.is_Node.ln_Pri = 0;
+    input->handler.is_Node.ln_Name = "console.device InputHandler";
+    return &input->handler;
 }

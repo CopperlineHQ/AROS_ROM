@@ -1,3 +1,4 @@
+/* Copyright (C) 2026, The AROS Development Team. All rights reserved. */
 
 #ifndef _AMIGACHIPSETBITMAP_H
 #define _AMIGACHIPSETBITMAP_H
@@ -9,6 +10,8 @@
 #   include <graphics/view.h>
 #endif
 #include <hidd/gfx.h>
+
+struct pHidd_AmigaGfx_SetSpriteShape;
 
 #define REZ_X_MIN               320
 #define REZ_Y_MIN               200
@@ -46,6 +49,8 @@ static inline VOID setpalntsc(struct amigavideo_staticdata *csd)
 }
 
 VOID initvpicopper(struct ViewPort *vp, struct amigabm_data *bm);
+void AmigaVideo_ParseCopperlist(struct amigavideo_staticdata *csd, struct amigabm_data *bmdata,
+                                struct CopList *instructions);
 
 VOID updatecopper1top(struct amigavideo_staticdata *, struct amigabm_data *);
 VOID setdisplayheight(struct amigavideo_staticdata *, struct amigabm_data *, WORD);
@@ -58,12 +63,14 @@ VOID setfmode(struct amigavideo_staticdata *, struct amigabm_data *);
 VOID setspritepos(struct amigavideo_staticdata *, WORD, WORD, UBYTE, BOOL);
 BOOL setsprite(OOP_Class *, OOP_Object *, WORD, WORD, struct pHidd_Display_SetCursorShape *);
 VOID resetsprite(struct amigavideo_staticdata *);
+BOOL PrepareCursorBuffer(struct amigavideo_staticdata *, WORD, WORD, UWORD, WORD, WORD);
 VOID setspritevisible(struct amigavideo_staticdata *, BOOL);
 
 BOOL setcolors(struct amigavideo_staticdata *, struct amigabm_data *, struct pHidd_BitMap_SetColors *);
 VOID setscroll(struct amigavideo_staticdata *, struct amigabm_data*);
 
-UWORD get_copper_list_length(struct amigavideo_staticdata *, UBYTE);
+#define COPPER_LINK_INSNS 5
+UWORD bitmap_copper_capacity(struct amigavideo_staticdata *, const struct amigabm_data *, const struct CopList *);
 VOID setcopperlisttail(struct amigavideo_staticdata *, UWORD *, UWORD *, BOOL);
 UWORD *populatebmcopperlist(struct amigavideo_staticdata *, struct amigabm_data *, struct copper2data *, UWORD *, BOOL);
 VOID updatebmbplcon(struct amigavideo_staticdata *, struct amigabm_data *, struct copper2data *);

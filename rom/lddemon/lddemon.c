@@ -33,6 +33,7 @@
 #include <string.h>
 
 #include "lddemon.h"
+#include "resident_policy.h"
 
 #ifdef __mc68000
 #define INIT_IN_LDDEMON_CONTEXT 1
@@ -318,6 +319,7 @@ struct LDObjectNode
     struct Node            ldon_Node;
     struct SignalSemaphore ldon_SigSem;
     ULONG                  ldon_AccessCount;
+    CONST_STRPTR           ldon_Companion;
 #if CHECK_DEPENDENCY
     struct Task           *ldon_FirstLocker;
 #endif
@@ -337,6 +339,7 @@ static struct LDObjectNode *LDNewObjectNode(STRPTR name, struct ExecBase *SysBas
             ret->ldon_Node.ln_Name = dupname;
             InitSemaphore(&ret->ldon_SigSem);
             ret->ldon_AccessCount = 0;
+            ret->ldon_Companion = NULL;
 
 #if CHECK_DEPENDENCY
             ret->ldon_FirstLocker = FindTask(0);
@@ -352,6 +355,34 @@ static struct LDObjectNode *LDNewObjectNode(STRPTR name, struct ExecBase *SysBas
 
 static void ProcessLDMessage(struct IntLDDemonBase *ldBase, struct LDDMsg *ldd, struct ExecBase *SysBase);
 
+#ifdef LDDEMON_IDLE_RAM_LIMIT
+static BOOL LDStartWorker(struct IntLDDemonBase *ldBase);
+
+/* Publish the worker and queue the first request while holding the same
+ * lock it uses to retire. A higher-priority worker can run as soon as
+ * CreateNewProc returns. */
+static BOOL LDQueueRequest(struct IntLDDemonBase *ldBase, struct Message *request,
+    struct ExecBase *SysBase)
+{
+    BOOL queued = TRUE;
+
+    if (ldBase->dl_RetireWhenIdle)
+    {
+        ObtainSemaphore(&ldBase->dl_QueueSemaphore);
+        queued = ldBase->dl_LDDemonTask != NULL || LDStartWorker(ldBase);
+        if (queued)
+            PutMsg(ldBase->dl_LDDemonPort, request);
+        ReleaseSemaphore(&ldBase->dl_QueueSemaphore);
+    }
+    else
+        PutMsg(ldBase->dl_LDDemonPort, request);
+
+    return queued;
+}
+#endif
+
+static void LDReleaseObject(struct LDObjectNode *object, struct ExecBase *SysBase);
+
 static struct LDObjectNode *LDRequestObject(STRPTR libname, ULONG version, STRPTR dir, struct List *list, struct ExecBase *SysBase)
 {
     /*  We use FilePart() because the liblist is built from resident IDs,
@@ -366,6 +397,7 @@ static struct LDObjectNode *LDRequestObject(STRPTR libname, ULONG version, STRPT
     STRPTR stripped_libname = FilePart(libname);
     struct Library *tmplib;
     struct LDObjectNode *object;
+    BOOL tried_resident = FALSE;
 
     D(bug("[LDDemon] %s()\n", __func__));
 
@@ -444,6 +476,45 @@ static struct LDObjectNode *LDRequestObject(STRPTR libname, ULONG version, STRPT
 
     if (!tmplib)
     {
+        const struct DeferredResidentPolicy *policy = OpenResource(DEFERRED_RESIDENT_RESOURCE);
+        struct Resident *resident = policy ? FindResident(stripped_libname) : NULL;
+        const struct DeferredResident *entry = DeferredResidentLookup(policy, resident);
+
+        /* These modules would otherwise have initialized from ROM during
+         * cold start. Keep their ROM precedence and serialize initialization
+         * with normal opens of the same name. */
+        if (entry && resident->rt_Type == list->lh_Type && resident->rt_Version >= version)
+        {
+            APTR initialized = NULL;
+            tried_resident = TRUE;
+
+            if (entry->dependency)
+            {
+                BOOL device = entry->dependency_type == NT_DEVICE;
+                struct List *dependencies = device ? &SysBase->DeviceList : &SysBase->LibList;
+                struct LDObjectNode *dep = LDRequestObject((STRPTR)entry->dependency, 0,
+                    device ? "devs" : "libs", dependencies, SysBase);
+
+                if (dep)
+                {
+                    if (FindName(dependencies, entry->dependency))
+                        initialized = InitResident(resident, BNULL);
+                    LDReleaseObject(dep, SysBase);
+                }
+            }
+            else
+                initialized = InitResident(resident, BNULL);
+
+            if (initialized)
+            {
+                object->ldon_Companion = entry->companion;
+                return object;
+            }
+        }
+    }
+
+    if (!tmplib)
+    {
         /* Try to load from disk if not found */
         struct LDDMsg ldd;
         bzero(&ldd, sizeof(ldd));
@@ -476,8 +547,13 @@ static struct LDObjectNode *LDRequestObject(STRPTR libname, ULONG version, STRPT
 #endif
         {
             SetSignal(0, SIGF_SINGLE);
-            PutMsg(ldBase->dl_LDDemonPort, (struct Message *)&ldd);
+#ifdef LDDEMON_IDLE_RAM_LIMIT
+            if (LDQueueRequest(ldBase, &ldd.ldd_Msg, SysBase))
+                WaitPort(&ldd.ldd_ReplyPort);
+#else
+            PutMsg(ldBase->dl_LDDemonPort, &ldd.ldd_Msg);
             WaitPort(&ldd.ldd_ReplyPort);
+#endif
         }
 
         D(bug("[LDCaller] Returned 0x%p\n", ldd.ldd_Return));
@@ -489,7 +565,7 @@ static struct LDObjectNode *LDRequestObject(STRPTR libname, ULONG version, STRPT
 #endif
     }
 
-    if (!tmplib)
+    if (!tmplib && !tried_resident)
     {
         /*
          * The library is not on disk so check Resident List.
@@ -550,6 +626,7 @@ AROS_LH2(struct Library *, OpenLibrary,
     struct IntLDDemonBase *ldBase = SysBase->ex_RamLibPrivate;
     struct Library *library;
     struct LDObjectNode *object;
+    CONST_STRPTR companion;
 
 #ifdef __mc68000__
     /* Match Exec's classic m68k low-word version handling before lookup. */
@@ -565,8 +642,14 @@ AROS_LH2(struct Library *, OpenLibrary,
 
     /* Call the EXEC's OpenLibrary function */
     library = ExecOpenLibrary(object->ldon_Node.ln_Name, version);
+    companion = object->ldon_Companion;
 
     LDReleaseObject(object, SysBase);
+
+    /* The companion can depend on this library. Open it after releasing the
+     * name semaphore so concurrent opens do not acquire the names in reverse. */
+    if (library && companion)
+        CloseLibrary(OpenLibrary(companion, 0));
 
     return library;
 
@@ -855,26 +938,45 @@ static AROS_PROCH(LDDemon, argptr, argsize, SysBase)
     struct IntLDDemonBase *ldBase = SysBase->ex_RamLibPrivate;
     struct LDDMsg *ldd;
 
-    for(;;)
+    for (;;)
     {
-        WaitPort(ldBase->dl_LDDemonPort);
-        while( (ldd = (struct LDDMsg *)GetMsg(ldBase->dl_LDDemonPort)) )
+#ifdef LDDEMON_IDLE_RAM_LIMIT
+        if (ldBase->dl_RetireWhenIdle)
+        {
+            ObtainSemaphore(&ldBase->dl_QueueSemaphore);
+            ldd = (struct LDDMsg *)GetMsg(ldBase->dl_LDDemonPort);
+            if (!ldd)
+            {
+                ldBase->dl_LDDemonTask = NULL;
+                ldBase->dl_LDDemonPort->mp_SigTask = NULL;
+            }
+            ReleaseSemaphore(&ldBase->dl_QueueSemaphore);
+            if (!ldd)
+                return 0;
+        }
+        else
+#endif
+        {
+            WaitPort(ldBase->dl_LDDemonPort);
+            ldd = (struct LDDMsg *)GetMsg(ldBase->dl_LDDemonPort);
+        }
+
+        if (ldd)
         {
             ProcessLDMessage(ldBase, ldd, SysBase);
-            ReplyMsg((struct Message *)ldd);
-        } /* messages available */
+            ReplyMsg(&ldd->ldd_Msg);
+        }
     }
 
-    /* lddemon died */
     return 0;
 
     AROS_PROCFUNC_EXIT
 }
 
-static ULONG LDDemon_Init(struct IntLDDemonBase *ldBase)
+static BOOL LDStartWorker(struct IntLDDemonBase *ldBase)
 {
-    struct Library *DOSBase;
-    struct TagItem tags[] =
+    struct Library *DOSBase = ldBase->dl_DOSBase;
+    const struct TagItem tags[] =
     {
         { NP_Entry, (IPTR)LDDemon },
         { NP_Input, 0 },
@@ -889,7 +991,17 @@ static ULONG LDDemon_Init(struct IntLDDemonBase *ldBase)
         { TAG_END , 0 }
     };
 
-    DOSBase = TaggedOpenLibrary(TAGGEDOPEN_DOS);
+    ldBase->dl_LDDemonTask = CreateNewProc(tags);
+    if (!ldBase->dl_LDDemonTask)
+        return FALSE;
+
+    ldBase->dl_LDDemonPort->mp_SigTask = &ldBase->dl_LDDemonTask->pr_Task;
+    return TRUE;
+}
+
+static ULONG LDDemon_Init(struct IntLDDemonBase *ldBase)
+{
+    struct Library *DOSBase = TaggedOpenLibrary(TAGGEDOPEN_DOS);
     if (!DOSBase) {
         Alert( AN_RAMLib | AG_OpenLib | AO_DOSLib | AT_DeadEnd );
     }
@@ -941,14 +1053,16 @@ static ULONG LDDemon_Init(struct IntLDDemonBase *ldBase)
     (void)SetFunc(67, RemLibrary);
     (void)SetFunc(73, RemLibrary);
 
-    if( !(ldBase->dl_LDDemonTask = CreateNewProc((struct TagItem *)tags)) )
-    {
-        Alert( AT_DeadEnd | AN_RAMLib | AG_ProcCreate );
-    }
-
-    /* Fix up the MsgPort */
-
-    ldBase->dl_LDDemonPort->mp_SigTask = ldBase->dl_LDDemonTask;
+#ifdef LDDEMON_IDLE_RAM_LIMIT
+    InitSemaphore(&ldBase->dl_QueueSemaphore);
+    ldBase->dl_RetireWhenIdle =
+        AvailMem(MEMF_PUBLIC | MEMF_TOTAL) <= LDDEMON_IDLE_RAM_LIMIT;
+    if (ldBase->dl_RetireWhenIdle)
+        ldBase->dl_LDDemonPort->mp_SigTask = NULL;
+    else
+#endif
+    if (!LDStartWorker(ldBase))
+        Alert(AT_DeadEnd | AN_RAMLib | AG_ProcCreate);
 
     /* Then unlock the semaphore to allow other processes to run. */
     ReleaseSemaphore(&ldBase->dl_LDObjectsListSigSem);

@@ -222,29 +222,94 @@ UBYTE td_getDiskChange(struct TDU *tdu, struct TrackDiskBase *tdb)
     return v;
 }
 
-static BOOL checkbuffer(struct TDU *tdu, struct TrackDiskBase *tdb)
+static void td_free_dma(struct TrackDiskBase *tdb)
 {
-    // allocate HD sized buffer if HD disk inserted
-    if ((tdu->tdu_hddisk && !tdb->td_supportHD) || !tdb->td_DMABuffer) {
-        FreeMem(tdb->td_DMABuffer, DISK_BUFFERSIZE);
-        FreeMem(tdb->td_DataBuffer, 11 * 512);
-        tdb->td_DMABuffer = AllocMem(DISK_BUFFERSIZE * 2, MEMF_CHIP);
-        tdb->td_DataBuffer = AllocMem(22 * 512, MEMF_ANY);
-        if (!tdb->td_DMABuffer || !tdb->td_DataBuffer) {
-            FreeMem(tdb->td_DMABuffer, DISK_BUFFERSIZE * 2);
-            FreeMem(tdb->td_DataBuffer, 22 * 512);
-            return 1;
+    if (tdb->td_DMABuffer)
+    {
+        FreeMem(tdb->td_DMABuffer, tdb->td_DMABytes);
+        tdb->td_DMABuffer = NULL;
+        tdb->td_DMABytes = 0;
+    }
+}
+
+static BOOL td_ensure_dma(struct TrackDiskBase *tdb, BOOL allow_short_read)
+{
+    UWORD bytes = DISK_BUFFERSIZE * (tdb->td_supportHD ? 2 : 1);
+
+    if (tdb->td_DMABuffer && (tdb->td_DMABytes == bytes || allow_short_read))
+        return TRUE;
+
+    td_free_dma(tdb);
+    tdb->td_DMABuffer = AllocMem(bytes, MEMF_CHIP);
+    if (!tdb->td_DMABuffer && allow_short_read)
+    {
+        /* WORDSYNC starts each capture at a sector. These windows hold at
+         * least one full encoded DD sector and leave time to rearm DMA. */
+        static const UWORD windows[] = {8192, 4096, 1536};
+        unsigned int i;
+        for (i = 0; i < sizeof(windows) / sizeof(*windows); ++i)
+        {
+            bytes = windows[i];
+            tdb->td_DMABuffer = AllocMem(bytes, MEMF_CHIP);
+            if (tdb->td_DMABuffer)
+                break;
         }
+    }
+    if (!tdb->td_DMABuffer)
+        return FALSE;
+
+    tdb->td_DMABytes = bytes;
+    return TRUE;
+}
+
+static inline UWORD td_dma_length(struct TDU *tdu, struct TrackDiskBase *tdb)
+{
+    UWORD full = DISK_BUFFERSIZE * (tdu->tdu_hddisk ? 2 : 1);
+    return tdb->td_DMABytes < full ? tdb->td_DMABytes : full;
+}
+
+void td_release_scratch(struct TrackDiskBase *tdb)
+{
+    /* Reserve the workspace for a write as soon as the request is accepted.
+     * A later flush must be able to encode the dirty track even under pressure. */
+    if (tdb->td_tcSlotSize == TD_TRACKCACHE_DISABLED && !tdb->td_dirty)
+        td_free_dma(tdb);
+}
+
+static UBYTE checkbuffer(struct TDU *tdu, struct TrackDiskBase *tdb)
+{
+    if (tdu->tdu_hddisk && !tdb->td_supportHD) {
+        if (tdb->td_dirty && tdb->td_buffer_unit >= 0)
+        {
+            UBYTE err = td_flush(tdb->td_Units[tdb->td_buffer_unit], tdb);
+            if (err)
+                return err;
+        }
+        td_free_dma(tdb);
+        if (tdb->td_DataBuffer)
+        {
+            FreeMem(tdb->td_DataBuffer, 11 * 512);
+            tdb->td_DataBuffer = NULL;
+        }
+        td_clear(tdb);
         tdb->td_supportHD = TRUE;
     }
-    return 0;
+    if (!tdb->td_DataBuffer)
+    {
+        ULONG size = (tdb->td_supportHD ? 22 : 11) * 512;
+        if (tdb->td_tcSlotSize == TD_TRACKCACHE_DISABLED && tdb->td_GfxBase)
+            tdb->td_DataBuffer = AllocMem(size, MEMF_CHIP);
+        if (!tdb->td_DataBuffer)
+            tdb->td_DataBuffer = AllocMem(size, MEMF_ANY);
+    }
+    return tdb->td_DataBuffer ? 0 : TDERR_NoMem;
 }
 
 static UBYTE td_readwritetrack(UBYTE track, UBYTE write, struct TDU *tdu, struct TrackDiskBase *tdb)
 {
     UBYTE err = 0;
     ULONG sigs;
-    UWORD dsklen = 0x8000 | ((DISK_BUFFERSIZE / 2) * (tdu->tdu_hddisk ? 2 : 1)) | (write ? 0x4000 : 0);
+    UWORD dsklen = 0x8000 | (td_dma_length(tdu, tdb) / 2) | (write ? 0x4000 : 0);
 
     td_motoron(tdu, tdb, TRUE);
 
@@ -355,24 +420,17 @@ static UBYTE td_decodebuffer_pcdos(struct TDU *tdu, struct TrackDiskBase *tdb)
         
         lasterr = 0;
         raw = tdb->td_DMABuffer;
-        rawend = tdb->td_DMABuffer + DISK_BUFFERSIZE * (tdu->tdu_hddisk ? 2 : 1);
+        rawend = tdb->td_DMABuffer + td_dma_length(tdu, tdb);
         sector = -1;
         while (tdb->td_sectorbits != (1 << tdu->tdu_sectors) - 1) {
                 UBYTE *secdata;
                 UWORD crc;
                 UBYTE mark;
 
-                if (raw != tdb->td_DMABuffer) {
-                        while (*raw != 0x4489) {
-                                if (raw >= rawend) {
-                                        if (lasterr == 0)
-                                                lasterr = TDERR_TooFewSecs;
-                                        goto end;
-                                }
+                if (raw != tdb->td_DMABuffer)
+                        while (raw < rawend && *raw != 0x4489)
                                 raw++;
-                        }
-                }
-                while (*raw == 0x4489 && raw < rawend)
+                while (raw < rawend && *raw == 0x4489)
                         raw++;
                 if (raw >= rawend - 8) {
                         if (lasterr == 0)
@@ -406,7 +464,7 @@ static UBYTE td_decodebuffer_pcdos(struct TDU *tdu, struct TrackDiskBase *tdb)
                 }
                 if (sector < 0)
                         continue;
-                if (raw >= rawend - 512) {
+                if (rawend - raw < 514) {
                         if (lasterr == 0)
                                 lasterr = TDERR_TooFewSecs;
                         goto end;
@@ -490,10 +548,12 @@ static UBYTE td_decodebuffer_ados(struct TDU *tdu, struct TrackDiskBase *tdb)
         UBYTE *data = tdb->td_DataBuffer;
         APTR gfxbase = tdb->td_GfxBase;
         BOOL blitterowned = FALSE;
+        BOOL blit_to_cache = gfxbase && tdb->td_tcSlotSize == TD_TRACKCACHE_DISABLED &&
+                            (TypeOfMem(data) & MEMF_CHIP);
 
         lasterr = 0;
         raw = tdb->td_DMABuffer;
-        rawend = tdb->td_DMABuffer + DISK_BUFFERSIZE * (tdu->tdu_hddisk ? 2 : 1);
+        rawend = tdb->td_DMABuffer + td_dma_length(tdu, tdb);
         while (tdb->td_sectorbits != (1 << tdu->tdu_sectors) - 1) {
             UWORD *rawnext = raw;
             UBYTE *secdata;
@@ -501,19 +561,12 @@ static UBYTE td_decodebuffer_ados(struct TDU *tdu, struct TrackDiskBase *tdb)
             UBYTE trackoffs;
             UWORD *mfmdata;
 
-            if (raw != tdb->td_DMABuffer) {
-                while (*raw != 0x4489) {
-                    if (raw >= rawend) {
-                        if (lasterr == 0)
-                            lasterr = TDERR_TooFewSecs;
-                        goto end;
-                    }
+            if (raw != tdb->td_DMABuffer)
+                while (raw < rawend && *raw != 0x4489)
                     raw++;
-                }
-            }
-            while (*raw == 0x4489 && raw < rawend)
+            while (raw < rawend && *raw == 0x4489)
                 raw++;
-            if (raw + 544 >= rawend) {
+            if (rawend - raw <= 544) {
                 if (lasterr == 0)
                     lasterr = TDERR_TooFewSecs;
                 goto end;
@@ -561,14 +614,17 @@ static UBYTE td_decodebuffer_ados(struct TDU *tdu, struct TrackDiskBase *tdb)
             // decode data
             chksum = getdecodedlong(raw, 2);
             raw += 4;
-            secdata = data + trackoffs * 512;
             mfmdata = raw;
             if (gfxbase != NULL) {
+                ULONG mfm_xor = 0;
                 for (i = 0; i < 128; i++) {
-                    chksum ^= getmfmlong(raw) ^ getmfmlong(raw + 256);
+                    mfm_xor ^= ((ULONG *)raw)[0] ^ ((ULONG *)raw)[128];
                     raw += 2;
                 }
+                /* Discard the MFM clock bits once for the whole sector. */
+                chksum ^= mfm_xor & 0x55555555;
             } else {
+                secdata = data + trackoffs * 512;
                 for (i = 0; i < 128; i++) {
                     dlong = getdecodedlongchk(raw, 256, &chksum);
                     raw += 2;
@@ -589,12 +645,13 @@ static UBYTE td_decodebuffer_ados(struct TDU *tdu, struct TrackDiskBase *tdb)
                     TD_OWNBLITTER(gfxbase);
                     blitterowned = TRUE;
                 }
-                /* The odd stream is no longer needed after its checksum has
-                 * been verified. Decode it in place, avoiding extra chip
-                 * scratch memory and any assumptions about dead DMA space. */
-                blitdecodesector(mfmdata, mfmdata,
+                /* The blitter can fill the cached sector directly in Chip RAM.
+                 * For other memory, decode over the verified odd stream first. */
+                secdata = data + trackoffs * 512;
+                blitdecodesector(mfmdata, blit_to_cache ? (UWORD *)secdata : mfmdata,
                                  tdb->custom, gfxbase);
-                CopyMem(mfmdata, data + trackoffs * 512, 512);
+                if (!blit_to_cache)
+                    CopyMem(mfmdata, secdata, 512);
             }
             tdb->td_sectorbits |= 1 << trackoffs;
         }
@@ -706,7 +763,11 @@ static void td_encodebuffer(struct TDU *tdu, struct TrackDiskBase *tdb)
 static UBYTE td_readbuffer(UBYTE track, struct TDU *tdu, struct TrackDiskBase *tdb)
 {
         UBYTE ret;
+        BOOL short_read = tdb->td_tcSlotSize == TD_TRACKCACHE_DISABLED && !tdb->td_dirty &&
+                          !tdu->tdu_hddisk && tdu->tdu_disktype == DT_ADOS;
 
+        if (!td_ensure_dma(tdb, short_read))
+                return TDERR_NoMem;
         if (tdb->td_buffer_unit != tdu->tdu_UnitNum || tdb->td_buffer_track != track)
                 tdb->td_sectorbits = 0;
         tdb->td_buffer_unit = tdu->tdu_UnitNum;
@@ -819,16 +880,18 @@ UBYTE td_read(struct IOExtTD *iotd, struct TDU *tdu, struct TrackDiskBase *tdb)
         UBYTE err;
         APTR data;
         ULONG len, offset;
+        WORD retry_limit;
         WORD totalretries;
         BYTE seeking;
   
+        iotd->iotd_Req.io_Actual = 0;
         if (tdu->tdu_DiskIn == TDU_NODISK)
                 return TDERR_DiskChanged;
-        if (checkbuffer(tdu, tdb))
-                return TDERR_NoMem;
+        err = checkbuffer(tdu, tdb);
+        if (err)
+                return err;
         maybe_detect(tdu, tdb);
 
-        iotd->iotd_Req.io_Actual = 0;
         offset = iotd->iotd_Req.io_Offset;
         len = iotd->iotd_Req.io_Length;
         data = iotd->iotd_Req.io_Data;
@@ -837,18 +900,22 @@ UBYTE td_read(struct IOExtTD *iotd, struct TDU *tdu, struct TrackDiskBase *tdb)
 
         seeking = 0;
         err = 0;
-        totalretries = (tdu->pub.tdu_RetryCnt + 1) * QUICKRETRYRCNT - 1;
+        retry_limit = (tdu->pub.tdu_RetryCnt + 1) * QUICKRETRYRCNT - 1;
+        totalretries = retry_limit;
 
         while (len > 0 && totalretries >= 0) {
 
-                UBYTE largestsectorneeded, smallestsectorneeded, totalsectorsneeded;
-                UBYTE track;
-                UBYTE sec, sectorsdone;
-                
-                track = offset / (512 * tdu->tdu_sectors);
+                UBYTE smallestsectorneeded, totalsectorsneeded;
+                ULONG firstsector = offset / 512;
+                ULONG tracknumber = firstsector / tdu->tdu_sectors;
+                UBYTE track = tracknumber;
+                ULONG wanted, previously_decoded;
 
                 if (seeking)
+                {
                         td_wait_end(tdb);
+                        seeking = 0;
+                }
 
                 if ((totalretries % QUICKRETRYRCNT) == 0) {
                         if (!td_recalibrate(tdu, tdb)) {
@@ -857,26 +924,26 @@ UBYTE td_read(struct IOExtTD *iotd, struct TDU *tdu, struct TrackDiskBase *tdb)
                         }
                 }
 
+                smallestsectorneeded = firstsector - tracknumber * tdu->tdu_sectors;
+                totalsectorsneeded = tdu->tdu_sectors - smallestsectorneeded;
+                if (len / 512 < totalsectorsneeded)
+                        totalsectorsneeded = len / 512;
+                wanted = ((1UL << totalsectorsneeded) - 1) << smallestsectorneeded;
+
                 /* Fast path: whole track already decoded in the read cache?
                  * Copy the needed sectors from there, no seek/read/decode. */
-                {
+                if (tdb->td_tcSlotSize != TD_TRACKCACHE_DISABLED) {
                         int _tcslot;
                         tc_ensure(tdb, tdu);
                         _tcslot = tc_find(tdb, tdu, track);
                         if (_tcslot >= 0) {
                                 UBYTE *src = tdb->td_tcData[_tcslot];
-                                smallestsectorneeded = (offset / 512) % tdu->tdu_sectors;
-                                largestsectorneeded = smallestsectorneeded + len / 512;
-                                if (largestsectorneeded > tdu->tdu_sectors || len / 512 > tdu->tdu_sectors)
-                                        largestsectorneeded = tdu->tdu_sectors;
-                                totalsectorsneeded = largestsectorneeded - smallestsectorneeded;
-                                for (sec = smallestsectorneeded; sec < largestsectorneeded; sec++)
-                                        CopyMem(src + sec * 512, data + (sec - smallestsectorneeded) * 512, 512);
-                                sectorsdone = totalsectorsneeded;
-                                data += sectorsdone * 512;
-                                offset += sectorsdone * 512;
-                                len -= sectorsdone * 512;
-                                iotd->iotd_Req.io_Actual += sectorsdone * 512;
+                                ULONG bytes = totalsectorsneeded * 512;
+                                CopyMem(src + smallestsectorneeded * 512, data, bytes);
+                                data += bytes;
+                                offset += bytes;
+                                len -= bytes;
+                                iotd->iotd_Req.io_Actual += bytes;
                                 continue;
                         }
                 }
@@ -884,51 +951,49 @@ UBYTE td_read(struct IOExtTD *iotd, struct TDU *tdu, struct TrackDiskBase *tdb)
                 err = maybe_flush(tdu, tdb, track);
                 if (err)
                         break;
-                if (tdb->td_buffer_unit != tdu->tdu_UnitNum || tdb->td_buffer_track != track) {
+                previously_decoded = tdb->td_sectorbits;
+                if (tdb->td_buffer_unit != tdu->tdu_UnitNum || tdb->td_buffer_track != track ||
+                    (tdb->td_sectorbits & wanted) != wanted) {
                         err = td_readbuffer(track, tdu, tdb);
+                        if (err == TDERR_NoMem || err == TDERR_DiskChanged)
+                                break;
                         /* Cache the freshly decoded track for future reads. */
                         if (!err)
                                 tc_store(tdb, tdu, track);
                 }
 
-                smallestsectorneeded = (offset / 512) % tdu->tdu_sectors;
-                largestsectorneeded = smallestsectorneeded + len / 512;
-                if (largestsectorneeded > tdu->tdu_sectors || len / 512 > tdu->tdu_sectors) {
+                if ((tdb->td_sectorbits & wanted) != wanted) {
+                        /* Keep verified sectors across short DMA captures
+                         * of this track. A whole-track retry can start over. */
+                        BOOL short_read = tdb->td_DMABytes < DISK_BUFFERSIZE;
+                        if (!short_read && !tdb->td_dirty)
+                                tdb->td_buffer_unit = -1;
+                        if (short_read && (tdb->td_sectorbits & wanted) != (previously_decoded & wanted))
+                                totalretries = retry_limit;
+                        else if (!short_read && tdb->td_sectorbits == 0)
+                                totalretries = (totalretries - 1) & ~(QUICKRETRYRCNT - 1);
+                        else
+                                totalretries--;
+                        continue;
+                }
+
+                if (len / 512 > totalsectorsneeded) {
                         UBYTE nexttrack = track + 1;
                         if (nexttrack < 160) {
                                 // start stepping to next track in advance (pointless but..)
                                 td_seek_nowait(tdu, nexttrack >> 1, nexttrack & 1, tdb);
                                 seeking = 1;
                         }
-                        largestsectorneeded = tdu->tdu_sectors;
                 }
-                totalsectorsneeded = largestsectorneeded - smallestsectorneeded;
 
-                sectorsdone = 0;
-                for (sec = smallestsectorneeded; sec < largestsectorneeded; sec++) {
-                        if (tdb->td_sectorbits & (1 << sec)) {
-                                CopyMem(tdb->td_DataBuffer + sec * 512, data + (sec - smallestsectorneeded) * 512, 512);
-                                sectorsdone++;
-                        }
-                }
-                
-                D(bug("td_read2 TRK=%d MIN=%d MAX=%d DONE=%d\n", track, smallestsectorneeded, largestsectorneeded, sectorsdone));
-                
-                if (sectorsdone < totalsectorsneeded) {
-                        // errors, force re-read
-                        tdb->td_buffer_unit = -1;
-                        // couldn't decode any sectors = reseek immediately
-                        if (tdb->td_sectorbits == 0)
-                                totalretries = (totalretries - 1) & ~(QUICKRETRYRCNT - 1);
-                        else
-                                totalretries--;
-                        continue;
-                }
-                
-                data += sectorsdone * 512;
-                offset += sectorsdone * 512;
-                len -= sectorsdone * 512;
-                iotd->iotd_Req.io_Actual += sectorsdone * 512;
+                ULONG bytes = totalsectorsneeded * 512;
+                CopyMem(tdb->td_DataBuffer + smallestsectorneeded * 512, data, bytes);
+                data += bytes;
+                offset += bytes;
+                len -= bytes;
+                iotd->iotd_Req.io_Actual += bytes;
+                if (tdb->td_DMABytes < DISK_BUFFERSIZE)
+                        totalretries = retry_limit;
                 
                 err = 0;
         }
@@ -945,14 +1010,14 @@ static UBYTE td_write2(struct IOExtTD *iotd, struct TDU *tdu, struct TrackDiskBa
         ULONG len, offset;
         UBYTE err;
 
-        if (checkbuffer(tdu, tdb))
-                return TDERR_NoMem;
-
+        iotd->iotd_Req.io_Actual = 0;
+        err = checkbuffer(tdu, tdb);
+        if (err)
+                return err;
         /* Any write may change on-disk data; drop the read cache to stay coherent. */
         tc_invalidate(tdb);
 
         err = 0;
-        iotd->iotd_Req.io_Actual = 0;
         offset = iotd->iotd_Req.io_Offset;
         len = iotd->iotd_Req.io_Length;
         data = iotd->iotd_Req.io_Data;
@@ -967,6 +1032,8 @@ static UBYTE td_write2(struct IOExtTD *iotd, struct TDU *tdu, struct TrackDiskBa
                 err = maybe_flush(tdu, tdb, track);
                 if (err)
                         break;
+                if (!td_ensure_dma(tdb, FALSE))
+                        return TDERR_NoMem;
                 tdb->td_buffer_unit = tdu->tdu_UnitNum;
                 tdb->td_buffer_track = track;
 
@@ -1069,18 +1136,21 @@ static UBYTE td_format2(struct IOExtTD *iotd, struct TDU *tdu, struct TrackDiskB
     ULONG len, offset;
     UBYTE err = 0;
 
-    if (checkbuffer(tdu, tdb))
-        return TDERR_NoMem;
+    iotd->iotd_Req.io_Actual = 0;
+    err = checkbuffer(tdu, tdb);
+    if (err)
+        return err;
     if (tdu->tdu_disktype != DT_ADOS)
         return TDERR_WriteProt;
     tc_invalidate(tdb);
-    iotd->iotd_Req.io_Actual = 0;
     offset = iotd->iotd_Req.io_Offset;
     len = iotd->iotd_Req.io_Length;
     data = iotd->iotd_Req.io_Data;
     D(bug("TD_FORMAT: DATA=%x OFFSET=%x (TRK=%d) LEN=%d\n", data, offset, offset / (512 * tdu->tdu_sectors), len));
     while (len >= tdu->tdu_sectors * 512) {
         int track = offset / (512 * tdu->tdu_sectors);
+        if (!td_ensure_dma(tdb, FALSE))
+            return TDERR_NoMem;
         td_select(tdu, tdb);
         td_wait(tdb, 2);
         td_seek(tdu, track >> 1, track & 1, tdb);
@@ -1133,7 +1203,7 @@ void td_detectformat(struct TDU *tdu, struct TrackDiskBase *tdb)
     UBYTE cnt;
 
     D(bug("detectformat HD=%d\n", tdu->tdu_hddisk ? 1 : 0));
-    if (checkbuffer(tdu, tdb)) {
+    if (checkbuffer(tdu, tdb) || !td_ensure_dma(tdb, FALSE)) {
         tdu->tdu_disktype = DT_ADOS;
         tdu->tdu_sectors = tdu->tdu_hddisk ? 22 : 11;
         return;

@@ -5,8 +5,10 @@ AMIGAVIDEO_C_SOURCES := \
             startup \
             amigavideo_chipset \
             amigavideo_blitter \
+            amigavideo_modes \
             amigavideo_hiddclass \
-            amigavideo_compositorclass \
+            amigavideo_compositor \
+            amigavideo_viewport \
             amigavideo_bitmapclass
 
 USER_CPPFLAGS += \
@@ -19,6 +21,7 @@ USER_CPPFLAGS += \
 #USER_CPPFLAGS += -DDEBUG=1
 
 OPTIMIZATION_CFLAGS := $(ROM_OPTIMIZATION_CFLAGS)
+USER_INCLUDES += -I$(SRCDIR)/rom/graphics -I$(SRCDIR)/rom/exec
 
 %build_module mmake=kernel-amiga-m68k-amigavideo \
     modname=amigavideo modtype=hidd \

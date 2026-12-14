@@ -51,6 +51,7 @@
     INTERNALS
 
     HISTORY
+        14-Dec-26 Look up deferred monitor specifications by name.
 
 
 ******************************************************************************/
@@ -69,6 +70,29 @@
             D(bug("[OpenMonitor] Found spec 0x%p\n", mspc));
 
             ReleaseSemaphore(GfxBase->MonitorListSemaphore);
+
+            if (!mspc)
+            {
+                struct gfxdisplay_data *display;
+
+                ObtainSemaphoreShared(&CDD(GfxBase)->displaydb_sem);
+                for (display = CDD(GfxBase)->mdisplay.display_next;
+                     display; display = display->display_next)
+                {
+                    OOP_Object *sync;
+
+                    if (!(display->display_flags & DF_Enabled))
+                        continue;
+
+                    sync = HIDD_DMEnum_FindSyncByName(display->display_dmenum, monitor_name);
+                    if (sync)
+                    {
+                        OOP_GetAttr(sync, aHidd_Sync_MonitorSpec, (IPTR *)&mspc);
+                        break;
+                    }
+                }
+                ReleaseSemaphore(&CDD(GfxBase)->displaydb_sem);
+            }
         } else
             mspc = GfxBase->default_monitor;
     } else if(display_id != INVALID_ID) {

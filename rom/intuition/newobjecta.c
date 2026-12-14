@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2017, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
     Copyright (C) 2001-2003, The MorphOS Development Team. All Rights Reserved.
 
     Create a new BOOPSI object.
@@ -106,7 +106,8 @@
 
     /* Create the class pool only when the first object actually needs it.
      * The exclusive class lock also serializes concurrent first use. */
-    if (classPtr && !classPtr->cl_MemoryPool)
+    if (classPtr && !classPtr->cl_MemoryPool &&
+        !GetPrivIBase(IntuitionBase)->DirectObjectAllocation)
     {
         ULONG perpuddle = MAX_PUDDLE_SIZE / classPtr->cl_ObjectSize;
 

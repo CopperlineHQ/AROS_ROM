@@ -1,0 +1,11 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+USER_LDFLAGS := -static
+
+#MM test-hidd-gfx-cursorclass : includes linklibs
+
+%build_progs mmake=test-hidd-gfx-cursorclass \
+    files=cursorclass targetdir=$(AROS_TESTS)/hidds/gfx/cursorclass
+
+%common

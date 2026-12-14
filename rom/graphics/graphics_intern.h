@@ -16,6 +16,7 @@
 #define __OOP_NOATTRBASES__
 #endif
 
+#include <stddef.h>
 #include <aros/libcall.h>
 #include <exec/execbase.h>
 #include <exec/lists.h>
@@ -45,7 +46,12 @@
    AmigaOS with CyberGraphX/Picasso96. GetBitMapAttr() OTOH will
    actually return the real depth. */
 #define BMDEPTH_COMPATIBILITY	1
-#define SIZERECTBUF		128
+#ifndef SIZERECTBUF
+#define SIZERECTBUF             128
+#endif
+#ifndef REGION_INITIAL_RECTS
+#define REGION_INITIAL_RECTS    SIZERECTBUF
+#endif
 
 void internal_SetRGB32Colors(struct ViewPort *vp, HIDDT_Color *colors,
                              ULONG first, ULONG count,
@@ -59,19 +65,24 @@ void gfx_UpdateAlphaPixTabs(OOP_Object *colmap, HIDDT_Color *colors, ULONG first
                             struct GfxBase *GfxBase);
 
 struct RegionRectangleExt {
-    struct RegionRectangle     RR;
-    IPTR                       Counter;
+    struct RegionRectangle RR;
+    UWORD Counter;
+    UWORD Capacity;
 };
 
 struct RegionRectangleExtChunk {
-    struct RegionRectangleExt       Rects[SIZERECTBUF];
+    struct ChunkPool *Owner;
     struct RegionRectangleExtChunk *FirstChunk;
+    struct RegionRectangleExt Rects[];
 };
 
 #define RRE(x)     ((struct RegionRectangleExt *)(x))
 #define Counter(x) (RRE(x)->Counter)
-#define Chunk(x)   ((x) ? ((struct RegionRectangleExtChunk *)&RRE(x)[-Counter(x)]) : NULL)
-#define Head(x)    ((x) ? (&((struct RegionRectangleExtChunk *)&RRE(x)[-Counter(x)])->FirstChunk->Rects[0].RR) : NULL)
+#define ChunkFromRects(x) ((struct RegionRectangleExtChunk *)((UBYTE *)(x) - \
+    offsetof(struct RegionRectangleExtChunk, Rects)))
+#define Chunk(x) ((x) ? ChunkFromRects(&RRE(x)[-Counter(x)]) : NULL)
+#define ChunkLastRect(x) (&(x)->Rects[(x)->Owner->NumRects - 1].RR)
+#define Head(x) ((x) ? (&Chunk(x)->FirstChunk->Rects[0].RR) : NULL)
 
 /* PaletteExtra internals */
 
@@ -97,6 +108,7 @@ struct gfxdriver_data {
     ULONG                       drv_idmask;
     UWORD                       drv_flags;
     const struct DisplayRange   *drv_ranges;	/* Hardware written by this driver, or NULL if it did not say */
+    const struct NativePlanarOps *drv_planar;
 };
 
 struct gfxboot_entry {
@@ -194,6 +206,7 @@ struct gfxsoftrast_data {
 
     ObjectCache                 *gc_cache;	/* GC cache			   */
     ObjectCache                 *planarbm_cache;/* Planar bitmaps cache		   */
+    const struct NativePlanarOps *planar;
 
     /* HIDD classes */
     OOP_Class                   *gcClass;	/* GC class			   */
@@ -251,6 +264,8 @@ struct GfxBase_intern {
     struct SignalSemaphore  	regionsem;
     APTR    	    	    	regionpool;
     struct MinList              ChunkPoolList;
+    struct MinList              SmallChunkPoolList;
+    UWORD                       InitialRegionRects;
 #endif
 
     /* Semaphores */
@@ -501,25 +516,21 @@ BOOL _LinkRegionRectangleList
 #    define GFX_FREE(Mem, Size) FreeMem(Mem, Size)
 #endif
 
-#define _NewRegionRectangleExtChunk() \
-    __NewRegionRectangleExtChunk(GfxBase)
+#define _NewRegionRectangleExtChunk(size) \
+    __NewRegionRectangleExtChunk(size, GfxBase)
 
 #define _DisposeRegionRectangleExtChunk(_chunk) \
     __DisposeRegionRectangleExtChunk(_chunk, GfxBase)
 
 #define SIZECHUNKBUF 20
 
-struct ChunkExt {
-    struct RegionRectangleExtChunk  Chunk;
-    struct ChunkPool               *Owner;
-};
-
 struct ChunkPool {
     struct MinNode  Node;
     struct MinList  ChunkList;
     LONG            NumChunkFree;
     LONG            NumChunks;
-    struct ChunkExt Chunks[];
+    UWORD           NumRects;
+    IPTR            Chunks[];
 };
 
 void __DisposeRegionRectangleExtChunk

@@ -95,6 +95,10 @@ static int GfxInit(struct GfxBase *LIBBASE)
     }
 
     NEWLIST(&PrivGBase(GfxBase)->ChunkPoolList);
+    NEWLIST(&PrivGBase(GfxBase)->SmallChunkPoolList);
+    PrivGBase(GfxBase)->InitialRegionRects =
+        AvailMem(MEMF_PUBLIC | MEMF_TOTAL) <= 1024 * 1024
+        ? REGION_INITIAL_RECTS : SIZERECTBUF;
 #endif
 
     D(bug("[graphics.library] %s: Initialise ROMFont...\n", __func__));

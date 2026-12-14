@@ -162,7 +162,7 @@ void __dos_Boot(struct DosLibrary *DOSBase, ULONG BootFlags, UBYTE Flags)
 {
     BPTR cis = BNULL;
     struct BootConsole console = {0};
-    BPTR shellseg = BNULL;
+    APTR shellentry = NULL;
 
     /*  We have been created as a process by DOS, we should now
         try and boot the system. */
@@ -296,8 +296,7 @@ void __dos_Boot(struct DosLibrary *DOSBase, ULONG BootFlags, UBYTE Flags)
     D(bug("[DOS] %s: preparing console\n", __func__);)
 
 #ifdef DOS_REUSE_BOOT_PROCESS
-    if (BootFlags & BF_NO_BOOT_REQUESTERS)
-        shellseg = findseg_shell(TRUE, DOSBase);
+    shellentry = internal_BootShellEntry(BootFlags, DOSBase);
 #endif
 
     if (BootFlags & BF_EMERGENCY_CONSOLE) {
@@ -310,7 +309,7 @@ void __dos_Boot(struct DosLibrary *DOSBase, ULONG BootFlags, UBYTE Flags)
         /* Even a silent boot needs a console port: legacy programs send
          * DOS packets directly to pr_ConsoleTask during their setup. */
         cis = internal_OpenBootConsole(
-            (BootFlags & BF_NO_BOOT_REQUESTERS) && shellseg,
+            (BootFlags & BF_NO_BOOT_REQUESTERS) && shellentry,
             &console, DOSBase);
     }
 
@@ -320,35 +319,50 @@ void __dos_Boot(struct DosLibrary *DOSBase, ULONG BootFlags, UBYTE Flags)
         BPTR cos = console.quiet
             ? Open("NIL:", MODE_NEWFILE)
             : OpenFromLock(DupLockFromFH(cis));
-        BYTE *C = generate_banner();
 
         D(bug("[DOS] %s:  handle @ 0x%p (0x%p)\n", __func__, cis, cos);)
 
         if (cos) {
             BPTR cas = BNULL;
             LONG shellrc;
+            STRPTR banner = generate_banner();
+            BOOL lazy_console = FALSE;
 
             if (!(BootFlags & BF_NO_STARTUP_SEQUENCE))
                 cas = Open("S:Startup-Sequence", MODE_OLDFILE);
 
-            /* Inject the banner */
-            if (Flags & EBF_SILENTSTART) {
-                if (SetVBuf(cos, NULL, BUF_FULL, sizeof(C)) == 0) {
-                    FPuts(cos, C);
-                    SetVBuf(cos, NULL, BUF_LINE, -1);
+            /* An AUTO console can own the greeting until its first real
+             * use. Always show the interactive boot prompt immediately. */
+            if (banner && cas && shellentry && !(Flags & EBF_SILENTSTART))
+                lazy_console = internal_DeferBootBanner(&console, cis, banner, DOSBase);
+
+            if (banner && !lazy_console)
+            {
+                if (Flags & EBF_SILENTSTART)
+                {
+                    if (SetVBuf(cos, NULL, BUF_FULL, sizeof(banner)) == 0)
+                    {
+                        FPuts(cos, banner);
+                        SetVBuf(cos, NULL, BUF_LINE, -1);
+                    }
                 }
-            } else {
-                FPuts(cos, C);
+                else
+                {
+                    /* The banner is a single write. Leave the CLI's
+                     * line buffer unallocated until it has output. */
+                    Write(cos, banner, strlen(banner));
+                }
+
+                FreeVec(banner);
             }
 
             D(bug("[DOS] %s: initialising CLI\n", __func__);)
 
 #ifdef DOS_REUSE_BOOT_PROCESS
-            if ((BootFlags & BF_NO_BOOT_REQUESTERS) && shellseg) {
-                /* Appliance boot: this process becomes the Initial CLI
-                 * rather than waiting on a second one, which would pin
-                 * another process and stack for the whole game. */
-                shellrc = internal_RunBootShell(shellseg, cis, cos, cas, DOSBase);
+            if (shellentry) {
+                /* The boot process can become the bundled shell directly. */
+                shellrc = internal_RunBootShell(shellentry, cis, cos, cas, lazy_console,
+                    (BootFlags & BF_NO_BOOT_REQUESTERS) ? (APTR)-1 : NULL, DOSBase);
             } else
 #endif
             {
@@ -384,7 +398,6 @@ void __dos_Boot(struct DosLibrary *DOSBase, ULONG BootFlags, UBYTE Flags)
             Close(cos);
             /* NOTE: 'cas' will already have been closed by the Shell */
         }
-        FreeVec(C);
     } else {
         D(bug("[DOS] %s:  .. failed!\n", __func__);)
         Alert(AN_NoWindow);

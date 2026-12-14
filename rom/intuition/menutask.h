@@ -2,7 +2,7 @@
 #define MENUTASK_H
 
 /*
-    Copyright  1995-2018, The AROS Development Team. All rights reserved.
+    Copyright  1995-2026, The AROS Development Team. All rights reserved.
     Copyright  2001-2003, The MorphOS Development Team. All Rights Reserved.
     $Id$
 */
@@ -32,6 +32,7 @@ struct MenuTaskParams
 {
     struct IntuitionBase    *intuitionBase;
     struct Task             *Caller;
+    ULONG                    Signal;
     struct MsgPort          *MenuHandlerPort; /* filled in by MenuHandler task */
     BOOL                     success;
 };

@@ -1490,6 +1490,36 @@ OOP_Object *DMEnum__Hidd_DMEnum__GetPixFmt(OOP_Class *cl, OOP_Object *o, struct 
     return DMEnum__Internal__GetPixFmt(cl, msg->stdPixFmt);
 }
 
+OOP_Object *DMEnum__Hidd_DMEnum__RegisterPixFmt(OOP_Class *cl, OOP_Object *o,
+    struct pHidd_DMEnum_RegisterPixFmt *msg)
+{
+    return DMEnum__Internal__RegisterPixFmt(cl, msg->tags);
+}
+
+OOP_Object *DMEnum__Hidd_DMEnum__CreateSync(OOP_Class *cl, OOP_Object *o,
+    struct pHidd_DMEnum_CreateSync *msg)
+{
+    struct Library *OOPBase = CSD(cl)->cs_OOPBase;
+    struct TagItem tags[] = {
+        {aHidd_Sync_DMEnumerator, (IPTR)o},
+        {TAG_MORE, (IPTR)msg->tags}
+    };
+
+    return OOP_NewObject(CSD(cl)->syncclass, NULL, tags);
+}
+
+BOOL DMEnum__Hidd_DMEnum__DescribeFixedMode(OOP_Class *cl, OOP_Object *o,
+    struct pHidd_DMEnum_DescribeFixedMode *msg)
+{
+    return FALSE;
+}
+
+OOP_Object *DMEnum__Hidd_DMEnum__FindSyncByName(OOP_Class *cl, OOP_Object *o,
+    struct pHidd_DMEnum_FindSyncByName *msg)
+{
+    return NULL;
+}
+
 /*****************************************************************************************
 
     NAME

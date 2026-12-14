@@ -106,30 +106,18 @@ void DefaultMenuHandler(struct MenuTaskParams *taskparams)
 {
     struct IntuitionBase    *IntuitionBase = taskparams->intuitionBase;
     struct GfxBase          *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
-    struct MenuHandlerData  *mhd = NULL;
-    struct MsgPort          *port = NULL;
-    BOOL                     success = FALSE;
+    struct MenuHandlerData *mhd = AllocMem(sizeof(*mhd), MEMF_PUBLIC | MEMF_CLEAR);
+    struct MsgPort *port = mhd ? CreateMsgPort() : NULL;
 
-    if ((mhd = (struct MenuHandlerData *)AllocMem(sizeof(struct MenuHandlerData), MEMF_PUBLIC | MEMF_CLEAR)))
-    {
-        port = CreateMsgPort();
+    if (!port && mhd)
+        FreeMem(mhd, sizeof(*mhd));
 
-        success = TRUE;
-    } /* if ((mem = AllocMem(sizeof(struct MsgPort), MEMF_PUBLIC | MEMF_CLEAR))) */
+    taskparams->MenuHandlerPort = port;
+    taskparams->success = port != NULL;
+    Signal(taskparams->Caller, taskparams->Signal);
 
-    if (success)
-    {
-        taskparams->MenuHandlerPort = port;
-        taskparams->success = TRUE;
-    }
-
-    Signal(taskparams->Caller, SIGF_INTUITION);
-
-    if (!success)
-    {
-        D(bug("DefaultMenuHandler: initialization failed. waiting for parent task to kill me.\n"));
-        Wait(0);
-    }
+    if (!port)
+        return;
 
     D(bug("DefaultMenuHandler: initialization ok. Now waiting for messages from Intuition.\n"));
 
@@ -211,15 +199,16 @@ void DefaultMenuHandler(struct MenuTaskParams *taskparams)
 *******************************/
 BOOL InitDefaultMenuHandler(struct IntuitionBase *IntuitionBase)
 {
-    struct MenuTaskParams   params;
-    struct Task            *task;
-    BOOL                    result = FALSE;
+    struct MenuTaskParams params = {0};
+    struct Task *task;
+    BYTE signal = AllocSignal(-1);
+
+    if (signal < 0)
+        return FALSE;
 
     params.intuitionBase = IntuitionBase;
-    params.Caller    = FindTask(NULL);
-    params.success   = FALSE;
-
-    SetSignal(0, SIGF_INTUITION);
+    params.Caller = FindTask(NULL);
+    params.Signal = 1UL << signal;
 
     task = NewCreateTask(TASKTAG_NAME, "Intuition menu handler",
                  TASKTAG_PC  , DefaultMenuHandler,
@@ -237,21 +226,13 @@ BOOL InitDefaultMenuHandler(struct IntuitionBase *IntuitionBase)
 
     if (task)
     {
-        Wait(SIGF_INTUITION);
-
+        Wait(params.Signal);
         if (params.success)
-        {
-            result = TRUE;
             GetPrivIBase(IntuitionBase)->MenuHandlerPort = params.MenuHandlerPort;
-        }
-        else
-        {
-            RemTask(task);
-        }
+    }
 
-    } /* if ((task = CreateMenuHandlerTask(&params, IntuitionBase))) */
-
-    return result;
+    FreeSignal(signal);
+    return params.success;
 }
 
 /**************************************************************************************************/

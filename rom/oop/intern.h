@@ -2,7 +2,7 @@
 #define INTERN_H
 
 /*
-    Copyright © 1995-2025, The AROS Development Team. All rights reserved.
+    Copyright © 1995-2026, The AROS Development Team. All rights reserved.
     $Id$
 
     Desc:
@@ -176,6 +176,23 @@ struct IFMethod
     OOP_Class       *mClass;
 };
 
+
+struct ExecBase;
+struct HiddInterfaceView
+{
+    const struct IFMethod *methods;
+    OOP_Class *source_class;
+    ULONG offset;
+};
+
+BOOL HiddNextInterface(OOP_Class *, IPTR *, CONST_STRPTR *, ULONG *,
+                       struct HiddInterfaceView *, struct IntOOPBase *);
+void HiddCopyInterface(struct IFMethod *, const struct HiddInterfaceView *, ULONG,
+                       struct ExecBase *);
+BOOL HiddHasInterface(OOP_Class *, CONST_STRPTR, struct IntOOPBase *);
+#ifdef HIDD_ROM_DISPATCH
+BOOL HiddLookupPacked(OOP_Class *, OOP_MethodID, struct IFMethod *, struct IntOOPBase *);
+#endif
 
 /* Message struct used for sending object message structs across
 ** to another task

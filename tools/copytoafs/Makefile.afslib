@@ -6,6 +6,7 @@ DEBUG_OPTS := -g -DDEBUG=0
 
 FILES := \
 	bitmap \
+	bulkbuffer \
 	cache \
 	checksums \
 	extstrings \

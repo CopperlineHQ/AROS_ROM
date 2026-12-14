@@ -21,6 +21,11 @@ struct IntLDDemonBase
     struct MsgPort	        *dl_LDDemonPort;
     struct Process	        *dl_LDDemonTask;
 
+#ifdef LDDEMON_IDLE_RAM_LIMIT
+    struct SignalSemaphore  dl_QueueSemaphore;
+    BOOL                    dl_RetireWhenIdle;
+#endif
+
 #if defined(__AROSEXEC_SMP__)
     struct Library 	        *dl_ExecLockRes;
 #endif

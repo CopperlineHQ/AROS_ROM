@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2001, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc:
 */
@@ -61,6 +61,7 @@
     HISTORY
 
     November 2000, SDuvan -- implemented
+    December 2026 -- read filesystem-backed items through a file handle
 
 ******************************************************************************/
 
@@ -91,23 +92,21 @@
 
             if(lock2 != BNULL)
             {
-                // We have now found the file -- check how big it is
-                Examine(lock2, fib);
+                BPTR file = Examine(lock2, fib) ? OpenFromLock(lock2) : BNULL;
 
-                mem = AllocVec(fib->fib_Size, MEMF_ANY);
-
-                if(mem != NULL)
+                if (file != BNULL)
                 {
-                    if(Read(lock2, mem, fib->fib_Size) != fib->fib_Size)
+                    mem = AllocVec(fib->fib_Size, MEMF_ANY);
+                    if (mem && Read(file, mem, fib->fib_Size) != fib->fib_Size)
                     {
                         FreeVec(mem);
                         mem = NULL;
                     }
-                    
-                } /* if(mem) */
-                
-                UnLock(lock2);
-                
+                    Close(file);
+                }
+                else
+                    UnLock(lock2);
+
             } /* if(lock2) */
             
             CurrentDir(oldCDir);

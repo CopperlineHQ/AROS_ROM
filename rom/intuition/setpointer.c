@@ -8,6 +8,7 @@
 #include <graphics/sprite.h>
 #include <hidd/gfx.h>
 #include <proto/intuition.h>
+#include <string.h>
 
 /* Legacy callers often set the same pointer on every animation tick. Keep
  * the existing object when its converted pixels already match the source;
@@ -32,10 +33,20 @@ static BOOL unchanged_legacy_pointer(struct Window *window, const UWORD *source,
         goto changed;
 
     GetAttr(POINTERA_SharedPointer, IW(window)->pointer, (IPTR *)&shared);
-    if (!shared || !shared->sprite || !shared->sprite->es_BitMap ||
-        !IS_HIDD_BM(shared->sprite->es_BitMap) ||
+    if (!shared || !shared->sprite ||
         shared->xoffset != xOffset || shared->yoffset != yOffset ||
         shared->sprite->es_SimpleSprite.height != height)
+        goto changed;
+
+    if (!shared->sprite->es_BitMap)
+    {
+        const UWORD *data = shared->sprite->es_SimpleSprite.posctldata;
+        if (!data || memcmp(data + 2, source + 2, height * 2 * sizeof(UWORD)))
+            goto changed;
+        UnlockIBase(lock);
+        return TRUE;
+    }
+    if (!IS_HIDD_BM(shared->sprite->es_BitMap))
         goto changed;
 
     HIDD_BM_GetImage(HIDD_BM_OBJ(shared->sprite->es_BitMap), pixels, 16,

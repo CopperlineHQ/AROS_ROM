@@ -38,6 +38,19 @@ const UWORD posctldata[] =
 
 #define DEF_POINTER_DEPTH 4
 
+void GetClassicPointerColors(HIDDT_Color *colors, struct IntuitionBase *IntuitionBase)
+{
+    const struct Color32 *prefs = GetPrivIBase(IntuitionBase)->Colors;
+
+    for (ULONG i = 1; i < DEF_POINTER_DEPTH; ++i)
+    {
+        colors[i].red = prefs[i + 7].red >> 16;
+        colors[i].green = prefs[i + 7].green >> 16;
+        colors[i].blue = prefs[i + 7].blue >> 16;
+        colors[i].alpha = GetPrivIBase(IntuitionBase)->PointerAlpha;
+    }
+}
+
 IPTR PointerClass__OM_NEW(Class *cl, Object *o, struct opSet *msg)
 {
     struct IntuitionBase *IntuitionBase = (struct IntuitionBase *)cl->cl_UserData;
@@ -100,7 +113,10 @@ IPTR PointerClass__OM_NEW(Class *cl, Object *o, struct opSet *msg)
             bitmap = (struct BitMap *)posctldata;
         }
 
-        sprite = AllocSpriteDataA(bitmap, spritetags);
+        sprite = oldbitmap ? AllocNativePointerSprite((const UWORD *)bitmap,
+            width, height, IntuitionBase) : NULL;
+        if (!sprite)
+            sprite = AllocSpriteDataA(bitmap, spritetags);
 
         D(
           kprintf("[Pointer] %s: extSprite 0x%lx\n", __func__, sprite);
@@ -122,22 +138,11 @@ IPTR PointerClass__OM_NEW(Class *cl, Object *o, struct opSet *msg)
 
             PreparePointerSprite(sprite, bitmap, oldbitmap, width, IntuitionBase);
 
-            /* If our pointer doesn't already have a user-supplied colormap, we attach it here.
-               This makes the pointer to always have its own colors on hi- and truecolor screens.
-               In addition it gets an alpha channel.
-               Note that this relies on the fact that AllocSpriteDataA() always generates HIDD bitmap
-               in sprite->es_BitMap. */
-            if (!HIDD_BM_COLMAP(sprite->es_BitMap)) {
-                ULONG i;
+            /* Attach default colors and alpha for high- and truecolor displays. */
+            if (sprite->es_BitMap && !HIDD_BM_COLMAP(sprite->es_BitMap)) {
                 HIDDT_Color col[DEF_POINTER_DEPTH] = {{0}};
-                struct Color32 *q = GetPrivIBase(IntuitionBase)->Colors;
 
-                for (i = 1; i < DEF_POINTER_DEPTH; i++ ) {
-                    col[i].red   = q[i + 7].red >> 16;
-                    col[i].green = q[i + 7].green >> 16;
-                    col[i].blue  = q[i + 7].blue >> 16;
-                    col[i].alpha = GetPrivIBase(IntuitionBase)->PointerAlpha;
-                }
+                GetClassicPointerColors(col, IntuitionBase);
                 HIDD_BM_SetColors(HIDD_BM_OBJ(sprite->es_BitMap), col, 0, DEF_POINTER_DEPTH);
             }
         

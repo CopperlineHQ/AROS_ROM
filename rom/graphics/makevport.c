@@ -11,6 +11,8 @@
 
 #include "graphics_intern.h"
 #include "graphics_driver.h"
+#include "graphics_display.h"
+#include "gfxplanar.h"
 #include "gfxfuncsupport.h"
 
 /*****************************************************************************
@@ -57,6 +59,7 @@
     INTERNALS
 
     HISTORY
+        14-Dec-26 Prepare native planar viewports without a bitmap wrapper.
 
 
 ******************************************************************************/
@@ -126,117 +129,144 @@
         /* Composited layer surfaces of this screen (layers.library, LayerSurfacesChanged()) */
         vpd->Surfaces     = gfx_FindLayerSurfaces(bitmap, GfxBase);
 
-        if(IS_HIDD_BM(bitmap)) {
-            if(vpd->Bitmap != HIDD_BM_OBJ(bitmap)) {
-                if(vpd->PreviousBitmap) {
-                    if(current_owned)
-                        OOP_DisposeObject(vpd->Bitmap);
-                } else {
-                    vpd->PreviousBitmap = vpd->Bitmap;
-                    if(current_owned)
-                        vpd->Flags |= HIDD_VPDF_PREVIOUS_BITMAP_OWNED;
-                    else
-                        vpd->Flags &= ~HIDD_VPDF_PREVIOUS_BITMAP_OWNED;
-                }
-                vpd->Bitmap = HIDD_BM_OBJ(bitmap);
-            }
-            vpe->Flags &= ~VPXF_WRAPPED_BITMAP;
-        } else if(current_owned) {
-            /* Classic callers can change the same BitMap's depth, stride or
-             * plane addresses before rebuilding the ViewPort. Pointer
-             * identity alone does not mean the wrapper is still current. */
-            if(!HIDD_PlanarBM_SetBitMap(vpd->Bitmap, bitmap))
+        /* Classic Chip RAM viewports can feed the chipset directly. Keep
+         * their existing backend when a same-mode buffer is swapped in. */
+        const struct NativePlanarOps *planar = mdd->display_cfg ?
+            mdd->display_cfg->drv_planar : NULL;
+        if ((vpe->Flags & VPXF_NATIVE_PLANAR) && VPE_DRIVER(vpe) != mdd)
+            ret = MVP_NO_DISPLAY;
+        else if (planar && ((vpe->Flags & VPXF_NATIVE_PLANAR) ||
+            (!vpd->Bitmap && display_CanDisplayExternalPlanar(bitmap, mdd, GfxBase))))
+        {
+            BOOL hidd_planar = IS_HIDD_BM(bitmap);
+            if (hidd_planar &&
+                (!(bitmap->Flags & BMF_STANDARD) || GET_BM_DRIVERDATA(bitmap) != mdd ||
+                 GET_BM_MODEID(bitmap) != modeid))
                 ret = MVP_NO_DISPLAY;
-        } else {
-            struct TagItem tags[] = {
-                { aHidd_PlanarBM_BitMap, (IPTR)bitmap },
-                { aHidd_BitMap_Width, bitmap_width },
-                { aHidd_BitMap_Height, bitmap->Rows },
-                { aHidd_BitMap_Depth, bitmap->Depth },
-                { aHidd_BitMap_Displayable, TRUE },
-                { aHidd_BitMap_ModeID, modeid },
-                { TAG_DONE, 0 }
-            };
-            OOP_Object *newbitmap = HIDD_Display_CreateObject(
-                mdd->display_obj, PrivGBase(GfxBase)->basebm, tags);
-
-            if(newbitmap) {
-                if(vpd->PreviousBitmap) {
-                    if(current_owned)
-                        OOP_DisposeObject(vpd->Bitmap);
-                } else {
-                    vpd->PreviousBitmap = vpd->Bitmap;
-                    if(current_owned)
-                        vpd->Flags |= HIDD_VPDF_PREVIOUS_BITMAP_OWNED;
-                    else
-                        vpd->Flags &= ~HIDD_VPDF_PREVIOUS_BITMAP_OWNED;
-                }
-
-                vpd->Bitmap = newbitmap;
-                vpe->Flags |= VPXF_WRAPPED_BITMAP;
-            } else {
-                ret = MVP_NO_MEM;
-            }
-        }
-
-        D(bug("[MakeVPort] Bitmap object: 0x%p\n", vpd->Bitmap));
-
-        if(IS_HIDD_BM(bitmap)) {
-            /*
-             * If we have a colormap attached to a HIDD bitmap, we can verify
-             * that bitmap and colormap modes do not differ.
-             */
-            if(viewport->ColorMap) {
-                struct DisplayInfoHandle *dih = viewport->ColorMap->NormalDisplayInfo;
-
-                if(dih) {
-                    if(((struct gfxdisplay_data *)HIDD_BM_DRVDATA(viewport->RasInfo->BitMap) != dih->drv) ||
-                            (HIDD_BM_HIDDMODE(viewport->RasInfo->BitMap) != dih->id)) {
-
-                        D(bug("[MakeVPort] Bad NormalDisplayInfo\n"));
-                        D(bug("[MakeVPort] Driverdata: ViewPort 0x%p, BitMap 0x%p\n", dih->drv, HIDD_BM_DRVDATA(viewport->RasInfo->BitMap)));
-                        D(bug("[MakeVPort] HIDD ModeID: ViewPort 0x%p, BitMap 0x%p\n", dih->id, HIDD_BM_HIDDMODE(viewport->RasInfo->BitMap)));
-                        ret = MVP_NO_DISPLAY;
-                    }
-                }
-
-                if(viewport->ColorMap->VPModeID != INVALID_ID) {
-                    if(GET_BM_MODEID(viewport->RasInfo->BitMap) != viewport->ColorMap->VPModeID) {
-                        D(bug("[MakeVPort] Bad ModeID, ViewPort 0x%08lX, BitMap 0x%08lX\n", viewport->ColorMap->VPModeID,
-                              GET_BM_MODEID(viewport->RasInfo->BitMap)));
-                        ret = MVP_NO_DISPLAY;
-                    }
-                }
-            }
-        }
-
-        /*
-         * Ensure that we have a bitmap object.
-         * OBTAIN_HIDD_BM() may fail on planar bitmap in low memory situation.
-         */
-        if(ret == MVP_OK && vpd->Bitmap) {
-            /*
-             * Store driverdata pointer in private ViewPortExtra field.
-             * It is needed because the caller can first free BitMap, then
-             * its ViewPort. In this case we won't be able to retrieve
-             * driver pointer from the bitmap in FreeVPortCopLists().
-             */
-            vpe->DriverData[1] = mdd;
-            ret = HIDD_Display_MakeViewPort(mdd->display_obj, vpd, view);
-        } else if(ret == MVP_OK)
-            ret = MVP_NO_MEM;
-
-        if(ret != MVP_OK && vpd->PreviousBitmap) {
-            if(vpe->Flags & VPXF_WRAPPED_BITMAP)
-                OOP_DisposeObject(vpd->Bitmap);
-
-            vpd->Bitmap = vpd->PreviousBitmap;
-            vpd->PreviousBitmap = NULL;
-            if(vpd->Flags & HIDD_VPDF_PREVIOUS_BITMAP_OWNED)
-                vpe->Flags |= VPXF_WRAPPED_BITMAP;
             else
+            {
+                ret = planar->prepare(planar->context, vpd, view, modeid);
+                if (ret == MVP_OK)
+                {
+                    vpe->DriverData[1] = mdd;
+                    vpe->Flags |= VPXF_NATIVE_PLANAR;
+                }
+            }
+        }
+        else
+        {
+            if(IS_HIDD_BM(bitmap)) {
+                if(vpd->Bitmap != HIDD_BM_OBJ(bitmap)) {
+                    if(vpd->PreviousBitmap) {
+                        if(current_owned)
+                            OOP_DisposeObject(vpd->Bitmap);
+                    } else {
+                        vpd->PreviousBitmap = vpd->Bitmap;
+                        if(current_owned)
+                            vpd->Flags |= HIDD_VPDF_PREVIOUS_BITMAP_OWNED;
+                        else
+                            vpd->Flags &= ~HIDD_VPDF_PREVIOUS_BITMAP_OWNED;
+                    }
+                    vpd->Bitmap = HIDD_BM_OBJ(bitmap);
+                }
                 vpe->Flags &= ~VPXF_WRAPPED_BITMAP;
-            vpd->Flags &= ~HIDD_VPDF_PREVIOUS_BITMAP_OWNED;
+            } else if(current_owned) {
+                /* Classic callers can change the same BitMap's depth, stride or
+                 * plane addresses before rebuilding the ViewPort. Pointer
+                 * identity alone does not mean the wrapper is still current. */
+                if(!HIDD_PlanarBM_SetBitMap(vpd->Bitmap, bitmap))
+                    ret = MVP_NO_DISPLAY;
+            } else {
+                struct TagItem tags[] = {
+                    { aHidd_PlanarBM_BitMap, (IPTR)bitmap },
+                    { aHidd_BitMap_Width, bitmap_width },
+                    { aHidd_BitMap_Height, bitmap->Rows },
+                    { aHidd_BitMap_Depth, bitmap->Depth },
+                    { aHidd_BitMap_Displayable, TRUE },
+                    { aHidd_BitMap_ModeID, modeid },
+                    { TAG_DONE, 0 }
+                };
+                OOP_Object *newbitmap = HIDD_Display_CreateObject(
+                    mdd->display_obj, PrivGBase(GfxBase)->basebm, tags);
+
+                if(newbitmap) {
+                    if(vpd->PreviousBitmap) {
+                        if(current_owned)
+                            OOP_DisposeObject(vpd->Bitmap);
+                    } else {
+                        vpd->PreviousBitmap = vpd->Bitmap;
+                        if(current_owned)
+                            vpd->Flags |= HIDD_VPDF_PREVIOUS_BITMAP_OWNED;
+                        else
+                            vpd->Flags &= ~HIDD_VPDF_PREVIOUS_BITMAP_OWNED;
+                    }
+
+                    vpd->Bitmap = newbitmap;
+                    vpe->Flags |= VPXF_WRAPPED_BITMAP;
+                } else {
+                    ret = MVP_NO_MEM;
+                }
+            }
+
+            D(bug("[MakeVPort] Bitmap object: 0x%p\n", vpd->Bitmap));
+
+            if(IS_HIDD_BM(bitmap)) {
+                /*
+                 * If we have a colormap attached to a HIDD bitmap, we can verify
+                 * that bitmap and colormap modes do not differ.
+                 */
+                if(viewport->ColorMap) {
+                    struct DisplayInfoHandle *dih = viewport->ColorMap->NormalDisplayInfo;
+
+                    if(dih) {
+                        if(((struct gfxdisplay_data *)HIDD_BM_DRVDATA(viewport->RasInfo->BitMap) != dih->drv) ||
+                                (HIDD_BM_HIDDMODE(viewport->RasInfo->BitMap) != dih->id)) {
+
+                            D(bug("[MakeVPort] Bad NormalDisplayInfo\n"));
+                            D(bug("[MakeVPort] Driverdata: ViewPort 0x%p, BitMap 0x%p\n", dih->drv, HIDD_BM_DRVDATA(viewport->RasInfo->BitMap)));
+                            D(bug("[MakeVPort] HIDD ModeID: ViewPort 0x%p, BitMap 0x%p\n", dih->id, HIDD_BM_HIDDMODE(viewport->RasInfo->BitMap)));
+                            ret = MVP_NO_DISPLAY;
+                        }
+                    }
+
+                    if(viewport->ColorMap->VPModeID != INVALID_ID) {
+                        if(GET_BM_MODEID(viewport->RasInfo->BitMap) != viewport->ColorMap->VPModeID) {
+                            D(bug("[MakeVPort] Bad ModeID, ViewPort 0x%08lX, BitMap 0x%08lX\n", viewport->ColorMap->VPModeID,
+                                  GET_BM_MODEID(viewport->RasInfo->BitMap)));
+                            ret = MVP_NO_DISPLAY;
+                        }
+                    }
+                }
+            }
+
+            /*
+             * Ensure that we have a bitmap object.
+             * OBTAIN_HIDD_BM() may fail on planar bitmap in low memory situation.
+             */
+            if(ret == MVP_OK && vpd->Bitmap) {
+                /*
+                 * Store driverdata pointer in private ViewPortExtra field.
+                 * It is needed because the caller can first free BitMap, then
+                 * its ViewPort. In this case we won't be able to retrieve
+                 * driver pointer from the bitmap in FreeVPortCopLists().
+                 */
+                vpe->DriverData[1] = mdd;
+                ret = HIDD_Display_MakeViewPort(mdd->display_obj, vpd, view);
+            } else if(ret == MVP_OK)
+                ret = MVP_NO_MEM;
+
+            if(ret != MVP_OK && vpd->PreviousBitmap) {
+                if(vpe->Flags & VPXF_WRAPPED_BITMAP)
+                    OOP_DisposeObject(vpd->Bitmap);
+
+                vpd->Bitmap = vpd->PreviousBitmap;
+                vpd->PreviousBitmap = NULL;
+                if(vpd->Flags & HIDD_VPDF_PREVIOUS_BITMAP_OWNED)
+                    vpe->Flags |= VPXF_WRAPPED_BITMAP;
+                else
+                    vpe->Flags &= ~VPXF_WRAPPED_BITMAP;
+                vpd->Flags &= ~HIDD_VPDF_PREVIOUS_BITMAP_OWNED;
+            }
         }
     } else
         ret = MVP_NO_MEM;

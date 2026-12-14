@@ -450,7 +450,6 @@ BOOL parse_pixfmt_tags(struct TagItem *tags, HIDDT_PixelFormat *pf, ULONG attrch
  * hide/show of the pointer. These helpers (implemented in the Display class) are
  * called by the CursorFB wrapper and by the gfx CopyBox de-masquerade.
  */
-OOP_Class *init_cursorfbclass(struct class_static_data *csd);
 OOP_Object *create_cursorfb(struct class_static_data *csd, OOP_Object *display, OOP_Object *realbm);
 OOP_Object *cursorfb_realbitmap(struct class_static_data *csd, OOP_Object *bm);
 OOP_Object *cursorfb_display(struct class_static_data *csd, OOP_Object *bm);

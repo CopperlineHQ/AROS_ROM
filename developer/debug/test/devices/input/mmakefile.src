@@ -1,0 +1,12 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+USER_LDFLAGS := -static
+
+#MM- test-devices-input : test-devices-input-native
+#MM- test-devices-input-quick : test-devices-input-native-quick
+#MM test-devices-input-native : includes linklibs
+
+%build_progs mmake=test-devices-input-native files=nativeinput targetdir=$(AROS_TESTS)/Devices/Input
+
+%common

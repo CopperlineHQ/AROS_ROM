@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2014, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc:
 */
@@ -131,6 +131,10 @@ VOID ForwardQueuedEvents(struct inputbase *InputDevice)
 /***********************************
 ** Input device task entry point  **
 ***********************************/
+#ifdef AMIGA_BOOT_CONSOLE
+#include <bootconsole_support.h>
+#endif
+
 void ProcessEvents(struct inputbase *InputDevice)
 {
     ULONG commandsig, kbdsig, wakeupsigs;
@@ -262,12 +266,25 @@ void ProcessEvents(struct inputbase *InputDevice)
     for (;;)
     {
         wakeupsigs = Wait(commandsig | InputDevice->ResetSig |
+#ifdef AMIGA_BOOT_CONSOLE
+                          SIGBREAKF_CTRL_E |
+#endif
             (InputDevice->Stopped ? 0 :
                 (kbdsig | gpdsig | timersig | keytimersig)));
 
         D(bug("Wakeup sig: %x, cmdsig: %x, kbdsig: %x\n, timersig: %x",
                 wakeupsigs, commandsig, kbdsig, timersig));
 
+#ifdef AMIGA_BOOT_CONSOLE
+        if (wakeupsigs & SIGBREAKF_CTRL_E)
+        {
+            Forbid();
+            if (InputDevice->BootConsolePump)
+                InputDevice->BootConsolePump(InputDevice->BootConsoleState, SysBase);
+            Permit();
+        }
+
+#endif
         if (wakeupsigs & commandsig)
         {
             struct IOStdReq *ioreq;

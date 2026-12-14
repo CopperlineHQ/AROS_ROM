@@ -30,6 +30,11 @@ EXEDIR := $(AROS_TESTS)/intuition
 #MM- test-intuition : test-intuition-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)
 #MM- test-intuition-quick : test-intuition-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)-quick
 
+#MM- test-intuition-amiga-m68k : test-intuition-menuworker
+#MM- test-intuition-amiga-m68k-quick : test-intuition-menuworker-quick
+#MM- test-intuition-amiga-m68k : test-intuition-objectmemory
+#MM- test-intuition-amiga-m68k-quick : test-intuition-objectmemory-quick
+
 %build_progs mmake=test-intuition \
     files=$(FILES) targetdir=$(EXEDIR)
 

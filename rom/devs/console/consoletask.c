@@ -174,70 +174,44 @@ static ULONG pasteData(struct intConUnit *icu,
     return 0;
 }
 
+#ifdef AMIGA_BOOT_CONSOLE
+#include <bootconsole_support.h>
+#endif
+
 VOID consoleTaskEntry(struct ConsoleBase *ConsoleDevice)
 {
-    BOOL success = FALSE;
     LONG waitsigs = 0L, wakeupsig, commandsig, inputsig;
+    struct MsgPort *inputport = ConsoleDevice->consIHData.inputPort;
+    struct IOStdReq inputio = {0};
 
-
-    /* CD input handler puts data into this port */
-    struct MsgPort *inputport;
-
-
-    /* Used for input.device */
-    struct MsgPort *inputmp;
-
-    /* Add the CDInputHandler to input.device's list of input handlers */
-    inputmp = CreateMsgPort();
-    if (inputmp)
-    {
-        struct IOStdReq *inputio;
-        inputio =
-            (struct IOStdReq *)CreateIORequest(inputmp,
-            sizeof(struct IOStdReq));
-        if (inputio)
-        {
-            /* Open the input.device */
-            if (!OpenDevice("input.device", -1, (struct IORequest *)inputio,
-                    0UL))
-            {
-                /* Initialize the inputhandler itself */
-                ConsoleDevice->inputHandler = initCDIH(ConsoleDevice);
-                if (ConsoleDevice->inputHandler)
-                {
-                    inputio->io_Data = ConsoleDevice->inputHandler;
-                    inputio->io_Command = IND_ADDHANDLER;
-
-                    DoIO((struct IORequest *)inputio);
-                    success = TRUE;
-                }
-                CloseDevice((struct IORequest *)inputio);
-
-            }
-
-            DeleteIORequest((struct IORequest *)inputio);
-        }
-
-        DeleteMsgPort(inputmp);
-    }
-
-    NEWLIST(&ConsoleDevice->readRequests);
-
-    /* if not successful, throw an alert */
-    if (!success)
+    inputport->mp_Node.ln_Type = NT_MSGPORT;
+    inputport->mp_SigTask = FindTask(NULL);
+    inputport->mp_SigBit = AllocSignal(-1);
+    NEWLIST(&inputport->mp_MsgList);
+    inputio.io_Message.mn_Length = sizeof(inputio);
+    inputio.io_Message.mn_ReplyPort = inputport;
+    if (inputport->mp_SigBit >= 32 ||
+        OpenDevice("input.device", -1, (struct IORequest *)&inputio, 0))
     {
         Alert(AT_DeadEnd | AN_ConsoleDev | AG_OpenDev | AO_Unknown);
     }
-
-    D(bug("Console task initialized\n"));
-
-    /* Get console.device input handler's port */
-    inputport = ConsoleDevice->consIHData.inputPort;
+    inputio.io_Data = ConsoleDevice->inputHandler;
+    inputio.io_Command = IND_ADDHANDLER;
+    LONG error = DoIO((struct IORequest *)&inputio);
+    CloseDevice((struct IORequest *)&inputio);
+    if (error)
+        Alert(AT_DeadEnd | AN_ConsoleDev | AG_OpenDev | AO_Unknown);
 
     inputsig = 1 << inputport->mp_SigBit;
+    /* WaitIO may also have consumed a wakeup for an early key. */
+    if (!IsListEmpty(&inputport->mp_MsgList))
+        Signal(FindTask(NULL), inputsig);
     commandsig = 1 << ConsoleDevice->commandPort->mp_SigBit;
 
     waitsigs = inputsig | commandsig | SIGBREAKF_CTRL_C | SIGBREAKF_CTRL_D;
+#ifdef AMIGA_BOOT_CONSOLE
+    waitsigs |= SIGBREAKF_CTRL_E;
+#endif
 
     for (;;)
     {
@@ -490,6 +464,17 @@ VOID consoleTaskEntry(struct ConsoleBase *ConsoleDevice)
         } /* if (wakeupsig & commandsig) */
 
         ReleaseSemaphore(&ConsoleDevice->consoleTaskLock);
+#ifdef AMIGA_BOOT_CONSOLE
+        /* Input may clear the slot and release its state. Keep the two
+         * slots live through this notification, which only signals Input. */
+        if (ConsoleDevice->cb_BootRead)
+        {
+            Forbid();
+            if (ConsoleDevice->cb_BootRead)
+                ConsoleDevice->cb_BootRead(ConsoleDevice->cb_BootReadData, SysBase);
+            Permit();
+        }
+#endif
     } /* forever */
 
 /* FIXME: Do cleanup here */
