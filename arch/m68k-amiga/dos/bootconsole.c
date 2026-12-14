@@ -103,7 +103,10 @@ AROS_UFH2(static void, boot_console_packets,
     AROS_USERFUNC_EXIT
 }
 
-BOOL NativeOpenBootCon(struct FileHandle *, struct ExecBase *);
+/* The native console endpoints live in the ROM's con-handler. The ROM link
+ * resolves the weak references to them, here and below. A standalone
+ * dos.library leaves them NULL and keeps the regular CON: path. */
+BOOL NativeOpenBootCon(struct FileHandle *, struct ExecBase *) __attribute__((weak));
 
 BPTR internal_OpenBootConsole(BOOL quiet, struct BootConsole *state,
     struct DosLibrary *DOSBase)
@@ -119,7 +122,7 @@ BPTR internal_OpenBootConsole(BOOL quiet, struct BootConsole *state,
         if (AvailMem(MEMF_TOTAL | MEMF_PUBLIC) > 1024 * 1024)
             return Open(BOOT_CONSOLE_NAME, MODE_OLDFILE);
         direct = Open("NIL:", MODE_OLDFILE);
-        if (direct && NativeOpenBootCon(BADDR(direct), SysBase))
+        if (direct && NativeOpenBootCon && NativeOpenBootCon(BADDR(direct), SysBase))
         {
             struct FileHandle *stream = BADDR(direct);
             SetVBuf(direct, NULL, BUF_LINE, -1);
@@ -149,12 +152,14 @@ BPTR internal_OpenBootConsole(BOOL quiet, struct BootConsole *state,
     return input;
 }
 
-BOOL NativeDeferBootBanner(struct FileHandle *stream, STRPTR banner, ULONG *signals);
+BOOL NativeDeferBootBanner(struct FileHandle *stream, STRPTR banner, ULONG *signals)
+    __attribute__((weak));
 
 BOOL internal_DeferBootBanner(struct BootConsole *state, BPTR input,
     STRPTR banner, struct DosLibrary *DOSBase)
 {
-    return state->direct && OpenResource(DEFERRED_RESIDENT_RESOURCE) &&
+    return state->direct && NativeDeferBootBanner &&
+        OpenResource(DEFERRED_RESIDENT_RESOURCE) &&
         NativeDeferBootBanner(BADDR(input), banner, &state->reserved_signals);
 }
 

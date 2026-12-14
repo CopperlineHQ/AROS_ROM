@@ -20,7 +20,10 @@
 struct MsgPort;
 struct DosPacket;
 struct ExecBase;
-BOOL NativeBootConReadPacket(struct MsgPort *, struct DosPacket *, struct MsgPort *, struct ExecBase *);
-#define DOS_BOOT_CONSOLE_READ NativeBootConReadPacket
+/* Weak: resolved against the ROM's con-handler, NULL in a standalone link. */
+BOOL NativeBootConReadPacket(struct MsgPort *, struct DosPacket *, struct MsgPort *, struct ExecBase *)
+    __attribute__((weak));
+#define DOS_BOOT_CONSOLE_READ(port, dp, reply, sysbase) \
+    (NativeBootConReadPacket && NativeBootConReadPacket(port, dp, reply, sysbase))
 
 #endif

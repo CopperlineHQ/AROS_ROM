@@ -596,8 +596,12 @@ BOOL NativeBootConReadPacket(struct MsgPort *port, struct DosPacket *dp,
  * here. The original handler issues the same CMD_READ and edits the same
  * filehandle buffers. No process or additional stack is allocated. */
 typedef void (*BootConDevicePump)(APTR, struct ExecBase *);
-struct Task *ConsoleBootConAttach(struct Device *, BootConDevicePump, APTR, struct ExecBase *);
-struct Task *InputBootConAttach(struct Device *, BootConDevicePump, APTR, struct ExecBase *);
+/* Weak: the ROM link resolves these against console.device and input.device.
+ * A standalone con-handler leaves them NULL and never watches device input. */
+struct Task *ConsoleBootConAttach(struct Device *, BootConDevicePump, APTR, struct ExecBase *)
+    __attribute__((weak));
+struct Task *InputBootConAttach(struct Device *, BootConDevicePump, APTR, struct ExecBase *)
+    __attribute__((weak));
 BOOL process_input_from_device_task(struct filehandle *fh);
 
 static void NativeConDeviceRead(APTR context, struct ExecBase *SysBase);
@@ -642,7 +646,8 @@ static void NativeConWatchInput(struct NativeBootCon *state, struct ExecBase *Sy
 {
     struct filehandle *fh = state->file;
 
-    if (!state->watching_input && (fh->flags & FHFLG_CONSOLEDEVICEOPEN))
+    if (!state->watching_input && ConsoleBootConAttach && InputBootConAttach &&
+        (fh->flags & FHFLG_CONSOLEDEVICEOPEN))
     {
         state->input_worker = InputBootConAttach(fh->inputbase, NativeConWakeFromInput, state, SysBase);
         if (state->input_worker)
