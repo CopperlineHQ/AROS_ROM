@@ -276,6 +276,30 @@ void td_release_scratch(struct TrackDiskBase *tdb)
         td_free_dma(tdb);
 }
 
+static APTR td_alloc_databuffer(struct TrackDiskBase *tdb, ULONG size)
+{
+    APTR buffer = NULL;
+
+    /* Without a read cache the blitter decodes into this buffer. */
+    if (tdb->td_tcSlotSize == TD_TRACKCACHE_DISABLED && tdb->td_GfxBase)
+        buffer = AllocMem(size, MEMF_CHIP);
+    /* Otherwise only the CPU uses it. Keep it at the top of RAM with the
+     * task stacks, clear of the Chip RAM that Kickstart leaves free. */
+    if (!buffer)
+        buffer = AllocMem(size, MEMF_ANY | MEMF_REVERSE);
+    return buffer;
+}
+
+/* A machine that keeps the track workspace takes it when the device
+ * starts, as Kickstart does. The DMA buffer then sits with the other
+ * boot-time allocations whether or not a disk is in a drive at boot. */
+void td_reserve_buffers(struct TrackDiskBase *tdb)
+{
+    td_ensure_dma(tdb, FALSE);
+    if (!tdb->td_DataBuffer)
+        tdb->td_DataBuffer = td_alloc_databuffer(tdb, (tdb->td_supportHD ? 22 : 11) * 512);
+}
+
 static UBYTE checkbuffer(struct TDU *tdu, struct TrackDiskBase *tdb)
 {
     if (tdu->tdu_hddisk && !tdb->td_supportHD) {
@@ -296,11 +320,7 @@ static UBYTE checkbuffer(struct TDU *tdu, struct TrackDiskBase *tdb)
     }
     if (!tdb->td_DataBuffer)
     {
-        ULONG size = (tdb->td_supportHD ? 22 : 11) * 512;
-        if (tdb->td_tcSlotSize == TD_TRACKCACHE_DISABLED && tdb->td_GfxBase)
-            tdb->td_DataBuffer = AllocMem(size, MEMF_CHIP);
-        if (!tdb->td_DataBuffer)
-            tdb->td_DataBuffer = AllocMem(size, MEMF_ANY);
+        tdb->td_DataBuffer = td_alloc_databuffer(tdb, (tdb->td_supportHD ? 22 : 11) * 512);
     }
     return tdb->td_DataBuffer ? 0 : TDERR_NoMem;
 }
@@ -787,10 +807,41 @@ static UBYTE td_readbuffer(UBYTE track, struct TDU *tdu, struct TrackDiskBase *t
 
 /* --- Read-only decoded-track cache ------------------------------------- */
 
-/* Ensure the per-slot buffers are allocated at the right (DD/HD) size. */
+/* The cache serves filesystems, which read the same tracks again and
+ * again and run as processes. A read for a task, such as a boot block on
+ * the boot task, does not create it: Kickstart has no such cache, and a
+ * boot block may load over any RAM that Kickstart leaves free, even
+ * before AllocMem() hands it out. */
+static BOOL tc_wanted(struct IOExtTD *iotd)
+{
+        struct MsgPort *port = iotd->iotd_Req.io_Message.mn_ReplyPort;
+        struct Task *task;
+
+        if (!port || (port->mp_Flags & PF_ACTION) != PA_SIGNAL)
+                return FALSE;
+        task = port->mp_SigTask;
+        return task != NULL && task->tc_Node.ln_Type == NT_PROCESS;
+}
+
+/* A failed AllocMem() runs the low-memory handlers, which expunge every
+ * unused library and device. The cache is optional, so only ask for a
+ * block that is free. Without Fast RAM, take it from the top of RAM with
+ * the task stacks, away from where software loads. */
+static APTR tc_alloc_slot(ULONG size)
+{
+        if (AvailMem(MEMF_FAST | MEMF_LARGEST) >= size)
+                return AllocMem(size, MEMF_FAST);
+        if (AvailMem(MEMF_ANY | MEMF_LARGEST) >= size)
+                return AllocMem(size, MEMF_ANY | MEMF_REVERSE);
+        return NULL;
+}
+
+/* Ensure the per-slot buffers are allocated at the right (DD/HD) size.
+ * Every slot is allocated, or none is. */
 static void tc_ensure(struct TrackDiskBase *tdb, struct TDU *tdu)
 {
         ULONG want = (tdu->tdu_hddisk ? 22 : 11) * 512;
+        BOOL complete = TRUE;
         int i;
 
         if (tdb->td_tcSlotSize == want && tdb->td_tcData[0] != NULL)
@@ -799,11 +850,20 @@ static void tc_ensure(struct TrackDiskBase *tdb, struct TDU *tdu)
         for (i = 0; i < TD_TRACKCACHE_SLOTS; i++) {
                 if (tdb->td_tcData[i])
                         FreeMem(tdb->td_tcData[i], tdb->td_tcSlotSize);
-                tdb->td_tcData[i] = AllocMem(want, MEMF_ANY);
+                tdb->td_tcData[i] = complete ? tc_alloc_slot(want) : NULL;
+                if (!tdb->td_tcData[i])
+                        complete = FALSE;
                 tdb->td_tcTrack[i] = -1;
                 tdb->td_tcUnit[i] = -1;
                 tdb->td_tcSectorbits[i] = 0;
                 tdb->td_tcLRU[i] = 0;
+        }
+        if (!complete) {
+                for (i = 0; i < TD_TRACKCACHE_SLOTS; i++) {
+                        if (tdb->td_tcData[i])
+                                FreeMem(tdb->td_tcData[i], want);
+                        tdb->td_tcData[i] = NULL;
+                }
         }
         tdb->td_tcSlotSize = want;
         tdb->td_tcClock = 0;
@@ -934,7 +994,8 @@ UBYTE td_read(struct IOExtTD *iotd, struct TDU *tdu, struct TrackDiskBase *tdb)
                  * Copy the needed sectors from there, no seek/read/decode. */
                 if (tdb->td_tcSlotSize != TD_TRACKCACHE_DISABLED) {
                         int _tcslot;
-                        tc_ensure(tdb, tdu);
+                        if (tdb->td_tcData[0] || tc_wanted(iotd))
+                                tc_ensure(tdb, tdu);
                         _tcslot = tc_find(tdb, tdu, track);
                         if (_tcslot >= 0) {
                                 UBYTE *src = tdb->td_tcData[_tcslot];

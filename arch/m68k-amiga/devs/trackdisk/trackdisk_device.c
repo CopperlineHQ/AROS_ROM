@@ -607,9 +607,12 @@ static int GM_UNIQUENAME(init)(LIBBASETYPEPTR TDBase)
         Alert(AT_DeadEnd | AO_TrackDiskDev | AG_OpenLib);
 
     /* On small machines, keep one decoded track and give the DMA workspace
-     * back to Chip RAM after each clean request. */
+     * back to Chip RAM after each clean request. Larger machines take the
+     * workspace now, before anything boots, as Kickstart does. */
     if (AvailMem(MEMF_PUBLIC | MEMF_TOTAL) <= 1024 * 1024)
         TDBase->td_tcSlotSize = TD_TRACKCACHE_DISABLED;
+    else
+        td_reserve_buffers(TDBase);
 
     for (i = 0; i < TD_NUMUNITS; i++) {
         TDBase->td_Units[i] = NULL;
