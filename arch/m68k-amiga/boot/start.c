@@ -915,12 +915,12 @@ void exec_boot(ULONG *membanks, ULONG *cpupcr)
     EXT_BYTE(SysBase, Exec, SetTaskPri, LVOSetTaskPri);
     EXT_BYTE(SysBase, Exec, AllocSignal, LVOAllocSignal);
 
-    /* Only add the 2 standard ROM locations, since
-     * we may get memory at 0x00f00000, or when we
-     * are ReKicked, at the rom-in-ram locations.
+    /* The MemList holds RAM only, as under Kickstart, so no MemHeader
+     * is made for the ROM at 0x00f80000 or 0x00e00000. Trackloaders
+     * walk the list and take a header that is not chip RAM to be fast
+     * RAM; given one for the ROM they load their code and stacks into
+     * it. AvailMem(MEMF_TOTAL) would also count the ROM as memory.
      */
-    krnCreateROMHeader("Kickstart ROM", (APTR)0x00f80000, (APTR)0x00ffffff);
-    krnCreateROMHeader("Kickstart ROM", (APTR)0x00e00000, (APTR)0x00e7ffff);
 
     /* Add remaining memory regions */
     for (i = 2; membanks[i + 1]; i += 2) {
