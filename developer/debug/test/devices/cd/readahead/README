@@ -10,12 +10,15 @@ Generate a disposable data disc on the host:
 
 Mount it as CD unit 0 and run devices/cd/cdreadahead. Use a stock PAL CD32
 with 2 MiB Chip RAM. The test selects 150 sectors/second and alternates
-between distant two-sector reads, checking the exact data and surrounding
-buffer guards. Between reads it leaves the read-ahead stream running and
-issues the change-number/change-state queries used by filesystems.
+between distant sectors. Four rounds use two-sector CD_READ requests.
+The final two rounds use 19-sector CD_READ and CD_READXL requests to
+exercise slot reuse across multiple turns of the DMA ring. The test
+checks the data, transfer lengths and surrounding buffer guards.
+Between reads it leaves the read-ahead stream running and issues the
+change-number/change-state queries used by filesystems.
 
 Each generated data sector contains its sector number and inverse, followed
 by a predictable byte pattern. No commercial game or ROM is required to
 construct the disc. An unrelated disc will fail the data checks.
 
-Success: 32 reads, 0 failures, exit status 0.
+Expect 48 reads, 0 failures and exit status 0.

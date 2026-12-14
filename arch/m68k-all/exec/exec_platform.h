@@ -14,7 +14,7 @@ struct Exec_PlatformData
 	                           exec.library/SetFunction() */
 	struct TagItem *BootMsg;
 	APTR  BootStack;        /* Boot task stack, handed to its tc_MemEntry */
-	ULONG BootStackSize;
+	ULONG StackMemFlags;    /* Additional stack allocation flags set at boot */
 };
 
 #ifdef AROS_NO_ATOMIC_OPERATIONS

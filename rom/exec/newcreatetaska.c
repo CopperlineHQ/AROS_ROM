@@ -27,7 +27,7 @@ static const struct newMemList MemTemplate =
     2,
     {
         {{MEMF_CLEAR|MEMF_PUBLIC}, sizeof(struct Task)   }, /* Task descriptor itself */
-        {{TASK_STACK_MEMFLAGS   }, AROS_STACKSIZE        }, /* Task's stack           */
+        {{0                     }, AROS_STACKSIZE        }, /* Task's stack           */
         {{MEMF_CLEAR|MEMF_PUBLIC}, 0                     }, /* Task name              */
         {{MEMF_PUBLIC           }, sizeof(struct MsgPort)}  /* Task's MsgPort         */
     }
@@ -110,6 +110,8 @@ static const struct newMemList MemTemplate =
     APTR   userdata  = NULL;
     ULONG  pri       = 0;
     ULONG  flags     = 0;
+
+    nml.nml_ME[1].me_Reqs = TASK_STACK_MEMFLAGS;
 
     while ((tag = LibNextTagItem(&tstate)))
     {

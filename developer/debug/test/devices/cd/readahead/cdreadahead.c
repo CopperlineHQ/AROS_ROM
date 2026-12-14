@@ -13,7 +13,7 @@
 #include <string.h>
 
 #define SECTOR_SIZE 2048
-#define READ_SIZE (2 * SECTOR_SIZE)
+#define LONG_READ_SIZE (19 * SECTOR_SIZE)
 
 static UBYTE expected(ULONG sector, ULONG offset)
 {
@@ -28,7 +28,7 @@ int main(void)
 {
     static const ULONG sectors[] = { 64, 512, 128, 544, 96, 576, 160, 608 };
     struct TagItem settings[] = {
-        { TAGCD_READSPEED, 150 }, { TAG_DONE, 0 }
+        { TAGCD_READSPEED, 150 }, { TAGCD_READXLSPEED, 150 }, { TAG_DONE, 0 }
     };
     struct MsgPort *port = CreateMsgPort();
     struct IOStdReq *io = NULL;
@@ -39,7 +39,7 @@ int main(void)
     if (!port)
         return 20;
     io = (struct IOStdReq *)CreateIORequest(port, sizeof(*io));
-    allocation = AllocMem(READ_SIZE + 64, MEMF_CHIP);
+    allocation = AllocMem(LONG_READ_SIZE + 64, MEMF_CHIP);
     if (!io || !allocation || OpenDevice("cd.device", 0,
             (struct IORequest *)io, 0))
     {
@@ -57,27 +57,43 @@ int main(void)
         goto end;
     }
 
-    for (round = 0; round < 4; round++)
+    /* Keep the four short-read rounds, then cross multiple DMA ring
+     * boundaries with an ordinary read and a streamed read. */
+    for (round = 0; round < 6; round++)
         for (entry = 0; entry < sizeof(sectors) / sizeof(sectors[0]); entry++)
         {
             LONG error;
             ULONG sector = sectors[entry];
 
-            memset(allocation, 0xa5, READ_SIZE + 64);
+            ULONG length = round < 4 ? 2 * SECTOR_SIZE : LONG_READ_SIZE;
+            struct MinList list;
+            struct CDXL node = { 0 };
+
+            memset(allocation, 0xa5, length + 64);
             io->io_Command = CD_READ;
             io->io_Data = buffer;
             io->io_Offset = sector * SECTOR_SIZE;
-            io->io_Length = READ_SIZE;
+            io->io_Length = length;
+            if (round == 5)
+            {
+                NEWLIST(&list);
+                node.Buffer = (BYTE *)buffer;
+                node.Length = length;
+                ADDTAIL(&list, &node.Node);
+                io->io_Command = CD_READXL;
+                io->io_Data = &list;
+            }
             error = DoIO((struct IORequest *)io);
             reads++;
-            if (error || io->io_Actual != READ_SIZE)
+            if (error || io->io_Actual != length ||
+                (round == 5 && node.Actual != length))
             {
                 bug("CD READAHEAD FAIL: sector %lu error %ld actual %lu\n",
                     sector, error, io->io_Actual);
                 failures++;
             }
             else
-                for (i = 0; i < READ_SIZE; i++)
+                for (i = 0; i < length; i++)
                     if (buffer[i] != expected(sector + i / SECTOR_SIZE,
                             i % SECTOR_SIZE))
                     {
@@ -87,7 +103,7 @@ int main(void)
                         break;
                     }
             for (i = 0; i < 32; i++)
-                if (allocation[i] != 0xa5 || buffer[READ_SIZE + i] != 0xa5)
+                if (allocation[i] != 0xa5 || buffer[length + i] != 0xa5)
                 {
                     bug("CD READAHEAD FAIL: transfer overwrote a guard\n");
                     failures++;
@@ -108,7 +124,7 @@ end:
     if (opened)
         CloseDevice((struct IORequest *)io);
     if (allocation)
-        FreeMem(allocation, READ_SIZE + 64);
+        FreeMem(allocation, LONG_READ_SIZE + 64);
     if (io)
         DeleteIORequest((struct IORequest *)io);
     DeleteMsgPort(port);
