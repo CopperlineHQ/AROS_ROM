@@ -97,6 +97,42 @@ static void format_tracks(struct IOStdReq *io)
           "formatted data survives readback from both tracks");
 }
 
+/* Leave no Chip RAM block larger than limit. Shrinking only the largest
+ * block is not enough: a 1 MiB Chip machine has other large blocks. */
+#define MAX_RESERVED 32
+
+struct reservation
+{
+    APTR block[MAX_RESERVED];
+    ULONG size[MAX_RESERVED];
+    ULONG count;
+};
+
+static void limit_chip(struct reservation *r, ULONG limit)
+{
+    ULONG largest;
+
+    r->count = 0;
+    while (r->count < MAX_RESERVED &&
+           (largest = AvailMem(MEMF_CHIP | MEMF_LARGEST)) > limit)
+    {
+        r->size[r->count] = largest - limit;
+        r->block[r->count] = AllocMem(r->size[r->count], MEMF_CHIP);
+        if (!r->block[r->count])
+            break;
+        r->count++;
+    }
+}
+
+static void release_chip(struct reservation *r)
+{
+    while (r->count > 0)
+    {
+        r->count--;
+        FreeMem(r->block[r->count], r->size[r->count]);
+    }
+}
+
 static BOOL verify_span(struct IOStdReq *io, UBYTE *buffer)
 {
     ULONG sector, offset;
@@ -119,11 +155,10 @@ static void check_low_chip_memory(struct IOStdReq *io, ULONG workspace)
 {
     ULONG span_bytes = SPAN_SECTORS * SECTOR_SIZE;
     UBYTE *span = AllocMem(span_bytes, MEMF_ANY);
-    ULONG largest = AvailMem(MEMF_CHIP | MEMF_LARGEST);
-    ULONG reserved_bytes = largest > workspace ? largest - workspace : 0;
-    APTR reserved = reserved_bytes ? AllocMem(reserved_bytes, MEMF_CHIP) : NULL;
+    struct reservation reserved;
 
-    if (check(span && reserved && AvailMem(MEMF_CHIP | MEMF_LARGEST) == workspace,
+    limit_chip(&reserved, workspace);
+    if (check(span && reserved.count && AvailMem(MEMF_CHIP | MEMF_LARGEST) == workspace,
               "limit contiguous Chip RAM for reads"))
     {
         ULONG clean = AvailMem(MEMF_CHIP);
@@ -134,7 +169,8 @@ static void check_low_chip_memory(struct IOStdReq *io, ULONG workspace)
             workspace, (LONG)cached, (LONG)read, (LONG)io->io_Error);
         check(cached, "cache hit succeeds under Chip RAM pressure");
         check(read, "read across two tracks with fragmented Chip RAM");
-        check(AvailMem(MEMF_CHIP) == clean, "short reads return their DMA workspace");
+        /* Low-memory handlers may free more, such as expunged libraries. */
+        check(AvailMem(MEMF_CHIP) >= clean, "short reads return their DMA workspace");
 
         check(verify(io, OTHER_TRACK_SECTOR, 0), "prime sector before rejected write");
         data[0] ^= 0xff;
@@ -143,8 +179,7 @@ static void check_low_chip_memory(struct IOStdReq *io, ULONG workspace)
         check(verify(io, OTHER_TRACK_SECTOR, 0), "rejected write preserves the cached sector");
     }
 
-    if (reserved)
-        FreeMem(reserved, reserved_bytes);
+    release_chip(&reserved);
     if (span)
         FreeMem(span, span_bytes);
     check(io_command(io, CMD_CLEAR) && verify(io, OTHER_TRACK_SECTOR, 0),
@@ -153,19 +188,17 @@ static void check_low_chip_memory(struct IOStdReq *io, ULONG workspace)
 
 static void check_unavailable_workspace(struct IOStdReq *io)
 {
-    ULONG largest = AvailMem(MEMF_CHIP | MEMF_LARGEST);
-    ULONG reserved_bytes = largest > 1024 ? largest - 1024 : 0;
-    APTR reserved = reserved_bytes ? AllocMem(reserved_bytes, MEMF_CHIP) : NULL;
+    struct reservation reserved;
 
-    if (check(reserved && AvailMem(MEMF_CHIP | MEMF_LARGEST) <= 1024,
+    limit_chip(&reserved, 1024);
+    if (check(reserved.count && AvailMem(MEMF_CHIP | MEMF_LARGEST) <= 1024,
               "leave too little Chip RAM even for a short capture"))
     {
         check(verify(io, NEIGHBOR_SECTOR, 0), "serve the cached track without DMA space");
         check(!transfer(io, CMD_READ, OTHER_TRACK_SECTOR) && io->io_Error == TDERR_NoMem &&
               io->io_Actual == 0, "report a cache miss when no DMA buffer fits");
     }
-    if (reserved)
-        FreeMem(reserved, reserved_bytes);
+    release_chip(&reserved);
     check(verify(io, OTHER_TRACK_SECTOR, 0), "retry the read after releasing Chip RAM");
 }
 
