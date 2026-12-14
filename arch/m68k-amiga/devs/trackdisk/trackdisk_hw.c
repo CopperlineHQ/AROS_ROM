@@ -12,6 +12,8 @@
 #include <proto/cia.h>
 #include <proto/disk.h>
 #include <proto/exec.h>
+#include <aros/asmcall.h>
+#include <exec/memory.h>
 
 #include <resources/disk.h>
 
@@ -869,6 +871,48 @@ static void tc_ensure(struct TrackDiskBase *tdb, struct TDU *tdu)
         tdb->td_tcClock = 0;
 }
 
+/* The cache only saves disk reads, so free it before exec expunges
+ * libraries for an allocation that does not fit. The handler runs on the
+ * allocating task. Under Forbid() the trackdisk task cannot run, and
+ * td_tcBusy is set while td_read() uses the cache. Later filesystem reads
+ * allocate it again if the memory is free. */
+static AROS_UFH3(LONG, tc_lowmem,
+    AROS_UFHA(struct MemHandlerData *, mhd, A0),
+    AROS_UFHA(struct TrackDiskBase *, tdb, A1),
+    AROS_UFHA(struct ExecBase *, SysBase, A6))
+{
+        AROS_USERFUNC_INIT
+
+        LONG ret = MEM_DID_NOTHING;
+        int i;
+
+        Forbid();
+        if (!tdb->td_tcBusy && tdb->td_tcData[0]) {
+                for (i = 0; i < TD_TRACKCACHE_SLOTS; i++) {
+                        FreeMem(tdb->td_tcData[i], tdb->td_tcSlotSize);
+                        tdb->td_tcData[i] = NULL;
+                        tdb->td_tcTrack[i] = -1;
+                }
+                ret = MEM_TRY_AGAIN;
+        }
+        Permit();
+
+        return ret;
+
+        AROS_USERFUNC_EXIT
+}
+
+/* Runs before the library expunge handler, which has priority 0. */
+void td_add_cache_handler(struct TrackDiskBase *tdb)
+{
+        tdb->td_tcMemHandler.is_Node.ln_Type = NT_INTERRUPT;
+        tdb->td_tcMemHandler.is_Node.ln_Pri = 10;
+        tdb->td_tcMemHandler.is_Node.ln_Name = "trackdisk.device cache";
+        tdb->td_tcMemHandler.is_Code = (VOID_FUNC)tc_lowmem;
+        tdb->td_tcMemHandler.is_Data = tdb;
+        AddMemHandler(&tdb->td_tcMemHandler);
+}
+
 /* Drop all cached tracks (called on write/format/detect and disk change). */
 static void tc_invalidate(struct TrackDiskBase *tdb)
 {
@@ -963,6 +1007,7 @@ UBYTE td_read(struct IOExtTD *iotd, struct TDU *tdu, struct TrackDiskBase *tdb)
         retry_limit = (tdu->pub.tdu_RetryCnt + 1) * QUICKRETRYRCNT - 1;
         totalretries = retry_limit;
 
+        tdb->td_tcBusy = TRUE;
         while (len > 0 && totalretries >= 0) {
 
                 UBYTE smallestsectorneeded, totalsectorsneeded;
@@ -1058,6 +1103,7 @@ UBYTE td_read(struct IOExtTD *iotd, struct TDU *tdu, struct TrackDiskBase *tdb)
                 
                 err = 0;
         }
+        tdb->td_tcBusy = FALSE;
 
         if (seeking)
                 td_wait_end(tdb);

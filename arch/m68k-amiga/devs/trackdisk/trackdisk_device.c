@@ -612,7 +612,10 @@ static int GM_UNIQUENAME(init)(LIBBASETYPEPTR TDBase)
     if (AvailMem(MEMF_PUBLIC | MEMF_TOTAL) <= 1024 * 1024)
         TDBase->td_tcSlotSize = TD_TRACKCACHE_DISABLED;
     else
+    {
         td_reserve_buffers(TDBase);
+        td_add_cache_handler(TDBase);
+    }
 
     for (i = 0; i < TD_NUMUNITS; i++) {
         TDBase->td_Units[i] = NULL;

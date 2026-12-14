@@ -105,6 +105,8 @@ struct TrackDiskBase
     ULONG					td_tcClock;
     ULONG					td_tcSlotSize;			/* bytes per slot currently allocated */
     UWORD                   td_DMABytes;           /* allocated raw track workspace */
+    struct Interrupt        td_tcMemHandler;       /* frees the cache on low memory */
+    volatile BOOL           td_tcBusy;             /* td_read() is using the cache */
 
 };
 

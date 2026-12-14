@@ -8,6 +8,6 @@ USER_LDFLAGS := -static
 #MM test-devices-trackdisk-cache : includes linklibs
 
 %build_progs mmake=test-devices-trackdisk-cache \
-    files="trackcache trackbuffer" targetdir=$(AROS_TESTS)/devices/trackdisk
+    files="trackcache trackbuffer trackcachelowmem" targetdir=$(AROS_TESTS)/devices/trackdisk
 
 %common

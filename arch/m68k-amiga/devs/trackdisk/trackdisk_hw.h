@@ -30,6 +30,7 @@ UBYTE td_flush(struct TDU *tdu, struct TrackDiskBase *tdb);
 void td_clear(struct TrackDiskBase *tdb);
 void td_release_scratch(struct TrackDiskBase *tdb);
 void td_reserve_buffers(struct TrackDiskBase *tdb);
+void td_add_cache_handler(struct TrackDiskBase *tdb);
 void td_detectformat(struct TDU*, struct TrackDiskBase *);
 
 #endif /* TRACKDISK_HW_H */
