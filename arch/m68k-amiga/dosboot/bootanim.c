@@ -109,11 +109,48 @@ struct BootScreen
     struct SimpleSprite     sprite[SPRITE_COUNT];
     struct BootSpritePos    led;
     struct Interrupt        vblank;
+    APTR                    low;        /* the held low Chip RAM */
+    ULONG                   lowsize;
     UBYTE                   got;        /* the sprites reserved */
     UWORD                   chip[CHIP_WORDS];
 };
 
 #define GOT_DISK        (((1 << BOOTDISK_SPRITES) - 1) << DISK)
+
+/*
+ * Boot blocks may load to any Chip RAM that Kickstart leaves free, from
+ * about 0x12000 up, without allocating it. Intuition keeps some of what
+ * it makes for its first screen after the screen closes. So hold the low
+ * Chip RAM while this screen is open: the screen and what Intuition keeps
+ * then sit above it, and it is free again when a boot block is read.
+ */
+#define LOW_HOLD        (192 * 1024)
+#define SCREEN_ROOM     (128 * 1024)
+#define LOW_HOLD_MIN    (16 * 1024)
+
+static void HoldLowChip(struct BootScreen *bs)
+{
+    IPTR room = AvailMem(MEMF_CHIP | MEMF_LARGEST);
+    ULONG size = LOW_HOLD;
+
+    /* Ask only for free memory: a failed AllocMem() expunges libraries. */
+    if (room < SCREEN_ROOM + LOW_HOLD_MIN)
+        return;
+    if (size > room - SCREEN_ROOM)
+        size = room - SCREEN_ROOM;
+    bs->low = AllocMem(size, MEMF_CHIP);
+    if (bs->low)
+        bs->lowsize = size;
+}
+
+static void ReleaseLowChip(struct BootScreen *bs)
+{
+    if (bs->low)
+    {
+        FreeMem(bs->low, bs->lowsize);
+        bs->low = NULL;
+    }
+}
 
 /*
  * Move the sprites on by a frame by changing their control words. The
@@ -240,8 +277,7 @@ struct Screen *NoBootMediaScreen(struct DOSBootBase *DOSBootBase)
      * and a machine with no display driver must still keep retrying -
      * the medium it is waiting for may not have enumerated yet.
      */
-    struct Screen *scr = OpenBootScreenType(DOSBootBase, SCREEN_WIDTH,
-                                            SCREEN_DEPTH, FALSE, TRUE);
+    struct Screen *scr;
     struct BootScreen *bs;
     struct RastPort *rp;
     struct ViewPort *vp;
@@ -249,15 +285,25 @@ struct Screen *NoBootMediaScreen(struct DOSBootBase *DOSBootBase)
     UWORD i;
     BOOL coloured;
 
+    /* One allocation holds the animation state and all live DMA streams. */
+    bs = AllocMem(sizeof(*bs), MEMF_CHIP | MEMF_CLEAR | MEMF_REVERSE);
+    if (bs)
+        HoldLowChip(bs);
+
+    scr = OpenBootScreenType(DOSBootBase, SCREEN_WIDTH, SCREEN_DEPTH, FALSE, TRUE);
     if (!scr)
+    {
+        if (bs)
+        {
+            ReleaseLowChip(bs);
+            FreeMem(bs, sizeof(*bs));
+        }
         return NULL;
+    }
 
     rp = &scr->RastPort;
     vp = &scr->ViewPort;
     LoadRGB4(vp, (UWORD *)palette, COUNT(palette));
-
-    /* One allocation holds the animation state and all live DMA streams. */
-    bs = AllocMem(sizeof(*bs), MEMF_CHIP | MEMF_CLEAR | MEMF_REVERSE);
     DOSBootBase->animData = bs;
 
     /* A window lets us hide the mouse pointer. */
@@ -376,6 +422,7 @@ void CloseNoBootMediaScreen(struct DOSBootBase *DOSBootBase)
 
     if (bs)
     {
+        ReleaseLowChip(bs);
         FreeMem(bs, sizeof(*bs));
         DOSBootBase->animData = NULL;
     }
