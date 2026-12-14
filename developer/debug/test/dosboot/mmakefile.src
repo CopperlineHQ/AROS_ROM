@@ -17,7 +17,7 @@ include $(SRCDIR)/config/aros.cfg
 #MM- test-quick : test-dosboot-quick
 #MM- test-dosboot : test-dosboot-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)
 #MM- test-dosboot-quick : test-dosboot-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)-quick
-#MM- test-dosboot-amiga-m68k : test-dosboot-bootblockentry
-#MM- test-dosboot-amiga-m68k-quick : test-dosboot-bootblockentry-quick
+#MM- test-dosboot-amiga-m68k : test-dosboot-bootblockentry test-dosboot-bootchipfree
+#MM- test-dosboot-amiga-m68k-quick : test-dosboot-bootblockentry-quick test-dosboot-bootchipfree-quick
 
 %common

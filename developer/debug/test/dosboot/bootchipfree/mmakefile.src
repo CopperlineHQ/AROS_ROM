@@ -1,0 +1,38 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+
+# Test disks whose boot block checks that the Chip RAM a trackloader may
+# load to is free when the boot block runs: one to boot from power-on and
+# one to insert once the screen asking for a disk shows. See bootchipfree.s.
+
+BOOTCHIPFREE_OBJDIR := $(GENDIR)/$(CURDIR)
+BOOTCHIPFREE_ADFDIR := $(AROS_TESTS)/dosboot
+BOOTCHIPFREE_ADF := $(BOOTCHIPFREE_ADFDIR)/bootchipfree.adf
+BOOTCHIPFREE_LATE_ADF := $(BOOTCHIPFREE_ADFDIR)/bootchipfree-late.adf
+
+#MM
+test-dosboot-bootchipfree : $(BOOTCHIPFREE_ADF) $(BOOTCHIPFREE_LATE_ADF)
+
+#MM
+test-dosboot-bootchipfree-quick : $(BOOTCHIPFREE_ADF) $(BOOTCHIPFREE_LATE_ADF)
+
+$(BOOTCHIPFREE_OBJDIR)/bootchipfree.o : $(SRCDIR)/$(CURDIR)/bootchipfree.s | $(BOOTCHIPFREE_OBJDIR)
+	$(Q)$(TARGET_AS) -m68000 -o $@ $<
+
+$(BOOTCHIPFREE_OBJDIR)/bootchipfree.bin : $(BOOTCHIPFREE_OBJDIR)/bootchipfree.o
+	$(Q)$(TARGET_OBJCOPY) --output-target binary --only-section=.text $< $@
+
+$(BOOTCHIPFREE_ADF) : $(BOOTCHIPFREE_OBJDIR)/bootchipfree.bin $(SRCDIR)/$(CURDIR)/make_adf.py | $(BOOTCHIPFREE_ADFDIR)
+	$(Q)$(PYTHON) $(SRCDIR)/$(CURDIR)/make_adf.py $< $@
+
+$(BOOTCHIPFREE_LATE_ADF) : $(BOOTCHIPFREE_OBJDIR)/bootchipfree.bin $(SRCDIR)/$(CURDIR)/make_adf.py | $(BOOTCHIPFREE_ADFDIR)
+	$(Q)$(PYTHON) $(SRCDIR)/$(CURDIR)/make_adf.py --late $< $@
+
+%rule_makedirs dirs="$(BOOTCHIPFREE_OBJDIR) $(BOOTCHIPFREE_ADFDIR)"
+
+#MM
+clean ::
+	-$(RM) $(BOOTCHIPFREE_ADF) $(BOOTCHIPFREE_LATE_ADF) $(BOOTCHIPFREE_OBJDIR)
+
+%common
