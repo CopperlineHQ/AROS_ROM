@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2011, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc: Create a new task, improved version
 */
@@ -12,6 +12,7 @@
 
 #include "exec_debug.h"
 #include "exec_util.h"
+#include <taskstack_platform.h>
 
 struct newMemList
 {
@@ -26,7 +27,7 @@ static const struct newMemList MemTemplate =
     2,
     {
         {{MEMF_CLEAR|MEMF_PUBLIC}, sizeof(struct Task)   }, /* Task descriptor itself */
-        {{MEMF_CLEAR            }, AROS_STACKSIZE        }, /* Task's stack           */
+        {{TASK_STACK_MEMFLAGS   }, AROS_STACKSIZE        }, /* Task's stack           */
         {{MEMF_CLEAR|MEMF_PUBLIC}, 0                     }, /* Task name              */
         {{MEMF_PUBLIC           }, sizeof(struct MsgPort)}  /* Task's MsgPort         */
     }

@@ -1047,7 +1047,10 @@ void exec_boot(ULONG *membanks, ULONG *cpupcr)
         const ULONG entries = size / sizeof(IPTR);
         IPTR *usp;
 
-        usp = AllocMem(size, MEMF_PUBLIC);
+        /* Only the CPU uses this stack. Take it from the top of RAM, below
+         * the supervisor stack, so that Chip RAM above Kickstart's own
+         * boot-time use stays free when a bootblock runs on this task. */
+        usp = AllocMem(size, MEMF_PUBLIC | MEMF_REVERSE);
         if (usp == NULL) {
             DEBUGPUTS(("PANIC! Can't allocate a new stack for Exec!\n"));
             Early_Alert(CODE_ALLOC_FAIL);
