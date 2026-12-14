@@ -102,6 +102,118 @@ static BOOL test_failed_flip(struct Screen *screen)
            ReadPixel(&screen->RastPort, 25, 30) == 1;
 }
 
+static BOOL wait_message(struct MsgPort *port)
+{
+    unsigned int frame;
+
+    for (frame = 0; frame < 50; ++frame)
+    {
+        if (GetMsg(port))
+            return TRUE;
+        WaitTOF();
+    }
+    return FALSE;
+}
+
+/* A flip the display cannot show fails as a whole: the screen keeps its
+ * BitMap and no message arrives, so a retry cannot queue one twice. */
+static BOOL test_failed_buffer_flip(struct Screen *screen)
+{
+    struct ViewPort *vp = &screen->ViewPort;
+    struct BitMap *original = vp->RasInfo->BitMap;
+    struct BitMap *drawn = screen->RastPort.BitMap;
+    struct BitMap invalid = *original;
+    struct MsgPort *port = CreateMsgPort();
+    struct DBufInfo *db = port ? AllocDBufInfo(vp) : NULL;
+    struct ScreenBuffer *rejected = NULL;
+    BOOL direct = FALSE, intuition = FALSE;
+
+    invalid.Depth = 0;
+    if (db)
+    {
+        db->dbi_SafeMessage.mn_ReplyPort = port;
+        db->dbi_DispMessage.mn_ReplyPort = port;
+        ChangeVPBitMap(vp, &invalid, db);
+        WaitTOF();
+        WaitTOF();
+        direct = vp->RasInfo->BitMap == original && !GetMsg(port);
+        while (GetMsg(port))
+            ;
+        rejected = AllocScreenBuffer(screen, &invalid, 0);
+    }
+    if (rejected)
+    {
+        BOOL refused;
+
+        rejected->sb_DBufInfo->dbi_SafeMessage.mn_ReplyPort = port;
+        rejected->sb_DBufInfo->dbi_DispMessage.mn_ReplyPort = port;
+        refused = !ChangeScreenBuffer(screen, rejected);
+        WaitTOF();
+        WaitTOF();
+        intuition = refused && vp->RasInfo->BitMap == original &&
+            screen->RastPort.BitMap == drawn && !GetMsg(port) &&
+            ReadPixel(&screen->RastPort, 25, 30) == 1;
+        while (GetMsg(port))
+            ;
+        FreeScreenBuffer(screen, rejected);
+    }
+    if (db)
+        FreeDBufInfo(db);
+    DeleteMsgPort(port);
+    bug("PLANAR SCREEN FAILED FLIP: ChangeVPBitMap %ld, ChangeScreenBuffer %ld\n",
+        (LONG)direct, (LONG)intuition);
+    return direct && intuition;
+}
+
+/* FreeScreenBuffer() must not wait for a restore that fails, nor free the
+ * BitMap the display still shows. */
+static BOOL test_failed_restore(struct Screen *screen)
+{
+    struct ScreenBuffer *original = AllocScreenBuffer(screen, NULL, SB_SCREEN_BITMAP);
+    struct ScreenBuffer *other = AllocScreenBuffer(screen, NULL, SB_COPY_BITMAP);
+    struct MsgPort *port = CreateMsgPort();
+    struct BitMap *shown = NULL;
+    BOOL flipped = FALSE, kept = FALSE, restored = FALSE;
+
+    if (original && other && port)
+    {
+        other->sb_DBufInfo->dbi_SafeMessage.mn_ReplyPort = port;
+        original->sb_DBufInfo->dbi_SafeMessage.mn_ReplyPort = port;
+        flipped = ChangeScreenBuffer(screen, other) && wait_message(port);
+    }
+    if (flipped)
+    {
+        struct BitMap *own = original->sb_BitMap;
+        UBYTE depth = own->Depth;
+        ULONG plane, before;
+
+        shown = other->sb_BitMap;
+        plane = (ULONG)shown->BytesPerRow * shown->Rows;
+        /* The screen's own BitMap is off the display now. Make the display
+         * reject it, as when MakeVPort() runs out of memory. */
+        own->Depth = 0;
+        before = AvailMem(MEMF_CHIP);
+        FreeScreenBuffer(screen, other);
+        other = NULL;
+        kept = AvailMem(MEMF_CHIP) < before + plane;
+        own->Depth = depth;
+        kept = kept && screen->ViewPort.RasInfo->BitMap == shown &&
+            screen->RastPort.BitMap == shown;
+        restored = ChangeScreenBuffer(screen, original) && wait_message(port);
+    }
+    /* FreeScreenBuffer() left the BitMap it could not take off the display. */
+    if (kept && restored)
+        FreeBitMap(shown);
+    if (other)
+        FreeScreenBuffer(screen, other);
+    if (original)
+        FreeScreenBuffer(screen, original);
+    DeleteMsgPort(port);
+    bug("PLANAR SCREEN FAILED RESTORE: flipped %ld, kept %ld, restored %ld\n",
+        (LONG)flipped, (LONG)kept, (LONG)restored);
+    return flipped && kept && restored;
+}
+
 static BOOL test_native_buffers(struct Screen *screen)
 {
     struct ScreenBuffer *original = AllocScreenBuffer(screen, NULL, SB_SCREEN_BITMAP);
@@ -396,7 +508,14 @@ int main(int argc, char **argv)
         (native_bitmap(native->RastPort.BitMap) && !IS_HIDD_BM(native->RastPort.BitMap)) :
         test_shared_pen_indices(native));
     BOOL color = !require_plain || (drawing && test_plain_color(native));
-    BOOL failed_flip = !require_plain || !shared || test_failed_flip(native);
+    BOOL failed_flip = TRUE;
+    if (require_plain && shared)
+    {
+        /* Run every case, in order, so the log shows each result. */
+        failed_flip = test_failed_flip(native);
+        failed_flip = test_failed_buffer_flip(native) && failed_flip;
+        failed_flip = test_failed_restore(native) && failed_flip;
+    }
     BOOL buffers = drawing && test_native_buffers(native);
     BOOL rtg = !require_rtg || (drawing && test_rtg(native));
 

@@ -41,6 +41,9 @@
     RESULT
 
     NOTES
+        If the ViewPort cannot be rebuilt with the new BitMap, it keeps the
+        old one and no messages are sent: neither BitMap changed state.
+        Intuition's ChangeScreenBuffer() then reports failure.
 
     EXAMPLE
 
@@ -52,6 +55,7 @@
 
     HISTORY
         14-Dec-26 Restore the previous bitmap if MakeVPort fails.
+        14-Dec-26 Send no messages if MakeVPort fails.
 
 
 ******************************************************************************/
@@ -69,12 +73,11 @@
     vp->RasInfo->BitMap = bm;
     if (MakeVPort(GfxBase->ActiView, vp) != MVP_OK)
     {
+        /* Nothing was flipped, so nothing became safe or displayed. A reply
+         * would also queue messages that the caller of a failed
+         * ChangeScreenBuffer() does not wait for, and a retry would queue
+         * them again. */
         vp->RasInfo->BitMap = oldbm;
-        if (db)
-        {
-            ReplyMsg(&db->dbi_SafeMessage);
-            ReplyMsg(&db->dbi_DispMessage);
-        }
         return;
     }
 
