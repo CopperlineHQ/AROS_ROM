@@ -1,0 +1,15 @@
+Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+Build test-devices-cd-placement or test-devices-cd-placement-quick under
+the native Amiga CD device test group. The result is devices/cd/cdplacement
+in the developer tests directory.
+
+Copy cdplacement to the root of a bootable ISO with Rock Ridge filenames.
+Put the single line CD0:cdplacement in S/Startup-Sequence. Cold boot the
+disc on a stock 2 MiB CD32 with no Fast RAM. Running from a Workbench
+session would introduce other allocations in the range being tested.
+
+The test requests the same fixed address and size as the Beavers loader
+while the CD filesystem, program and command stack are live. It releases
+the block immediately on success. Expect "CD placement PASS" on the debug
+output and return code 0. Failure prints "CD placement FAIL" and returns 20.
