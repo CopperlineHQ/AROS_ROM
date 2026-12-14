@@ -1,0 +1,17 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+
+#MM- test-host : test-host-graphics
+#MM- test-host-quick : test-host-graphics-quick
+#MM- test-host-graphics : test-graphics-dbuf
+#MM- test-host-graphics-quick : test-graphics-dbuf-quick
+
+#MM
+test-graphics-dbuf:
+	$(PYTHON) $(SRCDIR)/$(CURDIR)/host_test.py --cc "$(HOST_CC)"
+
+#MM
+test-graphics-dbuf-quick: test-graphics-dbuf
+
+%common

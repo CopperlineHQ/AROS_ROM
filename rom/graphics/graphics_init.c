@@ -207,9 +207,20 @@ AROS_INTH1(TOF_VBlank, struct GfxBase *, GfxBase)
 
 void internal_QueueDBufInfo(struct DBufInfo *db, struct GfxBase *GfxBase)
 {
+    struct DBufInfo *pending;
+
     Disable();
+    /* A second flip before VBlank shares the same pair of replies.
+     * Reinserting a pending buffer would make the list circular. */
+    pending = PrivGBase(GfxBase)->dbuf_pending;
+    while (pending && pending != db)
+        pending = pending->dbi_Link1;
+
     db->dbi_Count1 = GfxBase->VBCounter + 1;
-    db->dbi_Link1 = PrivGBase(GfxBase)->dbuf_pending;
-    PrivGBase(GfxBase)->dbuf_pending = db;
+    if (!pending)
+    {
+        db->dbi_Link1 = PrivGBase(GfxBase)->dbuf_pending;
+        PrivGBase(GfxBase)->dbuf_pending = db;
+    }
     Enable();
 }

@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2001, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc:
 */
@@ -45,13 +45,35 @@
     INTERNALS
 
     HISTORY
+        14-Dec-26 Cancel pending vertical blank replies before freeing db.
 
 ******************************************************************************/
 
 {
     AROS_LIBFUNC_INIT
 
-    if(db == NULL) return;
+    struct DBufInfo *current, *previous = NULL;
+
+    if (!db)
+        return;
+
+    /* ChangeVPBitMap may still have both embedded messages queued for
+     * the next vertical blank when a player stops mid-frame. */
+    Disable();
+    current = PrivGBase(GfxBase)->dbuf_pending;
+    while (current && current != db)
+    {
+        previous = current;
+        current = current->dbi_Link1;
+    }
+    if (current)
+    {
+        if (previous)
+            previous->dbi_Link1 = db->dbi_Link1;
+        else
+            PrivGBase(GfxBase)->dbuf_pending = db->dbi_Link1;
+    }
+    Enable();
 
     FreeMem(db, sizeof(struct DBufInfo));
 
