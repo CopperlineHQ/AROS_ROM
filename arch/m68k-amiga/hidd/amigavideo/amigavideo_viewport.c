@@ -808,7 +808,8 @@ static BOOL CopyPlanar(APTR context, struct BitMap *src, struct BitMap *dst,
         src = dst;
     }
     if (stencil)
-        return blit_copybox_mask(context, src, dst, sx, sy, width, height, dx, dy, mode, stencil);
+        return blit_mask_supported(mode, stencil) &&
+            blit_copybox_mask(context, src, dst, sx, sy, width, height, dx, dy, mode, stencil);
     return blit_copybox(context, src, dst, sx, sy, width, height, dx, dy, mode, mask);
 }
 

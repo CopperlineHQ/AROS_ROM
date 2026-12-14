@@ -379,12 +379,10 @@ BOOL AmigaVideoCl__Hidd_Gfx__CopyBoxMasked(OOP_Class *cl, OOP_Object *o, struct 
        bitmaps. Keep unsupported modes, partial plane masks and non-Chip mask
        buffers on the superclass path. Copy and Or here both request masked
        replacement (0xc0 and 0xe0 in BltMaskBitMapRastPort). */
-    if (srcpbm && dstpbm &&
-        (mode == vHidd_GC_DrawMode_Copy || mode == vHidd_GC_DrawMode_Or) &&
+    if (srcpbm && dstpbm && blit_mask_supported(mode, msg->mask) &&
         srcpbm->Depth == dstpbm->Depth && srcpbm->Depth <= 8 &&
         (GC_COLMASK(msg->gc) & ((1UL << srcpbm->Depth) - 1)) ==
-            ((1UL << srcpbm->Depth) - 1) &&
-        msg->mask && (TypeOfMem(msg->mask) & MEMF_CHIP)) {
+            ((1UL << srcpbm->Depth) - 1)) {
         ok = blit_copybox_mask(csd, srcpbm, dstpbm, msg->srcX, msg->srcY,
                               msg->width, msg->height, msg->destX, msg->destY,
                               mode, msg->mask);
