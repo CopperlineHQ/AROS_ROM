@@ -562,7 +562,8 @@ end:
  * packet is the one SystemTagList() sends for CLI_BOOT. Its reply uses a
  * private port because the shell does further DOS I/O after replying it.
  */
-LONG internal_RunBootShell(BPTR shellseg, BPTR sis, BPTR sos, BPTR script, struct DosLibrary *DOSBase)
+LONG internal_RunBootShell(APTR entry, BPTR sis, BPTR sos, BPTR script, BOOL lazy_console,
+    APTR window, struct DosLibrary *DOSBase)
 {
     struct Process *me = (struct Process *)FindTask(NULL);
     struct DosPacket *dp;
@@ -570,7 +571,7 @@ LONG internal_RunBootShell(BPTR shellseg, BPTR sis, BPTR sos, BPTR script, struc
     struct MsgPort *replyport;
     BPTR currdir = BNULL;
     BPTR olddir;
-    APTR oldReturnAddr;
+    APTR oldReturnAddr, oldWindow;
     STRPTR oldName;
     LONG rc = -1;
 
@@ -603,6 +604,8 @@ LONG internal_RunBootShell(BPTR shellseg, BPTR sis, BPTR sos, BPTR script, struc
         dp->dp_Arg5 = (IPTR)currdir;
         dp->dp_Arg6 = 1;
         dp->dp_Arg7 = (IPTR)ea;         /* freed by CliInitRun() */
+        if (lazy_console)
+            ea->ea_Flags |= EAF_AUTOCONSOLE;
         ea = NULL;
         currdir = BNULL;                /* handed to CliInitRun() */
 
@@ -615,9 +618,12 @@ LONG internal_RunBootShell(BPTR shellseg, BPTR sis, BPTR sos, BPTR script, struc
             UnLock(olddir);
 
         oldReturnAddr = me->pr_ReturnAddr;
+        oldWindow = me->pr_WindowPtr;
+        me->pr_WindowPtr = window;
         oldName = me->pr_Task.tc_Node.ln_Name;
         me->pr_Task.tc_Node.ln_Name = "Initial CLI";
-        CallEntry((STRPTR)dp, 0, (LONG_FUNC)((BPTR *)BADDR(shellseg) + 1), me);
+        CallEntry((STRPTR)dp, 0, (LONG_FUNC)entry, me);
+        me->pr_WindowPtr = oldWindow;
         me->pr_ReturnAddr = oldReturnAddr;
         me->pr_Task.tc_Node.ln_Name = oldName;
 

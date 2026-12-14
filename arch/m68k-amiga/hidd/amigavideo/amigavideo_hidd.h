@@ -1,6 +1,8 @@
 #ifndef AMIGAVIDEO_HIDD_H
 #define AMIGAVIDEO_HIDD_H
 
+/* Copyright (C) 2026, The AROS Development Team. All rights reserved. */
+
 #include <exec/libraries.h>
 #include <oop/oop.h>
 #include <exec/semaphores.h>
@@ -15,13 +17,6 @@
 struct amigagfx_data
 {
     struct MinList              bitmaps;		/* Currently shown bitmap objects       */
-    OOP_Object                  *compositor;
-#if USE_FAST_BMSTACKCHANGE
-    OOP_MethodFunc         bmstackchange;
-    OOP_Class 	          *bmstackchange_Class;
-#endif
 };
-
-void AmigaVideo_ParseCopperlist(struct amigavideo_staticdata *, struct amigabm_data *, struct CopList  *);
 
 #endif /* AMIGAVIDEO_HIDD_H */

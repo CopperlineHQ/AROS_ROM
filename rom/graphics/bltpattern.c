@@ -10,6 +10,7 @@
 
 #include "graphics_intern.h"
 #include "gfxfuncsupport.h"
+#include "gfxplanar.h"
 
 /****************************************************************************************/
 
@@ -25,6 +26,27 @@ struct bp_render_data {
     UBYTE            invertpattern;
     struct RastPort *rp;
 };
+
+static BOOL bltpattern_planar(APTR data, WORD srcx, WORD srcy, struct BitMap *bitmap,
+                              OOP_Object *gc, const struct Rectangle *rect,
+                              const struct NativePlanarOps *planar)
+{
+    const struct bp_render_data *bprd = data;
+    WORD y = (srcy + bprd->rendery1) % bprd->patternheight;
+    struct pHidd_BitMap_PutPattern request = {
+        .gc = gc, .pattern = bprd->pattern,
+        .patternsrcx = (srcx + bprd->renderx1) & 15,
+        .patternsrcy = y < 0 ? y + bprd->patternheight : y,
+        .patternheight = bprd->patternheight, .patterndepth = bprd->patterndepth,
+        .invertpattern = bprd->invertpattern,
+        .mask = bprd->mask ? bprd->mask + bprd->maskmodulo * srcy : NULL,
+        .maskmodulo = bprd->maskmodulo, .masksrcx = srcx,
+        .x = rect->MinX, .y = rect->MinY,
+        .width = rect->MaxX - rect->MinX + 1, .height = rect->MaxY - rect->MinY + 1
+    };
+
+    return planar->pattern(planar->context, bitmap, &request);
+}
 
 static ULONG bltpattern_render(APTR bpr_data, WORD srcx, WORD srcy,
                                OOP_Object *dstbm_obj, OOP_Object *dst_gc,
@@ -94,6 +116,7 @@ static ULONG bltpattern_render(APTR bpr_data, WORD srcx, WORD srcy,
     INTERNALS
 
     HISTORY
+        14-Dec-26 Render patterns directly on supported planar bitmaps.
         27-11-96    digulla automatically created from
                             graphics_lib.fd and clib/graphics_protos.h
 
@@ -180,8 +203,8 @@ static ULONG bltpattern_render(APTR bpr_data, WORD srcx, WORD srcy,
             rr.MaxX = xMax;
             rr.MaxY = yMax;
 
-            do_render_func(rp, NULL, &rr, bltpattern_render, &bprd,
-                           TRUE, FALSE, GfxBase);
+            do_render_planar(rp, NULL, &rr, bltpattern_render, bltpattern_planar,
+                              &bprd, GetDriverData(rp, GfxBase), TRUE, FALSE, GfxBase);
         }
     } else {
         if(mask) {

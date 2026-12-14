@@ -73,16 +73,22 @@ static UBYTE popcount(IPTR x);
  *
  *                                Jason S. McMullan <jason.mcmullan@gmail.com>
  */
-static inline void CalcScreenResolution(Point *res, const struct MonitorSpec *mspc,
-                                        OOP_Object *sync, struct GfxBase *GfxBase)
+static inline void ModeResolution(Point *res, IPTR width, IPTR height,
+                                  LONG ratioh, LONG ratiov)
+{
+    res->x = (1280 * 11 * ratioh / width) >> RATIO_FIXEDPART;
+    res->y = (1024 * 11 * ratiov / height) >> RATIO_FIXEDPART;
+}
+
+static void CalcScreenResolution(Point *res, const struct MonitorSpec *mspc,
+                                 OOP_Object *sync, struct GfxBase *GfxBase)
 {
     IPTR width, height;
 
     OOP_GetAttr(sync, aHidd_Sync_HDisp, &width);
     OOP_GetAttr(sync, aHidd_Sync_VDisp, &height);
 
-    res->x = (1280 * 11 * mspc->ratioh / width) >> RATIO_FIXEDPART;
-    res->y = (1024 * 11 * mspc->ratiov / height) >> RATIO_FIXEDPART;
+    ModeResolution(res, width, height, mspc->ratioh, mspc->ratiov);
 }
 
 /*****************************************************************************
@@ -135,6 +141,7 @@ static inline void CalcScreenResolution(Point *res, const struct MonitorSpec *ms
         changing the code.
 
     HISTORY
+        14-Dec-26 Query fixed modes without creating a Sync object.
 
 ******************************************************************************/
 {
@@ -146,6 +153,8 @@ static inline void CalcScreenResolution(Point *res, const struct MonitorSpec *ms
     HIDDT_ModeID        hiddmode;
     struct monitor_displaydata *mdd;
     struct HIDD_ModeProperties HIDDProps = {0};
+    struct HIDD_FixedModeInfo fixed;
+    BOOL fixed_mode;
     IPTR maxdwidth, maxdheight;
 
     if(NULL == handle) {
@@ -167,8 +176,14 @@ static inline void CalcScreenResolution(Point *res, const struct MonitorSpec *ms
     mdd      = (struct monitor_displaydata *)DIH(handle)->drv;
     hiddmode = DIH(handle)->id;
 
-    /* Get mode info from the HIDD */
-    if(!HIDD_DMEnum_GetMode(mdd->mdisplay.display_dmenum, hiddmode, &sync, &pf)) {
+    /* A fixed chipset mode needs a Sync object only when its MonitorSpec is
+     * requested. Other drivers can keep describing modes through GetMode. */
+    fixed_mode = tagID != DTAG_MNTR &&
+        HIDD_DMEnum_DescribeFixedMode(mdd->mdisplay.display_dmenum, hiddmode, &fixed,
+                                     tagID == DTAG_NAME);
+    if (fixed_mode)
+        pf = fixed.pixel_format;
+    else if (!HIDD_DMEnum_GetMode(mdd->mdisplay.display_dmenum, hiddmode, &sync, &pf)) {
         D(bug("NO VALID MODE PASSED TO GetDisplayInfoData() !!!\n"));
         return 0;
     }
@@ -191,8 +206,13 @@ static inline void CalcScreenResolution(Point *res, const struct MonitorSpec *ms
 
     qh->Length    = (structsize + (DLONGSZ - 1)) / DLONGSZ;
 
-    OOP_GetAttr(sync, aHidd_Sync_HDispMax,   &maxdwidth);
-    OOP_GetAttr(sync, aHidd_Sync_VDispMax,   &maxdheight);
+    if (fixed_mode) {
+        maxdwidth = fixed.max_display_width;
+        maxdheight = fixed.max_display_height;
+    } else {
+        OOP_GetAttr(sync, aHidd_Sync_HDispMax, &maxdwidth);
+        OOP_GetAttr(sync, aHidd_Sync_VDispMax, &maxdheight);
+    }
 
     switch(tagID) {
     case DTAG_DISP: {
@@ -258,10 +278,14 @@ static inline void CalcScreenResolution(Point *res, const struct MonitorSpec *ms
         di->PaletteRange = (val > 65535) ? 65535 : val;
 
         /* Display resolution in ticks */
-        OOP_GetAttr(sync, aHidd_Sync_MonitorSpec, (IPTR *)&ms);
-        CalcScreenResolution(&di->Resolution, ms, sync, GfxBase);
-
-        OOP_GetAttr(sync, aHidd_Sync_PixelClock, &val);
+        if (fixed_mode) {
+            ModeResolution(&di->Resolution, fixed.width, fixed.height, RATIO_UNITY, RATIO_UNITY);
+            val = fixed.pixel_clock;
+        } else {
+            OOP_GetAttr(sync, aHidd_Sync_MonitorSpec, (IPTR *)&ms);
+            CalcScreenResolution(&di->Resolution, ms, sync, GfxBase);
+            OOP_GetAttr(sync, aHidd_Sync_PixelClock, &val);
+        }
         if(val)
             di->PixelSpeed = 1000000000 / val;
 
@@ -293,12 +317,21 @@ static inline void CalcScreenResolution(Point *res, const struct MonitorSpec *ms
         IPTR minwidth, minheight;
 
         OOP_GetAttr(pf,   aHidd_PixFmt_Depth, &depth);
-        OOP_GetAttr(sync, aHidd_Sync_HDisp,   &width);
-        OOP_GetAttr(sync, aHidd_Sync_VDisp,   &height);
-        OOP_GetAttr(sync, aHidd_Sync_HMin,   &minwidth);
-        OOP_GetAttr(sync, aHidd_Sync_VMin,   &minheight);
-        OOP_GetAttr(sync, aHidd_Sync_HMax,   &maxwidth);
-        OOP_GetAttr(sync, aHidd_Sync_VMax,   &maxheight);
+        if (fixed_mode) {
+            width = fixed.width;
+            height = fixed.height;
+            minwidth = fixed.min_raster_width;
+            minheight = fixed.min_raster_height;
+            maxwidth = fixed.max_raster_width;
+            maxheight = fixed.max_raster_height;
+        } else {
+            OOP_GetAttr(sync, aHidd_Sync_HDisp, &width);
+            OOP_GetAttr(sync, aHidd_Sync_VDisp, &height);
+            OOP_GetAttr(sync, aHidd_Sync_HMin, &minwidth);
+            OOP_GetAttr(sync, aHidd_Sync_VMin, &minheight);
+            OOP_GetAttr(sync, aHidd_Sync_HMax, &maxwidth);
+            OOP_GetAttr(sync, aHidd_Sync_VMax, &maxheight);
+        }
 
         di = (struct DimensionInfo *)qh;
         di->MaxDepth = depth;
@@ -409,15 +442,19 @@ static inline void CalcScreenResolution(Point *res, const struct MonitorSpec *ms
     }
 
     case DTAG_NAME: {
-        struct NameInfo *ni;
+        struct NameInfo *ni = (struct NameInfo *)qh;
         IPTR depth, stdpixfmt;
         STRPTR sync_description;
+
+        if (fixed_mode) {
+            strncpy(ni->Name, fixed.name, DISPLAYNAMELEN - 1);
+            break;
+        }
 
         OOP_GetAttr(pf, aHidd_PixFmt_Depth, &depth);
         OOP_GetAttr(pf, aHidd_PixFmt_StdPixFmt, &stdpixfmt);
 
         OOP_GetAttr(sync, aHidd_Sync_Description, (IPTR *)&sync_description);
-        ni = (struct NameInfo *)qh;
 
         if(sync_description && sync_description[0] &&
                 (IS_REAL_STDPIXFMT(stdpixfmt) || (stdpixfmt == vHidd_StdPixFmt_Unknown))) {

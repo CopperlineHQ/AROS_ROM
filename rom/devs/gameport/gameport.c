@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2025, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc: Gameport device
 */
@@ -38,6 +38,7 @@
 #endif
 
 #include LC_LIBDEFS_FILE
+#include <input_platform.h>
 
 #define DCB(x)
 
@@ -156,6 +157,53 @@ static int GM_UNIQUENAME(init)(LIBBASETYPEPTR GPBase)
 
 /****************************************************************************************/
 
+static void NativeMouseEvent(APTR context, APTR event)
+{
+    mouseCallback(context, event);
+}
+
+static BOOL OpenMouseHidd(struct GameportBase *GPBase)
+{
+    struct Library *OOPBase;
+    BOOL ready = FALSE;
+
+    if (GPBase->gp_MouseHiddBase)
+        return TRUE;
+
+    OOPBase = OpenLibrary("oop.library", 0);
+    if (!OOPBase)
+        return FALSE;
+
+    HiddInputAB = OOP_ObtainAttrBase(IID_Hidd_Input);
+    if (HiddInputAB)
+    {
+        if (!HiddMouseAB)
+            HiddMouseAB = OOP_ObtainAttrBase(IID_Hidd_Mouse);
+        if (HiddMouseAB)
+        {
+            GPBase->gp_MouseHiddBase = OpenLibrary("mouse.hidd", 0);
+            if (GPBase->gp_MouseHiddBase)
+            {
+                struct TagItem tags[] = {
+                    { aHidd_Input_IrqHandler, (IPTR)mouseCallback },
+                    { aHidd_Input_IrqHandlerData, (IPTR)GPBase },
+                    { TAG_DONE, 0 }
+                };
+                GPBase->gp_Hidd = OOP_NewObject(NULL, CLID_Hidd_Mouse, tags);
+                ready = GPBase->gp_Hidd != NULL;
+                if (!ready)
+                {
+                    CloseLibrary(GPBase->gp_MouseHiddBase);
+                    GPBase->gp_MouseHiddBase = NULL;
+                }
+            }
+        }
+        OOP_ReleaseAttrBase(IID_Hidd_Input);
+    }
+    CloseLibrary(OOPBase);
+    return ready;
+}
+
 static int GM_UNIQUENAME(open)
 (
     LIBBASETYPEPTR GPBase,
@@ -164,7 +212,7 @@ static int GM_UNIQUENAME(open)
     ULONG flags
 )
 {
-    struct Library *OOPBase;
+    enum InputBackendResult backend;
 
     /* Erroneous unit? */
     if (unitnum > GP_MAXUNIT)
@@ -205,75 +253,13 @@ static int GM_UNIQUENAME(open)
 
     gpUn->gpu_unitNum = unitnum;
         
-    OOPBase = OpenLibrary("oop.library", 0);
-    if (!OOPBase) {
+    backend = OpenPlatformInput(TRUE, NativeMouseEvent, GPBase, SysBase);
+    if (backend == INPUT_BACKEND_FAILED || (backend == INPUT_BACKEND_HIDD && !OpenMouseHidd(GPBase)))
+    {
+        FreeMem(ioreq->io_Unit, sizeof(GPUnit));
+        ioreq->io_Unit = NULL;
         ioreq->io_Error = IOERR_OPENFAIL;
         return FALSE;
-    }
-
-    if (!HiddInputAB)
-    {
-        HiddInputAB = OOP_ObtainAttrBase(IID_Hidd_Input);
-
-        if (!HiddInputAB)
-        {
-            ioreq->io_Error = IOERR_OPENFAIL;
-            CloseLibrary(OOPBase);
-            D(bug("[GamePort] %s: Could not get inputhidd attrbase\n", __func__));
-
-            return FALSE;
-        }
-    }
-
-    if (!HiddMouseAB)
-    {
-        HiddMouseAB = OOP_ObtainAttrBase(IID_Hidd_Mouse);
-
-        if (!HiddMouseAB)
-        {
-            ioreq->io_Error = IOERR_OPENFAIL;
-            OOP_ReleaseAttrBase(IID_Hidd_Input);
-            CloseLibrary(OOPBase);
-            D(bug("[GamePort] %s: Could not get mousehidd attrbase\n", __func__));
-
-            return FALSE;
-        }
-    }
-
-    D(bug("[GamePort] %s: Attrbase: %x\n", __func__, HiddMouseAB));
-        
-/******* nlorentz: End of stuff added by me ********/
-
-    if(!GPBase->gp_MouseHiddBase)
-    {
-        GPBase->gp_MouseHiddBase = OpenLibrary("mouse.hidd", 0);
-
-        /* Install our own mouse handler if opened for the first time */
-        if(GPBase->gp_MouseHiddBase) {
-            struct TagItem tags[] = {
-                { aHidd_Input_IrqHandler,       (IPTR)mouseCallback },
-                { aHidd_Input_IrqHandlerData,   (IPTR)GPBase        },
-                { TAG_DONE                                          }
-            };
-
-            GPBase->gp_Hidd = OOP_NewObject(NULL, CLID_Hidd_Mouse, tags);
-            D(bug("[GamePort] %s: mouse HIDD object 0x%p\n", __func__, GPBase->gp_Hidd));
-            if(!GPBase->gp_Hidd)
-            {
-                CloseLibrary(GPBase->gp_MouseHiddBase);
-                GPBase->gp_MouseHiddBase = NULL; /* Do cleanup below. */
-            }
-        }
-
-    }
-    OOP_ReleaseAttrBase(IID_Hidd_Input);
-    CloseLibrary(OOPBase);
-
-    if(!GPBase->gp_MouseHiddBase)
-    {
-        ioreq->io_Error = IOERR_OPENFAIL;
-        return FALSE;
-        /* TODO: Clean up. */
     }
 
     return TRUE;

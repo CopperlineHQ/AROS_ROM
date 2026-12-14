@@ -383,6 +383,7 @@ OOP_Object *Display__Root__New(OOP_Class *cl, OOP_Object *o, struct pRoot_New *m
     };
     OOP_Class *dmenumclass = NULL;
     OOP_Class *compositorclass = NULL;
+    BOOL driver_composes = FALSE;
 
     o = (OOP_Object *)OOP_DoSuperMethod(cl, o, (OOP_Msg)&supermsg);
     if (o)
@@ -428,6 +429,9 @@ OOP_Object *Display__Root__New(OOP_Class *cl, OOP_Object *o, struct pRoot_New *m
                 break;
             case aoHidd_Display_CompositorClass:
                 compositorclass = (OOP_Class *)tag->ti_Data;
+                break;
+            case aoHidd_Display_DriverComposesViewPorts:
+                driver_composes = tag->ti_Data != 0;
                 break;
             case aoHidd_Display_ConnectorType:
                 data->connectortype = tag->ti_Data;
@@ -476,12 +480,13 @@ OOP_Object *Display__Root__New(OOP_Class *cl, OOP_Object *o, struct pRoot_New *m
             return NULL;
         }
 
-        /*
-         * Every display owns a compositor. It decides what is scanned out when
-         * the driver does not compose in hardware (see ComposeViewPorts). The
-         * driver may supply its own policy class; the base class composes in
-         * software and passes a single full-display bitmap straight through.
-         */
+        /* A driver that always presents the viewport chain also owns its
+         * display policy. Other displays use a compositor for scan-out. */
+        if (driver_composes)
+        {
+            DMEnum__Internal__DisableSoftwareModes(CSD(cl)->dmenumclass, data->dmenum);
+        }
+        else
         {
             struct TagItem comptags[] =
             {

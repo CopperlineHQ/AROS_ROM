@@ -138,7 +138,7 @@ static VOID pointsprite(struct amigavideo_staticdata *csd, UWORD *spritept, UWOR
         return;
     if (visible) {
         struct amigabm_data *bm;
-        ForeachNode(csd->compositedbms, bm)
+        ForeachNode(&csd->compositedbms, bm)
         {
             /* A scrolled screen (negative topedge) starts its display band at the top */
             WORD bmtop = bm->topedge < 0 ? 0 : bm->topedge;
@@ -365,8 +365,7 @@ static BOOL copperchangedanger(struct amigabm_data *bm)
 VOID commitcopperchanges(struct amigavideo_staticdata *csd,
                          struct amigabm_data *bm, BOOL wait_for_safe)
 {
-    BOOL topmost = csd->compositedbms != NULL &&
-        (void *)bm == (void *)csd->compositedbms->lh_Head;
+    BOOL topmost = (void *)bm == (void *)csd->compositedbms.lh_Head;
 
     for (;;)
     {
@@ -535,16 +534,56 @@ VOID setcopperscroll(struct amigavideo_staticdata *csd, struct amigabm_data *bm,
     }
 }
 
-UWORD get_copper_list_length(struct amigavideo_staticdata *csd, UBYTE depth)
+static UWORD bitmap_palette_colors(struct amigavideo_staticdata *csd, const struct amigabm_data *bm)
 {
-    UWORD v;
+    UWORD colors = 1U << bm->depth;
 
-    if (csd->aga && csd->aga_enabled) {
-        v = 1000 + ((1 << depth) + 1 + (1 << depth) / 32 + 1) * 2;
-    } else {
-        v = 1000;
+    /* The viewport also programs the default sprite colors. */
+    if (colors < 16 + 4)
+        colors = 16 + 4;
+    if (bm->res == 2 && !csd->aga)
+        colors = 32; /* ECS scrambled superhires */
+    if (colors > 32 && (bm->modeid & EXTRAHALFBRITE_KEY))
+        colors = 32;
+    if (bm->modeid & HAM_KEY)
+        colors = bm->depth <= 6 ? 16 + 4 : 64;
+
+    return colors;
+}
+
+UWORD bitmap_copper_capacity(struct amigavideo_staticdata *csd, const struct amigabm_data *bm,
+                            const struct CopList *user)
+{
+    ULONG colors = bitmap_palette_colors(csd, bm);
+    /* A mode can enable AGA as it is prepared. Reserve for the chipset
+     * that can emit the larger palette, even if it is currently disabled. */
+    BOOL aga = csd->aga;
+    /* Initial wait, display controls, bitplane pointers, and the link tail. */
+    ULONG count = 11 + (csd->ecs_denise ? 2 : 0) + bm->depth * 2 + COPPER_LINK_INSNS;
+
+    if (aga)
+        count += 2 * (colors + (colors + 31) / 32) + 3;
+    else
+        count += colors;
+
+    if (user)
+    {
+        ULONG depth_colors = 1UL << bm->depth;
+        ULONG previous_capacity = 500 + (aga ? depth_colors + depth_colors / 32 + 2 : 0);
+
+        /* Reserve a beam wrap WAIT and the source instructions, while
+         * retaining the old headroom for applications that edit the list. */
+        count++;
+        for (; user; user = user->Next)
+        {
+            if (user->Count < 0 || count + user->Count > 32767)
+                return 0;
+            count += user->Count;
+        }
+        if (count < previous_capacity)
+            count = previous_capacity;
     }
-    return v * 2;
+    return count;
 }
 
 VOID updatebmbplcon(struct amigavideo_staticdata *csd, struct amigabm_data *bm, struct copper2data *c2d)
@@ -618,22 +657,7 @@ UWORD *populatebmcopperlist(struct amigavideo_staticdata *csd, struct amigabm_da
     COPPEROUT(c, 0x01fe, 0xfffe)
     COPPEROUT(c, 0xffff, 0xfffe)
 
-    bm->use_colors = 1 << bm->depth;
-
-    // need to update sprite colors
-    if (bm->use_colors < 16 + 4)
-        bm->use_colors = 16 + 4;
-    if (bm->res == 2 && !csd->aga)
-        bm->use_colors = 32; /* ECS "scrambled" superhires */
-    
-    if (bm->use_colors > 32 && (bm->modeid & EXTRAHALFBRITE_KEY))
-        bm->use_colors = 32;
-    if (bm->modeid & HAM_KEY) {
-        if (bm->depth <= 6)
-            bm->use_colors = 16 + 4;
-        else
-            bm->use_colors = 64;
-    }
+    bm->use_colors = bitmap_palette_colors(csd, bm);
 
     // Push the palette registers ...
     c2d->copper2_palette = c;
@@ -875,6 +899,27 @@ UBYTE av__PickPen(struct amigavideo_staticdata *csd, ULONG pixel)
 
 /* Convert a pointer or sprite shape to hardware sprite data. cursor selects
    the mouse pointer's state, otherwise sprite spritenum's. */
+BOOL PrepareCursorBuffer(struct amigavideo_staticdata *csd, WORD width, WORD height,
+                         UWORD fetchsize, WORD xoffset, WORD yoffset)
+{
+    if (width != csd->sprite_width || height != csd->sprite_height)
+    {
+        ULONG size = fetchsize * (height + 2) * 2;
+        UWORD *sprite = AllocMem(size, MEMF_CHIP | MEMF_CLEAR);
+        if (!sprite)
+            return FALSE;
+        resetsprite(csd);
+        csd->sprite = sprite;
+        csd->spritedatasize = size;
+        csd->sprite_width = width;
+        csd->sprite_height = height;
+    }
+
+    csd->sprite_offset_x = xoffset;
+    csd->sprite_offset_y = yoffset;
+    return TRUE;
+}
+
 static BOOL setspriteshape(OOP_Class *cl, OOP_Object *o, WORD width, WORD height,
                            OOP_Object *shape, WORD xoffset, WORD yoffset,
                            BOOL cursor, int spritenum)
@@ -918,18 +963,8 @@ static BOOL setspriteshape(OOP_Class *cl, OOP_Object *o, WORD width, WORD height
 
     if (cursor)
     {
-        if (width != csd->sprite_width || height != csd->sprite_height) {
-            resetsprite(csd);
-            csd->spritedatasize = fetchsize * 2 + fetchsize * height * 2 + fetchsize * 2;
-            csd->sprite = AllocMem(csd->spritedatasize, MEMF_CHIP | MEMF_CLEAR);
-            if (!csd->sprite)
-                return FALSE;
-            csd->sprite_width = width;
-            csd->sprite_height = height;
-        }
-        /* Pointer shapes of the same dimensions can have different hot spots. */
-        csd->sprite_offset_x = xoffset;
-        csd->sprite_offset_y = yoffset;
+        if (!PrepareCursorBuffer(csd, width, height, fetchsize, xoffset, yoffset))
+            return FALSE;
         p = csd->sprite;
     }
     else
@@ -1335,8 +1370,7 @@ static void updatecopper1frombm(struct amigavideo_staticdata *csd, struct amigab
 /* attach a hidden screen to the visible copperlist chains */
 static BOOL gfx_vblank_attachbm(struct amigavideo_staticdata *csd, struct amigabm_data *bm, struct amigabm_data *bmpred)
 {
-    struct HIDD_ViewPortData *vpdata = (struct HIDD_ViewPortData *)bm->node.ln_Name;
-    struct ViewPort  *bmvp = vpdata->vpe->ViewPort;
+    struct ViewPort *bmvp = bm->viewport;
     struct GfxBase *GfxBase = (APTR)csd->cs_GfxBase;
     struct amigabm_data *bmtmp;
     LONG screen_start, screen_finish = (STANDARD_DENISE_MAX << 1);
@@ -1359,7 +1393,7 @@ static BOOL gfx_vblank_attachbm(struct amigavideo_staticdata *csd, struct amigab
     if (!bmpred || (((bmtmp = (struct amigabm_data *)bmpred->node.ln_Succ) == NULL) ||
         (bmtmp->node.ln_Succ == NULL)))
     {
-        bmtmp = (struct amigabm_data *)GetHead(csd->compositedbms);
+        bmtmp = (struct amigabm_data *)GetHead(&csd->compositedbms);
     }
 
     if (bmtmp)
@@ -1623,7 +1657,7 @@ static BOOL gfx_vblank_doupdatescroll(struct amigavideo_staticdata *csd)
     struct amigabm_data *bm, *bmsafe, *bmtmp;
     BOOL retval = FALSE;
 
-    ForeachNodeSafe(csd->compositedbms, bm, bmsafe)
+    ForeachNodeSafe(&csd->compositedbms, bm, bmsafe)
     {
         UWORD bmend;
         if (bm->node.ln_Succ && bm->node.ln_Succ->ln_Succ && (bm->node.ln_Succ == (struct Node *)csd->updatescroll))
@@ -1675,7 +1709,7 @@ static BOOL gfx_vblank_doupdatescroll(struct amigavideo_staticdata *csd)
                 UWORD adjust, topvis = bm->topedge - (bm->copld.extralines + 2);
 
                 /* check if any of the obscured screens have become visible .. */
-                ForeachNodeSafe(csd->obscuredbms, bmtmp, tmpnode)
+                ForeachNodeSafe(&csd->obscuredbms, bmtmp, tmpnode)
                 {
                     if (bmtmp->node.ln_Pri > bm->node.ln_Pri)
                     {
@@ -1706,7 +1740,7 @@ static BOOL gfx_vblank_doupdatescroll(struct amigavideo_staticdata *csd)
 
                                 topvis = toptmp - adjust;
                                 Remove(&bmtmp->node);
-                                Insert(csd->compositedbms, &bmtmp->node, lastpred);
+                                Insert(&csd->compositedbms, &bmtmp->node, lastpred);
                                 lastpred = &bmtmp->node;
                             }
                         }
@@ -1736,7 +1770,7 @@ static BOOL gfx_vblank_doupdatescroll(struct amigavideo_staticdata *csd)
 
                         /* Remove the bitmap node and add it to the obscured list ... */
                         Remove(&bmtmp->node);
-                        Enqueue(csd->obscuredbms, &bmtmp->node);
+                        Enqueue(&csd->obscuredbms, &bmtmp->node);
                         D(bug("[AmigaVideo] %s: * obscured bitmap has been moved from display lists\n", __func__);)
 
                         bmtmp = bmtmp2;
@@ -1789,7 +1823,7 @@ static BOOL gfx_vblank_doupdatescroll(struct amigavideo_staticdata *csd)
 
                 /* Remove the bitmap node and add it to the obscured list ... */
                 Remove(&bm->node);
-                Enqueue(csd->obscuredbms, &bm->node);
+                Enqueue(&csd->obscuredbms, &bm->node);
                 D(bug("[AmigaVideo] %s: * obscured bitmap for active screen has been moved from display lists\n", __func__);)
             }
             bm->updtop = bm->topedge;
@@ -1810,20 +1844,17 @@ static AROS_INTH1(gfx_vblank, struct amigavideo_staticdata*, csd)
 
     /* A palette-only update has no ChangeVPBitMap() call to publish it.
      * Commit it here, before this field's copper list is selected. */
-    if (csd->compositedbms)
+    ForeachNode(&csd->compositedbms, bm)
     {
-        ForeachNode(csd->compositedbms, bm)
-        {
-            if (bm->palette_changed || bm->bitmap_changed)
-                commitcopperchanges(csd, bm, FALSE);
-        }
+        if (bm->palette_changed || bm->bitmap_changed)
+            commitcopperchanges(csd, bm, FALSE);
     }
 
     /* handle updatescroll first, since it may change the LOFlist/SHFlist pointers */
     if (csd->updatescroll) {
         D(bug("[AmigaVideo] %s: handling updatescroll\n", __func__);)
 
-        if ((IsListEmpty(csd->compositedbms)) || (!gfx_vblank_doupdatescroll(csd)))
+        if ((IsListEmpty(&csd->compositedbms)) || (!gfx_vblank_doupdatescroll(csd)))
         {
             /* obscurred dragging bitmap has become visible */
             D(bug("[AmigaVideo] %s: re-displaying 0x%p\n", __func__, csd->updatescroll);)

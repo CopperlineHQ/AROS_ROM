@@ -16,6 +16,9 @@ USER_CPPFLAGS += \
                -DINTUITION_INLINE_NEWOBJECT
 USER_LDFLAGS := -static
 
+-include $(SRCDIR)/arch/$(AROS_TARGET_CPU)-$(AROS_TARGET_ARCH)/devs/console/make.opts
+USER_INCLUDES += -I$(SRCDIR)/rom/devs/console
+
 ifneq ($(ROM_OPTIMIZATION_CFLAGS),)
 OPTIMIZATION_CFLAGS := $(ROM_OPTIMIZATION_CFLAGS)
 endif

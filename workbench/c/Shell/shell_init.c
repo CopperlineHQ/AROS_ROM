@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 2011, The AROS Development Team. All rights reserved.
+    Copyright (C) 2011-2026, The AROS Development Team. All rights reserved.
 
     Desc: Shell Resource
 */
@@ -68,16 +68,21 @@ static int GM_UNIQUENAME(Init)(LIBBASETYPEPTR LIBBASE)
         return FALSE;
     }
 
+    LIBBASE->library.lib_PosSize = sizeof(*LIBBASE);
     seg = CreateSegList(ShellStart);
     if (seg != BNULL) {
-        AddSegment("shell", seg, CMD_SYSTEM);
+        BPTR cli = seg;
+
 #ifdef __mc68000
-        AddSegment("CLI", MKBADDR(Shell_CLISeg), CMD_SYSTEM);
-#else
-        AddSegment("CLI", seg, CMD_SYSTEM);
+        cli = MKBADDR(Shell_CLISeg);
 #endif
+        AddSegment("shell", seg, CMD_SYSTEM);
+        if (AddSegment("CLI", cli, CMD_SYSTEM)) {
+            LIBBASE->builtin_cli = cli;
+            LIBBASE->builtin_entry = (APTR)ShellStart;
+        }
     }
- 
+
     CloseLibrary(DOSBase);
 
     return TRUE;

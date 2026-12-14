@@ -24,6 +24,12 @@ void PreparePointerSprite(struct ExtSprite *sprite, struct BitMap *bitmap,
 {
 }
 
+struct ExtSprite *AllocNativePointerSprite(const UWORD *data, IPTR width,
+    IPTR height, struct IntuitionBase *IntuitionBase)
+{
+    return NULL;
+}
+
 BOOL SetDisplayPointerShape(OOP_Object *display,
     struct SharedPointer *pointer, struct BitMap *bitmap,
     struct IntuitionBase *IntuitionBase)

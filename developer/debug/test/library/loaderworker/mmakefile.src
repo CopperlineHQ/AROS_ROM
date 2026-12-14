@@ -1,0 +1,12 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+USER_LDFLAGS := -static
+
+#MM test-library-loaderworker : includes linklibs test-library-dummylib
+#MM test-library-loaderworker-quick : test-library-dummylib-quick
+
+%build_progs mmake=test-library-loaderworker \
+    files=loaderworker targetdir=$(AROS_TESTS)/Library
+
+%common

@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2013, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
     Copyright (C) 2001-2003, The MorphOS Development Team. All Rights Reserved.
  
     Desc: Intuition function AllocScreenBuffer()
@@ -122,11 +122,24 @@
 #ifdef __MORPHOS__
                         if (IS(screen)->Support3D) allocflags |= BMF_3DTARGET;
 #endif
-                        bitmap = AllocBitMap(GetBitMapAttr(screen->RastPort.BitMap,BMA_WIDTH),
-                                             GetBitMapAttr(screen->RastPort.BitMap,BMA_HEIGHT),
-                                             GetBitMapAttr(screen->RastPort.BitMap,BMA_DEPTH),
-                                             allocflags,
-                                             screen->RastPort.BitMap);
+                        struct BitMap *friend_bitmap = screen->RastPort.BitMap;
+                        ULONG width = GetBitMapAttr(friend_bitmap, BMA_WIDTH);
+                        ULONG height = GetBitMapAttr(friend_bitmap, BMA_HEIGHT);
+                        ULONG depth = GetBitMapAttr(friend_bitmap, BMA_DEPTH);
+                        ULONG mode = GetVPModeID(&screen->ViewPort);
+
+                        if (!IS_HIDD_BM(friend_bitmap) && mode != INVALID_ID)
+                        {
+                            struct TagItem tags[] = {
+                                { BMATags_DisplayID, mode },
+                                { BMATags_Friend, (IPTR)friend_bitmap },
+                                { TAG_DONE, 0 }
+                            };
+                            bitmap = AllocBitMap(width, height, depth, allocflags | BMF_CHECKVALUE,
+                                                 (struct BitMap *)tags);
+                        }
+                        else
+                            bitmap = AllocBitMap(width, height, depth, allocflags, friend_bitmap);
 
                         if (NULL == bitmap)
                         {

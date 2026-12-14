@@ -3,7 +3,8 @@ include $(SRCDIR)/config/aros.cfg
 
 #MM- kernel-gameport : includes linklibs
 
-USER_INCLUDES := -I$(SRCDIR)/rom/devs
+USER_INCLUDES := -I$(SRCDIR)/arch/$(AROS_TARGET_CPU)-$(AROS_TARGET_ARCH)/devs/input \
+                 -I$(SRCDIR)/rom/exec -I$(SRCDIR)/rom/devs
 
 USER_CPPFLAGS := \
                -DUSE_EXEC_DEBUG \

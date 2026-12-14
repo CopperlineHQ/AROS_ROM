@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2020, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Open a drawer or launch a program.
 */
@@ -489,6 +489,12 @@ static BOOL WB_LaunchProgram
     struct TagItem          *stackTag = NULL;
     struct TagItem          *prioTag = NULL;
 
+    if (!EnsureWorkbenchHandler(WorkbenchBase))
+    {
+        SetIoErr(ERROR_NO_FREE_STORE);
+        return FALSE;
+    }
+
     /*-- Allocate memory for messages --------------------------------------*/
     startup = CreateWBS();
     if (startup == NULL)
@@ -580,7 +586,8 @@ static BOOL HandleDrawer(STRPTR name, struct WorkbenchBase *WorkbenchBase)
 
     if
     (
-           (wbcm     = CreateWBCM(WBCM_TYPE_RELAY)) != NULL
+           EnsureWorkbenchHandler(WorkbenchBase)
+        && (wbcm     = CreateWBCM(WBCM_TYPE_RELAY)) != NULL
         && (wbhm     = CreateWBHM(WBHM_TYPE_OPEN))  != NULL
         && (namecopy = StrDup(name))                != NULL
 

@@ -2,129 +2,62 @@
     Copyright (C) 2019-2026, The AROS Development Team. All rights reserved.
 */
 
-/*
-    AmigaVideo Compositor class.
-    Manages the copperlist to display amiga gfx screen(s).
-*/
-
-#include <stdlib.h>
-#include <stdio.h>
-#include <string.h>
-
-#include <proto/oop.h>
-#include <proto/utility.h>
+/* Native Copper-list composition. */
 #include <graphics/monitor.h>
 #include <graphics/modeid.h>
-
-#define CMDDEBUGUNIMP(x)
-#define CMDDEBUGPIXEL(x)
-#define DEBUG_TEXT(x)
-
-#include LC_LIBDEFS_FILE
+#include <hidd/gfx.h>
+#include <proto/exec.h>
+#include <proto/intuition.h>
 
 #include "amigavideo_hidd.h"
 #include "amigavideo_compositor.h"
+#include "amigavideo_bitmap.h"
 
-#undef HiddDisplayAttrBase
-#define HiddDisplayAttrBase (compdata->displayAttrBase)
-
-#define METHOD(base, id, name) \
-  base ## __ ## id ## __ ## name (OOP_Class *cl, OOP_Object *o, struct p ## id ## _ ## name *msg)
-
-
-static void DisplayServiceTask(OOP_Object *displayCompositor);
-
-/* PUBLIC METHODS */
-OOP_Object *METHOD(AmigaVideoCompositor, Root, New)
+static void DisplayServiceTask(struct IntuitionBase *IntuitionBase)
 {
-    struct amigavideo_staticdata *csd = CSD(cl);
+    while (!(Wait(SIGBREAKF_CTRL_C | SIGBREAKF_CTRL_F) & SIGBREAKF_CTRL_C))
+        RethinkDisplay();
 
-    D(bug("[AmigaVideo:Compositor] %s()\n", __func__));
-
-    o = (OOP_Object *)OOP_DoSuperMethod(cl, o, (OOP_Msg) msg);
-    if(o)
-    {
-        struct amigacomposit_data * compdata = OOP_INST_DATA(cl, o);
-        struct Library *OOPBase = csd->cs_OOPBase;
-        struct Library *UtilityBase = csd->cs_UtilityBase;
-        BOOL dodispose = FALSE;
-        struct OOP_ABDescr attrbases[] =
-        {
-            { IID_Hidd_Display, &compdata->displayAttrBase },
-            { NULL, NULL }
-        };
-
-        InitSemaphore(&compdata->semaphore);
-
-        NEWLIST(&compdata->visbmstack);
-        NEWLIST(&compdata->obscuredbmstack);
-        csd->compositedbms = &compdata->visbmstack;
-        csd->obscuredbms = &compdata->obscuredbmstack;
-        NEWLIST(&csd->c2fragments);
-        NEWLIST(&csd->c2ifragments);
-
-        if (!OOP_ObtainAttrBases(attrbases))
-            dodispose = TRUE;
-
-        compdata->display = (OOP_Object *)GetTagData(aHidd_AmigaVideoCompositor_DisplayHidd, 0, msg->attrList);
-        if (compdata->display == NULL)
-            dodispose = TRUE;
-        else
-        {
-            OOP_GetAttr(compdata->display, aHidd_Display_GfxHidd, (IPTR *)&compdata->gfx);
-            OOP_GetAttr(compdata->display, aHidd_Display_DMEnumerator, (IPTR *)&compdata->dmenum);
-        }
-#if (0)
-        else
-        {
-            /* Create GC object that will be used for drawing operations */
-            compdata->gc = HIDD_Display_CreateObject(compdata->display, CSD(cl)->basegc, NULL);
-            if (compdata->gc == NULL)
-                dodispose = TRUE;
-        }
-#endif
-
-        if (!dodispose)
-        {
-            /* Our housekeeper must have the largest possible priority */
-            compdata->housekeeper = NewCreateTask(TASKTAG_NAME       , "AmigaVideo display housekeeper",
-                                TASKTAG_PRI        , 127,
-                                /*
-                                 * A short message loop; measured peak
-                                 * stack use is under 1 KB, and the
-                                 * stack is chip RAM on an unexpanded
-                                 * machine.
-                                 */
-                                TASKTAG_STACKSIZE  , 2048,
-                                TASKTAG_PC         , DisplayServiceTask,
-                                TASKTAG_ARG1       , o,
-                                TAG_DONE);
-        }
-
-        if (dodispose)
-        {
-            /* Creation failed */
-            OOP_MethodID disposemid;
-            disposemid = OOP_GetMethodID(IID_Root, moRoot_Dispose);
-            OOP_CoerceMethod(cl, o, (OOP_Msg)&disposemid);
-            o = NULL;
-        }
-    }
-
-    return o;
+    CloseLibrary((struct Library *)IntuitionBase);
 }
 
-VOID METHOD(AmigaVideoCompositor, Root, Dispose)
+static void StartDisplayService(struct amigavideo_staticdata *csd)
 {
-    struct amigacomposit_data * compdata = OOP_INST_DATA(cl, o);
+    struct IntuitionBase *IntuitionBase =
+        (struct IntuitionBase *)OpenLibrary("intuition.library", 0);
 
-    D(bug("[AmigaVideo:Compositor] %s()\n", __func__));
-    
-    if (compdata->housekeeper)
-        Signal(compdata->housekeeper, SIGBREAKF_CTRL_C);
+    if (IntuitionBase)
+    {
+        csd->svcTask = NewCreateTask(
+            TASKTAG_NAME, "AmigaVideo display housekeeper",
+            TASKTAG_PRI, 127,
+            TASKTAG_STACKSIZE, 2048,
+            TASKTAG_PC, DisplayServiceTask,
+            TASKTAG_ARG1, IntuitionBase,
+            TAG_DONE);
 
-    D(bug("[AmigaVideo:Compositor] %s: calling super\n", __func__));
-    OOP_DoSuperMethod(cl, o, (OOP_Msg) msg);
+        if (!csd->svcTask)
+            CloseLibrary((struct Library *)IntuitionBase);
+    }
+}
+
+void AmigaVideo_InitComposition(struct amigavideo_staticdata *csd)
+{
+    InitSemaphore(&csd->composition_lock);
+    NEWLIST(&csd->compositedbms);
+    NEWLIST(&csd->obscuredbms);
+    NEWLIST(&csd->c2fragments);
+    NEWLIST(&csd->c2ifragments);
+}
+
+void AmigaVideo_StopDisplayService(struct amigavideo_staticdata *csd)
+{
+    struct Task *task = csd->svcTask;
+
+    /* Stop the VBlank server from signalling this task again. */
+    csd->svcTask = NULL;
+    if (task)
+        Signal(task, SIGBREAKF_CTRL_C);
 }
 
 /* take every bitmap off a stack, dropping the short frame copper list of
@@ -145,26 +78,22 @@ static void emptybmstack(struct List *stack)
     }
 }
 
-VOID METHOD(AmigaVideoCompositor, Hidd_AmigaVideoCompositor, BitMapStackChanged)
+void AmigaVideo_Compose(struct amigavideo_staticdata *csd, struct amigavideo_vpdata *viewports,
+                        struct ViewPort *first)
 {
-    struct amigavideo_staticdata *csd = CSD(cl);
-    struct amigacomposit_data * compdata = OOP_INST_DATA(cl, o);
     struct GfxBase *GfxBase = (struct GfxBase *)csd->cs_GfxBase;
-    struct Library *OOPBase = csd->cs_OOPBase;
-    struct HIDD_ViewPortData * vpdata;
-    OOP_Object *bm = NULL;
     struct amigabm_data *bmdata, *bmdatprev;
     UWORD visdwidth, visdheight;
 
     D(bug("[AmigaVideo:Compositor] %s()\n", __func__));
 
-    LOCK_COMPOSITOR_WRITE
+    ObtainSemaphore(&csd->composition_lock);
 
     /*
      * detach existing list contents...
      */
-    emptybmstack(&compdata->visbmstack);
-    emptybmstack(&compdata->obscuredbmstack);
+    emptybmstack(&csd->compositedbms);
+    emptybmstack(&csd->obscuredbms);
     {
         struct Node *frag, *fragtmp;
         ForeachNodeSafe(&csd->c2fragments, frag, fragtmp)
@@ -184,85 +113,87 @@ VOID METHOD(AmigaVideoCompositor, Hidd_AmigaVideoCompositor, BitMapStackChanged)
     visdwidth = 320; // TODO: check the lowest supported mode..
     visdheight = 200;
 
-    if (msg->data)
+    if (viewports)
     {
-        IPTR tags[] = {aHidd_BitMap_Visible, TRUE, TAG_DONE};
         LONG screen_start, screen_finish = (STANDARD_DENISE_MAX << 1);
         struct copper2data *clfirst;
         int scdepth = 0;
 
-        for (vpdata = msg->data; vpdata; vpdata = vpdata->Next)
+        for (struct amigavideo_vpdata *vp = viewports; vp; vp = vp->display_next)
         {
-            D(bug("[AmigaVideo:Compositor] %s: screen-bitmap @ 0x%p for viewport 0x%p\n", __func__, vpdata->Bitmap, vpdata->vpe->ViewPort);)
+            UWORD modeheight = 200;
 
-            if (vpdata->Bitmap && (OOP_OCLASS(vpdata->Bitmap) == csd->amigabmclass))
+            bmdata = vp->bitmap;
+            /* One native bitmap has one pair of Copper fragments. */
+            if (bmdata->node.ln_Pri >= 0)
+                continue;
+            bmdata->viewport = vp->viewport;
+            bmdata->node.ln_Pri = scdepth++;
+
+            /* Only an interlaced viewport can require a rethink when
+             * VBlank brings an obscured screen back into view. */
+            if (bmdata->interlace && !csd->svcTask)
+                StartDisplayService(csd);
+
+            D(
+              bug("[AmigaVideo:Compositor] %s: ** valid amigavideo bitmap @ depth %d\n", __func__, bmdata->node.ln_Pri);
+              bug("[AmigaVideo:Compositor] %s:    bmdata @ 0x%p\n", __func__, bmdata);
+              bug("[AmigaVideo:Compositor] %s:    x = %d\n", __func__, (LONG)bmdata->leftedge);
+              bug("[AmigaVideo:Compositor] %s:    y = %d\n", __func__, (LONG)bmdata->topedge);
+             )
+
+            if ((LONG)bmdata->topedge < (LONG)screen_finish)
+                screen_finish = bmdata->topedge - (bmdata->copld.extralines + 1);
+            else
             {
-                struct Node *next;
-                UWORD modeheight = 200;
-
-                bmdata = OOP_INST_DATA(OOP_OCLASS(vpdata->Bitmap), vpdata->Bitmap);
-                bmdata->node.ln_Pri = scdepth++;
-
-                D(
-                  bug("[AmigaVideo:Compositor] %s: ** valid amigavideo bitmap @ depth %d\n", __func__, bmdata->node.ln_Pri);
-                  bug("[AmigaVideo:Compositor] %s:    bmdata @ 0x%p\n", __func__, bmdata);
-                  bug("[AmigaVideo:Compositor] %s:    x = %d\n", __func__, (LONG)bmdata->leftedge);
-                  bug("[AmigaVideo:Compositor] %s:    y = %d\n", __func__, (LONG)bmdata->topedge);
-                 )
-
-                if ((LONG)bmdata->topedge < (LONG)screen_finish)
-                    screen_finish = bmdata->topedge - (bmdata->copld.extralines + 1);
-                else
-                {
-                    D(bug("[AmigaVideo:Compositor] %s: # screen is obscured - skipping...\n", __func__);)
-                    AddTail(&compdata->obscuredbmstack, &bmdata->node);
-                    continue;
-                }
-
-                if ((bmdata->modeid & MONITOR_ID_MASK) == PAL_MONITOR_ID) {
-                    modeheight += 56;
-                    csd->palmode = TRUE;
-                }
-
-                if (bmdata->interlace != 0)
-                {
-                    modeheight <<= bmdata->interlace;
-                    csd->interlaced = TRUE;
-                }
-
-                if (visdheight < modeheight)
-                    visdheight = modeheight;
-
-                switch (bmdata->res)
-                {
-                case 2:
-                        if (visdwidth < 1280)
-                                visdwidth = 1280;
-                        break;
-                case 1:
-                        if (visdwidth < 640)
-                                visdwidth = 640;
-                        break;
-                }
-                /*
-                 * enqueue the bitmap based on its Y co-ord, so
-                 * that the list can be iterated over chaining the copperlist's ..
-                 */
-                ForeachNode(&compdata->visbmstack, bmdatprev)
-                {
-                    if (bmdata->topedge < bmdatprev->topedge)
-                        break;
-                }
-                if (bmdatprev)
-                {
-                    bmdata->node.ln_Pred                = bmdatprev->node.ln_Pred;
-                    bmdata->node.ln_Succ                = &bmdatprev->node;
-                    bmdatprev->node.ln_Pred->ln_Succ    = &bmdata->node;
-                    bmdatprev->node.ln_Pred             = &bmdata->node;
-                }
-                else
-                    AddTail(&compdata->visbmstack, &bmdata->node);
+                D(bug("[AmigaVideo:Compositor] %s: # screen is obscured - skipping...\n", __func__);)
+                AddTail(&csd->obscuredbms, &bmdata->node);
+                continue;
             }
+
+            if ((bmdata->modeid & MONITOR_ID_MASK) == PAL_MONITOR_ID) {
+                modeheight += 56;
+                csd->palmode = TRUE;
+            }
+
+            if (bmdata->interlace != 0)
+            {
+                modeheight <<= bmdata->interlace;
+                csd->interlaced = TRUE;
+            }
+
+            if (visdheight < modeheight)
+                visdheight = modeheight;
+
+            switch (bmdata->res)
+            {
+            case 2:
+                    if (visdwidth < 1280)
+                            visdwidth = 1280;
+                    break;
+            case 1:
+                    if (visdwidth < 640)
+                            visdwidth = 640;
+                    break;
+            }
+            /*
+             * enqueue the bitmap based on its Y co-ord, so
+             * that the list can be iterated over chaining the copperlist's ..
+             */
+            ForeachNode(&csd->compositedbms, bmdatprev)
+            {
+                if (bmdata->topedge < bmdatprev->topedge)
+                    break;
+            }
+            if (bmdatprev)
+            {
+                bmdata->node.ln_Pred                = bmdatprev->node.ln_Pred;
+                bmdata->node.ln_Succ                = &bmdatprev->node;
+                bmdatprev->node.ln_Pred->ln_Succ    = &bmdata->node;
+                bmdatprev->node.ln_Pred             = &bmdata->node;
+            }
+            else
+                AddTail(&csd->compositedbms, &bmdata->node);
         }
 
         setpalntsc(csd);
@@ -275,10 +206,9 @@ VOID METHOD(AmigaVideoCompositor, Hidd_AmigaVideoCompositor, BitMapStackChanged)
             bug("\n");
          )
 
-        ForeachNode(&compdata->visbmstack, bmdata)
+        ForeachNode(&csd->compositedbms, bmdata)
         {
-            vpdata = (struct HIDD_ViewPortData *)bmdata->node.ln_Name;
-            struct ViewPort  *bmvp = vpdata->vpe->ViewPort;
+            struct ViewPort *bmvp = bmdata->viewport;
 
             D(bug("[AmigaVideo:Compositor] %s:  -- adjusting copperlist data for viewport @ 0x%p\n", __func__, bmvp);)
 
@@ -372,7 +302,7 @@ VOID METHOD(AmigaVideoCompositor, Hidd_AmigaVideoCompositor, BitMapStackChanged)
                     setcopperlisttail(csd, bmdata->copld.copper2_tail, bmdata->bmcl->CopSStart, FALSE);                                                           // THIS CopL -> THIS CopS
                     D(bug("[AmigaVideo:Compositor] %s:     CopL @ 0x%p point to CopS @ 0x%p\n", __func__, &bmdata->copld, &bmdata->copsd);)
                 }
-                
+
                 bmdatprev = BMDATFROMCOPLD(GetHead(&csd->c2fragments));
                 setcopperlisttail(csd, bmdata->copsd.copper2_tail, bmdatprev->bmcl->CopLStart, FALSE);                                                           // THIS CopS -> FIRST CopL
                 D(bug("[AmigaVideo:Compositor] %s:     CopS @ 0x%p point to CopL @ 0x%p\n", __func__, &bmdata->copsd, &bmdatprev->copld);)
@@ -395,8 +325,8 @@ VOID METHOD(AmigaVideoCompositor, Hidd_AmigaVideoCompositor, BitMapStackChanged)
                 }
             }
 
-            /* inform the bitmap it is visible */
-            OOP_SetAttrs(vpdata->Bitmap, (struct TagItem *)tags);
+            bmdata->vis = TRUE;
+            setbitmap(csd, bmdata);
         }
     }
 
@@ -447,10 +377,8 @@ VOID METHOD(AmigaVideoCompositor, Hidd_AmigaVideoCompositor, BitMapStackChanged)
                is (re)composed whenever any screen changes, and claiming the
                pointer then would take it away from the RTG screen the user
                just brought to the front */
-            struct ViewPort *topvp = msg->data ? msg->data->vpe->ViewPort : NULL;
-
-            if (topvp && GfxBase->ActiView && (GfxBase->ActiView->ViewPort == topvp))
-                csd->acb(csd->acbdata, bm);
+            if (first && GfxBase->ActiView && GfxBase->ActiView->ViewPort == first)
+                csd->acb(csd->acbdata, NULL);
         }
     }
     else {
@@ -464,69 +392,45 @@ VOID METHOD(AmigaVideoCompositor, Hidd_AmigaVideoCompositor, BitMapStackChanged)
         }
     }
 
-    UNLOCK_COMPOSITOR
+    ReleaseSemaphore(&csd->composition_lock);
 }
 
-VOID METHOD(AmigaVideoCompositor, Hidd_AmigaVideoCompositor, BitMapRectChanged)
+void AmigaVideo_MoveBitmap(struct amigavideo_staticdata *csd, struct amigabm_data *bitmap)
 {
-    D(bug("[AmigaVideo:Compositor] %s()\n", __func__);)
+    ObtainSemaphore(&csd->composition_lock);
+    setscroll(csd, bitmap);
+    ReleaseSemaphore(&csd->composition_lock);
 }
 
-VOID METHOD(AmigaVideoCompositor, Hidd_AmigaVideoCompositor, BitMapPositionChanged)
+void AmigaVideo_PositionBitmap(struct amigavideo_staticdata *csd, struct amigabm_data *data,
+                                LONG newxoffset, LONG newyoffset)
 {
-    struct amigavideo_staticdata *csd = CSD(cl);
-    struct amigacomposit_data * compdata = OOP_INST_DATA(cl, o);
+    /* Negative offsets scroll an oversized screen: the surplus becomes a
+       bitplane offset in setcopperscroll(). Keep at least one line in view. */
+    if (newyoffset <= -data->height)
+        newyoffset = -(data->height - 1);
+    if (newyoffset >= data->height)
+        newyoffset = data->height - 1;
 
-    D(bug("[AmigaVideo:Compositor] %s()\n", __func__);)
-
-    LOCK_COMPOSITOR_WRITE
-
-    struct amigabm_data *bmdata = OOP_INST_DATA(OOP_OCLASS(msg->bm), msg->bm);
-    setscroll(csd, bmdata);
-
-    UNLOCK_COMPOSITOR
-}
-
-VOID METHOD(AmigaVideoCompositor, Hidd_AmigaVideoCompositor, ValidateBitMapPositionChange)
-{
-    D(bug("[AmigaVideo:Compositor] %s()\n", __func__);)
-}
-
-/***** SERVICE TASK *****/
-#include <proto/intuition.h>
-
-static void DisplayServiceTask(OOP_Object *displayCompositor)
-{
-    struct IntuitionBase *IntuitionBase;
-    struct amigavideo_staticdata *csd = CSD(OOP_OCLASS(displayCompositor));
-    struct Task *thisTask = FindTask(NULL);
-    ULONG svcsignals;
-    BOOL svcdie = FALSE;
-
-    D(bug("[AmigaVideo:Compositor] %s(0x%p)\n", __func__, displayCompositor));
-    D(bug("[AmigaVideo:Compositor] %s: starting up, ThisTask = 0x%p\n", __func__, thisTask));
-        if ((IntuitionBase = (struct IntuitionBase *) OpenLibrary("intuition.library", 0)))
+    /*
+     * An OCS display fragment cannot cross the 8-bit vertical-counter
+     * rollover without changing a live Copper list.  Keep its first line on
+     * the safe side of the rollover; ECS Denise uses DIWHIGH and is exempt.
+     */
+    if (data->disp && !csd->ecs_denise)
     {
-        D(bug("[AmigaVideo:Compositor] %s: IntuitionBase = 0x%p\n", __func__, IntuitionBase));
-        csd->svcTask = thisTask;
-        do
-        {
-            svcsignals = Wait(SIGBREAKF_CTRL_C|SIGBREAKF_CTRL_F);
-            switch (svcsignals)
-            {
-                case SIGBREAKF_CTRL_F:
-                    D(bug("[AmigaVideo:Compositor] %s: SIGBREAKF_CTRL_F received\n", __func__));
-                    SetSignal(0, SIGBREAKF_CTRL_F);
-                    RethinkDisplay();
-                    break;
-                case SIGBREAKF_CTRL_C:
-                    D(bug("[AmigaVideo:Compositor] %s: SIGBREAKF_CTRL_C received\n", __func__));
-                    csd->svcTask = NULL;
-                    svcdie = TRUE;
-                    break;
-            }
-        } while(!svcdie);
-        CloseLibrary(IntuitionBase);
+        LONG maxyoffset = ((REZ_Y_MIN + REZ_PAL_LINES - 1 - csd->starty)
+                           << data->interlace);
+
+        if (newyoffset > maxyoffset)
+            newyoffset = maxyoffset;
     }
-    D(bug("[AmigaVideo:Compositor] %s: Exiting\n", __func__));
+
+    if ((newxoffset != data->leftedge) || (newyoffset != data->topedge))
+    {
+        data->leftedge = newxoffset;
+        data->topedge = newyoffset;
+        if (data->disp)
+            AmigaVideo_MoveBitmap(csd, data);
+    }
 }

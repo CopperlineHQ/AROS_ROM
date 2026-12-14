@@ -190,8 +190,7 @@ static BOOL ifmeta_allocdisptabs(OOP_Class *cl, OOP_Object *o, struct P_meta_all
         {
 
             /* Copy parent interfaces into the new class */
-            struct IFMethod *superif;
-            struct P_meta_iterateifs ii_msg;
+            struct HiddInterfaceView view;
             CONST_STRPTR interface_id;
             ULONG num_methods;
 
@@ -200,22 +199,13 @@ static BOOL ifmeta_allocdisptabs(OOP_Class *cl, OOP_Object *o, struct P_meta_all
             
             D(bug("Adding superclass' methods\n"));
             
-            ii_msg.mid = OOP_GetMethodID(IID_Meta, MO_meta_iterateifs);
-            
-            ii_msg.iterval_ptr          = &iterval;
-            ii_msg.interface_id_ptr     = &interface_id;
-            ii_msg.num_methods_ptr      = &num_methods;
-            
-            
             for (;;)
             {
                 struct IFBucket *ifb = NULL;
                 ULONG local_id = 0;
 
-                superif = (struct IFMethod *)OOP_CoerceMethod(OOP_OCLASS(msg->superclass)
-                                                             ,(OOP_Object *)msg->superclass
-                                                             ,(OOP_Msg)&ii_msg);
-                if (!superif)
+                if (!HiddNextInterface(msg->superclass, &iterval, &interface_id,
+                                       &num_methods, &view, OOPBase))
                     break;
 
                 /* Get correct ID for the interface (string ID => interface ID mapping) */
@@ -228,11 +218,7 @@ static BOOL ifmeta_allocdisptabs(OOP_Class *cl, OOP_Object *o, struct P_meta_all
                 if (!ifb)
                     goto failure;
 
-                /* Copy the interface */
-                D(bug("[META] Copying from superclass methods for if %s, local ID 0x%08X, basmetaroot %p, superif %p\n",
-                        ifb->GlobalInterfaceID, ifb->InterfaceID, OOPBase->ob_BaseMetaObject.inst.rootif, superif));
-        
-                CopyMem(superif, ifb->MethodTable, sizeof(struct IFMethod) * num_methods);
+                HiddCopyInterface(ifb->MethodTable, &view, num_methods, SysBase);
                 InsertBucket(inst->data.iftable, (struct Bucket *)ifb, OOPBase);
                     
             } /* for (;;) */

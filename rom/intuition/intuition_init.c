@@ -331,6 +331,11 @@ static int InitRootClass(LIBBASETYPEPTR LIBBASE)
     InitSemaphore(&GetPrivIBase(LIBBASE)->ClassListLock);
     NEWLIST(&GetPrivIBase(LIBBASE)->ClassList);
 
+    /* A class often has only a few live objects on a small system.
+     * Allocate those objects directly to avoid reserving a pool each. */
+    GetPrivIBase(LIBBASE)->DirectObjectAllocation =
+        AvailMem(MEMF_PUBLIC | MEMF_TOTAL) <= 1024 * 1024;
+
     /* Setup root class */
 
     GetPrivIBase(LIBBASE)->RootClass.cl_Dispatcher.h_Entry = (APTR)AROS_ASMSYMNAME(rootDispatcher);

@@ -1,33 +1,37 @@
+/* Copyright (C) 2019-2026, The AROS Development Team. All rights reserved. */
+
 #ifndef AMIGAVIDEO_COMPOSITOR_H
 #define AMIGAVIDEO_COMPOSITOR_H
-/*
-    Copyright (C) 2019-2026, The AROS Development Team. All rights reserved.
-    $Id$
-*/
 
-#include "compositor.h"
+struct amigavideo_staticdata;
+struct amigabm_data;
+struct ViewPort;
+struct CopList;
+struct View;
 
-#include <exec/lists.h>
-#include <exec/semaphores.h>
-
-struct amigacomposit_data
+struct amigavideo_vpdata
 {
-   struct List                 visbmstack;
-   struct List                 obscuredbmstack;
-
-   struct SignalSemaphore      semaphore;
-
-   OOP_Object                  *gfx;           /* GFX driver object */
-   OOP_Object                  *display;       /* Display driver object */
-   OOP_Object                  *dmenum;        /* Display mode enumerator object */
-   OOP_Object                  *gc;
-   struct Task                 *housekeeper;
-
-   OOP_AttrBase                displayAttrBase;
+    struct CopList *retired_dspins;
+    BOOL prepared;
+    struct amigavideo_vpdata *display_next;
+    struct amigabm_data *bitmap;
+    struct ViewPort *viewport;
+    BOOL owns_bitmap;
 };
 
-#define LOCK_COMPOSITOR_READ       { ObtainSemaphoreShared(&compdata->semaphore); }
-#define LOCK_COMPOSITOR_WRITE      { ObtainSemaphore(&compdata->semaphore); }
-#define UNLOCK_COMPOSITOR          { ReleaseSemaphore(&compdata->semaphore); }
+void AmigaVideo_InitComposition(struct amigavideo_staticdata *csd);
+void AmigaVideo_StopDisplayService(struct amigavideo_staticdata *csd);
+void AmigaVideo_Compose(struct amigavideo_staticdata *csd, struct amigavideo_vpdata *viewports,
+                        struct ViewPort *first);
+void AmigaVideo_MoveBitmap(struct amigavideo_staticdata *csd, struct amigabm_data *bitmap);
+void AmigaVideo_PositionBitmap(struct amigavideo_staticdata *csd, struct amigabm_data *bitmap,
+                                LONG x, LONG y);
 
-#endif /* AMIGAVIDEO_COMPOSITOR_H */
+void AmigaVideo_FlushRetiredDspIns(struct amigavideo_staticdata *csd);
+ULONG AmigaVideo_PrepareViewPort(struct amigavideo_staticdata *csd,
+    struct amigavideo_vpdata *avpd, struct amigabm_data *bmdata,
+    struct ViewPort *vp, const struct View *view, BOOL classic);
+void AmigaVideo_DropViewPort(struct amigavideo_staticdata *csd,
+    struct amigavideo_vpdata *avpd, struct amigabm_data *bmdata, struct ViewPort *vp);
+
+#endif

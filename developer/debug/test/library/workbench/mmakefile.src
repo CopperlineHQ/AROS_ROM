@@ -1,0 +1,11 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+USER_LDFLAGS := -static
+
+#MM test-library-workbench : includes linklibs
+
+%build_progs mmake=test-library-workbench \
+    files=workbenchworker targetdir=$(AROS_TESTS)/Library/workbench
+
+%common

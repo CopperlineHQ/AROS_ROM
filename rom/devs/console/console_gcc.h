@@ -336,6 +336,10 @@ struct ConsoleBase
     struct Library *cb_IntuitionBase;
     struct Library *cb_KeymapBase;
     struct Library *cb_UtilityBase;
+#ifdef AMIGA_BOOT_CONSOLE
+    void (*cb_BootRead)(APTR, struct ExecBase *);
+    APTR cb_BootReadData;
+#endif
 };
 
 #undef CB

@@ -3,6 +3,8 @@ include $(SRCDIR)/config/aros.cfg
 
 #MM- kernel-amiga-m68k-trackdisk : includes kernel-disk-includes
 #MM- kernel-amiga-m68k-trackdisk-kobj : includes kernel-disk-includes
+#MM- test-amiga-m68k : test-devices-trackdisk
+#MM- test-amiga-m68k-quick : test-devices-trackdisk-quick
 
 OPTIMIZATION_CFLAGS := $(ROM_OPTIMIZATION_CFLAGS)
 

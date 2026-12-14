@@ -8,6 +8,7 @@
 
 #include "dos_intern.h"
 
+
 /*****************************************************************************
 
     NAME */
@@ -129,7 +130,11 @@ SIPTR dopacket(SIPTR *res2, struct MsgPort *port, LONG action, SIPTR arg1, SIPTR
     dp->dp_Res1 = 0;
     dp->dp_Res2 = 0;
 
-    internal_SendPkt(dp, port, replyPort);
+#ifdef DOS_BOOT_CONSOLE_READ
+    if (action != ACTION_READ || (port->mp_Flags & PF_ACTION) != PA_CALL ||
+        !DOS_BOOT_CONSOLE_READ(port, dp, replyPort, SysBase))
+#endif
+        internal_SendPkt(dp, port, replyPort);
 
     /* Did we get different packet back? System is in unstable state. */
     if (internal_WaitPkt(replyPort) != dp)

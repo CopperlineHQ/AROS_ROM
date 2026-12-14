@@ -2,7 +2,7 @@
 #define _MOUSE_H
 
 /*
-    Copyright © 1995-2025, The AROS Development Team. All rights reserved.
+    Copyright © 1995-2026, The AROS Development Team. All rights reserved.
     $Id$
 
     Desc: Include for the mouse native HIDD.
@@ -28,6 +28,7 @@
 #include <dos/bptr.h>
 
 #include <hidd/mouse.h>
+#include "amigainput.h"
 
 /* defines for buttonstate */
 
@@ -60,9 +61,7 @@ VOID Hidd_Mouse_HandleEvent(OOP_Object *o, ULONG event);
 struct mouse_staticdata
 {
     struct SignalSemaphore      sema; /* Protexting this whole struct */
-        struct Interrupt mouseint;
-        struct PotgoBase *potgo;
-        UWORD potgobits;
+    struct AmigaInput *input;
      
 
     OOP_Class		*mouseclass;
@@ -91,12 +90,8 @@ struct mousebase
 
 struct mouse_data
 {
-    VOID (*mouse_callback)(APTR, struct pHidd_Mouse_Event *);
+    AmigaInputEvent mouse_callback;
     APTR callbackdata;
-    struct pHidd_Mouse_Event event;
-    UWORD buttons;
-    UWORD joydat;
-    UBYTE port;
 };
 
 #define MSD(cl)         (&((struct mousebase *)cl->UserData)->msd)

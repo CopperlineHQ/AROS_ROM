@@ -2,7 +2,7 @@
 #define __WORKBENCH_INTERN_H__
 
 /*
-    Copyright  1995-2012, The AROS Development Team. All rights reserved.
+    Copyright  1995-2026, The AROS Development Team. All rights reserved.
     $Id$
 
     Internal header file for workbench.library.
@@ -58,6 +58,7 @@ struct WorkbenchBase
     
     BOOL                    wb_Initialized;             /* Has the library been intialized in libOpen? */
     BOOL                    wb_WBStarted;               /* StartWorkbench() started WB? */
+    BOOL                    wb_HandlerStarted;          /* The command task initialized its ports. */
 
     /* TO BE REMOVED AFTER ABIv1 STABILIZATION */
     struct Library         *wb_UtilityBase;

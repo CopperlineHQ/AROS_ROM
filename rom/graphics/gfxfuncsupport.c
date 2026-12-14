@@ -21,6 +21,7 @@
 #include "intregions.h"
 #include "gfxfuncsupport.h"
 #include "graphics_driver.h"
+#include "gfxplanar.h"
 
 #define DEBUG_PLANARBM(x) DB2(x)
 
@@ -31,6 +32,9 @@
 OOP_Object *get_planarbm_object(struct BitMap *bitmap, struct GfxBase *GfxBase)
 {
     OOP_Object *pbm_obj;
+
+    if (!CDD(GfxBase)->planarbm_cache && !driver_EnsureSoftwareDisplay(GfxBase))
+        return NULL;
 
     DEBUG_PLANARBM(bug("%s: bitmap=%p\n", __func__, bitmap));
     pbm_obj = obtain_cache_object(CDD(GfxBase)->planarbm_cache, GfxBase);
@@ -166,6 +170,7 @@ HIDDT_PixelLUT *alpha_pixtab_lut(OOP_Object *dstbm_obj, struct RastPort *rp, HID
 struct render_call {
     struct RastPort *rp;            /* NULL: no pen remapping (outside a superbitmap layer) */
     RENDERFUNC       render_func;
+    PLANARRENDERFUNC planar_render;
     APTR             funcdata;
     OOP_Object      *gc;
     struct GfxBase  *GfxBase;
@@ -186,6 +191,13 @@ static ULONG CallRenderFunc(struct render_call *rc, WORD srcx, WORD srcy,
     if(rc->get_special_info) {
         RSI(rc->funcdata)->curbm = bm;
     }
+
+    if (rc->planar_render && !IS_HIDD_BM(bm) && !(bm->Flags & BMF_SPECIALFMT) &&
+        bm->Depth > 0 && bm->Depth <= 8 &&
+        rect->MinX >= 0 && rect->MinY >= 0 && rect->MaxY < bm->Rows &&
+        (ULONG)rect->MaxX < planar_bitmap_width(bm) &&
+        rc->planar_render(rc->funcdata, srcx, srcy, bm, gc, rect, CDD(GfxBase)->planar))
+        return (rect->MaxX - rect->MinX + 1) * (rect->MaxY - rect->MinY + 1);
 
     bm_obj = OBTAIN_HIDD_BM(bm);
     if(!bm_obj)
@@ -295,9 +307,43 @@ static ULONG render_outside_super(struct Layer *L, struct Rectangle *torender, s
     return pixwritten;
 }
 
+static BOOL fillrect_planar(APTR data, WORD srcx, WORD srcy, struct BitMap *bitmap,
+                            OOP_Object *gc, const struct Rectangle *rect,
+                            const struct NativePlanarOps *planar)
+{
+    return planar->fill(planar->context, bitmap, rect, gc);
+}
+
+BOOL copy_render_planar(APTR data, WORD x, WORD y, struct BitMap *bitmap,
+                        OOP_Object *gc, const struct Rectangle *rect,
+                        const struct NativePlanarOps *planar)
+{
+    struct bitmap_render_data *brd = data;
+    struct BitMap *source = brd->srcbm;
+    UWORD width = rect->MaxX - rect->MinX + 1;
+    UWORD height = rect->MaxY - rect->MinY + 1;
+
+    if (IS_HIDD_BM(source) || source->Depth != bitmap->Depth ||
+        (source->Flags & (BMF_SPECIALFMT | BMF_INTERLEAVED)) ||
+        (brd->mask && (GC_COLMASK(gc) & 0xFF) != 0xFF))
+        return FALSE;
+    return planar->copy(planar->context, source, bitmap, x, y, rect->MinX, rect->MinY,
+                        width, height, GC_DRMD(gc), GC_COLMASK(gc), brd->mask);
+}
+
 ULONG do_render_with_gc(struct RastPort *rp, Point *src, struct Rectangle *rr,
                         RENDERFUNC render_func, APTR funcdata, OOP_Object *gc,
                         BOOL do_update, BOOL get_special_info, struct GfxBase *GfxBase)
+{
+    return do_render_planar(rp, src, rr, render_func,
+        render_func == fillrect_render ? fillrect_planar : NULL, funcdata, gc,
+        do_update, get_special_info, GfxBase);
+}
+
+ULONG do_render_planar(struct RastPort *rp, Point *src, struct Rectangle *rr,
+                       RENDERFUNC render_func, PLANARRENDERFUNC planar_render,
+                       APTR funcdata, OOP_Object *gc, BOOL do_update, BOOL get_special_info,
+                       struct GfxBase *GfxBase)
 {
 
     struct BitMap       *bm = rp->BitMap;
@@ -312,6 +358,8 @@ ULONG do_render_with_gc(struct RastPort *rp, Point *src, struct Rectangle *rr,
 
     rc.rp               = rp;
     rc.render_func      = render_func;
+    rc.planar_render    = CDD(GfxBase)->planar && bm &&
+        !IS_HIDD_BM(bm) && !(rp->Flags & RPF_NO_PENS) ? planar_render : NULL;
     rc.funcdata         = funcdata;
     rc.gc               = gc;
     rc.GfxBase          = GfxBase;
@@ -704,6 +752,66 @@ static BOOL bltbitmap_pens(struct BitMap *dstBitMap, OOP_Object *srcbm_obj,
     return TRUE;
 }
 
+/* Materialize an adapter only for a mixed-format blit. A native screen's
+ * palette normally lives with its ViewPort and no bitmap object needs it. */
+OOP_Object *gfx_AttachPlanarPalette(struct BitMap *bitmap, OOP_Object *bm_obj,
+                                   struct GfxBase *GfxBase)
+{
+    const struct NativePlanarOps *planar = CDD(GfxBase)->planar;
+    OOP_Object *palette = NULL, *format = NULL;
+    HIDDT_Color *colors;
+    ULONG count;
+
+    if (!planar || IS_HIDD_BM(bitmap))
+        return NULL;
+
+    count = planar->palette(planar->context, bitmap, NULL, 0);
+    if (!count)
+        return NULL;
+
+    colors = AllocVec(sizeof(*colors) * count, MEMF_ANY);
+    if (!colors)
+        return NULL;
+
+    count = planar->palette(planar->context, bitmap, colors, count);
+    OOP_GetAttr(bm_obj, aHidd_BitMap_PixFmt, (IPTR *)&format);
+    if (count && format)
+    {
+        OOP_AttrBase HiddColorMapAttrBase = OOP_ObtainAttrBase(IID_Hidd_ColorMap);
+
+        if (HiddColorMapAttrBase)
+        {
+            struct TagItem tags[] = {
+                {aHidd_ColorMap_NumEntries, count}, {TAG_DONE, 0}
+            };
+            palette = OOP_NewObject(NULL, CLID_Hidd_ColorMap, tags);
+            OOP_ReleaseAttrBase(IID_Hidd_ColorMap);
+        }
+        if (palette)
+        {
+            if (HIDD_CM_SetColors(palette, colors, 0, count, format))
+                HIDD_BM_SetColorMap(bm_obj, palette);
+            else
+            {
+                OOP_DisposeObject(palette);
+                palette = NULL;
+            }
+        }
+    }
+
+    FreeVec(colors);
+    return palette;
+}
+
+void gfx_DetachPlanarPalette(OOP_Object *bm_obj, OOP_Object *palette, struct GfxBase *GfxBase)
+{
+    if (palette)
+    {
+        HIDD_BM_SetColorMap(bm_obj, NULL);
+        OOP_DisposeObject(palette);
+    }
+}
+
 BOOL int_bltbitmap(struct BitMap *srcBitMap, OOP_Object *srcbm_obj, WORD xSrc, WORD ySrc,
                    struct BitMap *dstBitMap, OOP_Object *dstbm_obj, WORD xDest, WORD yDest,
                    WORD xSize, WORD ySize, ULONG minterm, UBYTE mask, OOP_Object *gfxhidd,
@@ -718,6 +826,7 @@ BOOL int_bltbitmap(struct BitMap *srcBitMap, OOP_Object *srcbm_obj, WORD xSrc, W
     BOOL dst_colmap_set = FALSE;
     BOOL success = TRUE;
     BOOL colmaps_ok = TRUE;
+    OOP_Object *src_palette = NULL, *dst_palette = NULL;
     ULONG old_colmask = GC_COLMASK(gc);
     ULONG srcdepth = GetBitMapAttr(srcBitMap, BMA_DEPTH);
 
@@ -751,6 +860,19 @@ BOOL int_bltbitmap(struct BitMap *srcBitMap, OOP_Object *srcbm_obj, WORD xSrc, W
         //bug("driver_intbltbitmap: dest is amiga bitmap\n");
         /* Amiga BM */
         dstflags |= FLG_PALETTE;
+    }
+
+    if ((dstflags & FLG_TRUECOLOR) && !IS_HIDD_BM(srcBitMap))
+    {
+        src_palette = gfx_AttachPlanarPalette(srcBitMap, srcbm_obj, GfxBase);
+        if (src_palette)
+            srcflags |= FLG_HASCOLMAP;
+    }
+    if ((srcflags & FLG_TRUECOLOR) && !IS_HIDD_BM(dstBitMap))
+    {
+        dst_palette = gfx_AttachPlanarPalette(dstBitMap, dstbm_obj, GfxBase);
+        if (dst_palette)
+            dstflags |= FLG_HASCOLMAP;
     }
 
     /*
@@ -906,6 +1028,9 @@ BOOL int_bltbitmap(struct BitMap *srcBitMap, OOP_Object *srcbm_obj, WORD xSrc, W
 
     if(dst_colmap_set)
         HIDD_BM_SetColorMap(dstbm_obj, NULL);
+
+    gfx_DetachPlanarPalette(dstbm_obj, dst_palette, GfxBase);
+    gfx_DetachPlanarPalette(srcbm_obj, src_palette, GfxBase);
 
     /* The GC can be a cached one, so do not leave the mask behind in it. */
     GC_COLMASK(gc) = old_colmask;

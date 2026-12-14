@@ -1,6 +1,8 @@
 
 include $(SRCDIR)/config/aros.cfg
 
+USER_INCLUDES += -I$(SRCDIR)/arch/m68k-amiga/devs/input
+
 USER_CPPFLAGS += \
     -D__UTILITY_NOLIBBASE__ \
     -D__OOP_NOLIBBASE__ \

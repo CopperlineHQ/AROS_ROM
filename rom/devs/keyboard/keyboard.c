@@ -36,6 +36,7 @@
 #endif
 
 #include LC_LIBDEFS_FILE
+#include <input_platform.h>
 
 #define DEBUG 0
 #include <aros/debug.h>
@@ -112,6 +113,13 @@ static BOOL writeEvents(struct IORequest *ioreq, struct KeyboardBase *KBBase);
 
 static int GM_UNIQUENAME(Init)(LIBBASETYPEPTR KBBase)
 {
+    if (!HasPlatformInput(SysBase))
+    {
+        KBBase->kb_OOPBase = OpenLibrary("oop.library", 0);
+        if (!KBBase->kb_OOPBase)
+            return FALSE;
+    }
+
     /* reset static data */
     HiddInputAB = 0;
 
@@ -125,6 +133,44 @@ static int GM_UNIQUENAME(Init)(LIBBASETYPEPTR KBBase)
 
 /****************************************************************************************/
 
+static void NativeKeyEvent(APTR context, APTR event)
+{
+    keyCallback(context, event);
+}
+
+static BOOL OpenKeyboardHidd(struct KeyboardBase *KBBase)
+{
+    struct Library *OOPBase = KBBase->kb_OOPBase;
+
+    if (KBBase->kb_KbdHiddBase)
+        return TRUE;
+
+    if (!OOPBase)
+        return FALSE;
+
+    HiddInputAB = OOP_ObtainAttrBase(IID_Hidd_Input);
+    if (HiddInputAB)
+    {
+        KBBase->kb_KbdHiddBase = OpenLibrary("keyboard.hidd", 0);
+        if (KBBase->kb_KbdHiddBase)
+        {
+            struct TagItem tags[] = {
+                { aHidd_Input_IrqHandler, (IPTR)keyCallback },
+                { aHidd_Input_IrqHandlerData, (IPTR)KBBase },
+                { TAG_DONE, 0 }
+            };
+            KBBase->kb_Hidd = OOP_NewObject(NULL, CLID_Hidd_Kbd, tags);
+            if (KBBase->kb_Hidd)
+                return TRUE;
+            CloseLibrary(KBBase->kb_KbdHiddBase);
+            KBBase->kb_KbdHiddBase = NULL;
+        }
+        OOP_ReleaseAttrBase(IID_Hidd_Input);
+        HiddInputAB = 0;
+    }
+    return FALSE;
+}
+
 static int GM_UNIQUENAME(Open)
 (
     LIBBASETYPEPTR KBBase,
@@ -133,7 +179,7 @@ static int GM_UNIQUENAME(Open)
     ULONG flags
 )
 {
-    struct Library *OOPBase = GM_OOPBASE_FIELD(KBBase);
+    enum InputBackendResult backend;
 
 #ifndef __mc68000 //According to Thore and BigGun, this doesn't allow for games coded against older Kickstarts.  Removing this check for now
     if (ioreq->io_Message.mn_Length < sizeof(struct IOStdReq))
@@ -177,54 +223,20 @@ static int GM_UNIQUENAME(Open)
         }
     }
     
-    if (!HiddInputAB)
-    {
-        HiddInputAB = OOP_ObtainAttrBase(IID_Hidd_Input);
-        if (!HiddInputAB)
-        {
-            ioreq->io_Error = IOERR_OPENFAIL;
-            D(bug("[keyboard.device] %s: failed to obtain attrbase for '%s'\n", __func__, IID_Hidd_Input));
-            return FALSE;
-        }
-    }
-    D(bug("[keyboard.device] %s: InputHidd Attrbase: %x\n", __func__, HiddInputAB));
-
     KBBase->kb_Interrupt.is_Node.ln_Type = NT_INTERRUPT;
     KBBase->kb_Interrupt.is_Node.ln_Pri = 0;
     KBBase->kb_Interrupt.is_Data = (APTR)KBBase;
     KBBase->kb_Interrupt.is_Code = (VOID_FUNC)kbdSendQueuedEvents;
-            
-    if(!KBBase->kb_KbdHiddBase)
+
+    backend = OpenPlatformInput(FALSE, NativeKeyEvent, KBBase, SysBase);
+    if (backend == INPUT_BACKEND_FAILED || (backend == INPUT_BACKEND_HIDD && !OpenKeyboardHidd(KBBase)))
     {
-        KBBase->kb_KbdHiddBase = OpenLibrary("keyboard.hidd", 0);
-        D(bug("[keyboard.device] %s: keyboard.hidd base 0x%p\n", __func__, KBBase->kb_KbdHiddBase));
-
-        /* Install our own keyboard handler if opened for the first time */
-        if(KBBase->kb_KbdHiddBase) {
-            struct TagItem tags[] = {
-                { aHidd_Input_IrqHandler,       (IPTR)keyCallback   },
-                { aHidd_Input_IrqHandlerData,   (IPTR)KBBase        },
-                { TAG_DONE                                          }
-            };
-
-            KBBase->kb_Hidd = OOP_NewObject(NULL, CLID_Hidd_Kbd, tags);
-            D(bug("[keyboard.device] %s: keyboard HIDD object 0x%p\n", __func__, KBBase->kb_Hidd));
-            if(!KBBase->kb_Hidd)
-            {
-                CloseLibrary(KBBase->kb_KbdHiddBase);
-                KBBase->kb_KbdHiddBase = NULL; /* Do cleanup below. */
-            }
-        }
-
-    }
-
-    if(!KBBase->kb_KbdHiddBase)
-    {
+        FreeMem(ioreq->io_Unit, sizeof(KBUnit));
+        ioreq->io_Unit = NULL;
         ioreq->io_Error = IOERR_OPENFAIL;
         return FALSE;
-        /* TODO: Clean up. */
     }
-    
+
     Forbid();
     AddTail((struct List*)&KBBase->kb_kbunits, (struct Node *)&((struct KBUnit*)(ioreq->io_Unit))->node);
     Permit();

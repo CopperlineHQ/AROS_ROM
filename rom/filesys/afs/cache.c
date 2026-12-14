@@ -15,8 +15,6 @@
 #include "afsblocks.h"
 #include "baseredef.h"
 
-#define BULK_MAX_BYTES    65536
-
 /********************************************************
  Name  : initCache
  Descr.: initializes block cache for a volume
@@ -369,25 +367,6 @@ struct BlockCache *cache;
                         count = cache->blocknum - start;
         }
         return count;
-}
-
-BOOL initBulkBuffer(struct AFSBase *afsbase, struct Volume *volume)
-{
-ULONG blocks = BULK_MAX_BYTES / BLOCK_SIZE(volume);
-        if (blocks > (ULONG)volume->numbuffers)
-                blocks = volume->numbuffers;
-        if (blocks < 2)
-                blocks = 2;
-        volume->bulkbuffer = AllocVec((IPTR)blocks * BLOCK_SIZE(volume), MEMF_PUBLIC);
-        volume->bulkblocks = volume->bulkbuffer != NULL ? blocks : 0;
-        return volume->bulkbuffer != NULL;
-}
-
-void freeBulkBuffer(struct AFSBase *afsbase, struct Volume *volume)
-{
-        FreeVec(volume->bulkbuffer);
-        volume->bulkbuffer = NULL;
-        volume->bulkblocks = 0;
 }
 
 struct BlockCache *getBlock

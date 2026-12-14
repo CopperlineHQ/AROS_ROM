@@ -28,10 +28,8 @@ struct HIDDDisplayData
 	OOP_Object  *gc;
 
 	/*
-	 * Composition. The compositor is created by Display::New (from the
-	 * driver's aHidd_Display_CompositorClass or the base class) and is the
-	 * only thing that decides what the display scans out when the driver
-	 * does not compose in hardware (ShowViewPorts not overridden).
+	 * Displays that need software composition have a compositor object.
+	 * Drivers that present the viewport chain themselves may omit it.
 	 */
 	ULONG        displayid;         /* public display ID base, from graphics.library  */
 	OOP_MethodFunc comp_RectChanged; /* cached compositor BitMapRectChanged (hot path) */

@@ -33,6 +33,7 @@
 
 #include "amigavideo_hidd.h"
 #include "amigavideo_bitmap.h"
+#include "amigavideo_compositor.h"
 
 #include "chipset.h"
 #include "blitter.h"
@@ -43,10 +44,6 @@
 #define GOT_BM_ATTR(code) GOT_ATTR(code, aoHidd_BitMap, bitmap)
 
 /****************************************************************************************/
-
-static void setrtg(struct amigavideo_staticdata *csd, BOOL showrtg)
-{
-}
 
 OOP_Object *AmigaVideoBM__Root__New(OOP_Class *cl, OOP_Object *o, struct pRoot_New *msg)
 {
@@ -120,6 +117,7 @@ OOP_Object *AmigaVideoBM__Root__New(OOP_Class *cl, OOP_Object *o, struct pRoot_N
     data->viewportheight = height;
     data->depth = depth;
     data->pixelcacheoffset = -1;
+    data->node.ln_Pri = -1;
     data->pbm = pbm;
     data->displayed_pbm = pbm;
     data->diwstartx = csd->startx;
@@ -129,26 +127,16 @@ OOP_Object *AmigaVideoBM__Root__New(OOP_Class *cl, OOP_Object *o, struct pRoot_N
     {
         D(bug("[AmigaVideo:Bitmap] %s: DISPLAYABLE bitmap\n", __func__));
 
-        data->compositor = (OOP_Object *)GetTagData(aHidd_BitMap_AmigaVideo_Compositor, 0, msg->attrList);
-        D(bug("[AmigaVideo:Bitmap] %s: compositor @ 0x%p\n", __func__, data->compositor));
-
-        if (data->compositor)
+        data->palette = AllocVec(csd->max_colors * 3, MEMF_PUBLIC | MEMF_CLEAR);
+        if (data->palette)
         {
-#if USE_FAST_BMPOSCHANGE
-            data->bmposchange = OOP_GetMethod(data->compositor, CSD(cl)->mid_BitMapPositionChanged, &data->bmposchange_Class);
-#endif
-            data->palette = AllocVec(csd->max_colors * 3, MEMF_PUBLIC | MEMF_CLEAR);
-            D(bug("[AmigaVideo:Bitmap] %s: palette data @ 0x%p\n", __func__, data->palette);)
-
             data->modeid = modeid;
-
             data->res = 0;
-            if ((data->modeid & SUPER_KEY) == SUPER_KEY)
+            if ((modeid & SUPER_KEY) == SUPER_KEY)
                 data->res = 2;
-            else if ((data->modeid & SUPER_KEY) == HIRES_KEY)
+            else if ((modeid & SUPER_KEY) == HIRES_KEY)
                 data->res = 1;
-            data->interlace = (data->modeid & LORESLACE_KEY) ? 1 : 0;
-
+            data->interlace = (modeid & LORESLACE_KEY) != 0;
             setmode(csd, data);
         }
         else
@@ -225,13 +213,10 @@ VOID AmigaVideoBM__Root__Set(OOP_Class *cl, OOP_Object *o, struct pRoot_Set *msg
                     break;
             case aoHidd_BitMap_Visible:
                     data->vis = tag->ti_Data;
-                    if (data->vis) {
-                        setrtg(csd, FALSE);
+                    if (data->vis)
                         setbitmap(csd, data);
-                    } else {
+                    else
                         resetmode(csd);
-                        setrtg(csd, TRUE);
-                    }
                     break;
             case aoHidd_BitMap_LeftEdge:
                     newxoffset = tag->ti_Data;
@@ -244,46 +229,8 @@ VOID AmigaVideoBM__Root__Set(OOP_Class *cl, OOP_Object *o, struct pRoot_Set *msg
     }
     OOP_DoSuperMethod(cl, o, (OOP_Msg)msg);
 
-    /* Negative offsets scroll an oversized screen: the surplus becomes a
-       bitplane offset in setcopperscroll(). Keep at least one line in view. */
-    if (newyoffset <= -data->height)
-        newyoffset = -(data->height - 1);
-    if (newyoffset >= data->height)
-        newyoffset = data->height - 1;
-
-    /*
-     * An OCS display fragment cannot cross the 8-bit vertical-counter
-     * rollover without changing a live Copper list.  Keep its first line on
-     * the safe side of the rollover; ECS Denise uses DIWHIGH and is exempt.
-     */
-    if (data->disp && !csd->ecs_denise)
-    {
-        LONG maxyoffset = ((REZ_Y_MIN + REZ_PAL_LINES - 1 - csd->starty)
-                           << data->interlace);
-
-        if (newyoffset > maxyoffset)
-            newyoffset = maxyoffset;
-    }
-
-    if ((newxoffset != data->leftedge) || (newyoffset != data->topedge))
-    {
-        struct pHidd_AmigaVideoCompositor_BitMapPositionChanged bpcmsg =
-        {
-            mID : CSD(cl)->mid_BitMapPositionChanged,
-            bm : o
-        };
-        data->leftedge = newxoffset;
-        data->topedge = newyoffset;
-        /* Non-displayable bitmaps carry no compositor - nothing to notify */
-        if (data->compositor)
-        {
-#if USE_FAST_BMPOSCHANGE
-            data->bmposchange(data->bmposchange_Class, data->compositor, (OOP_Msg)&bpcmsg.mID);
-#else
-            OOP_DoMethod(data->compositor, (OOP_Msg)&bpcmsg.mID);
-#endif
-        }
-    }
+    if (newxoffset != data->leftedge || newyoffset != data->topedge)
+        AmigaVideo_PositionBitmap(csd, data, newxoffset, newyoffset);
 
     DB2(bug("[AmigaVideo:Bitmap] %s: Exit\n", __func__));
 }

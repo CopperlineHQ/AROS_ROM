@@ -1,11 +1,10 @@
 /*
-    Copyright (C) 1995-2013, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
     Copyright (C) 2001-2003, The MorphOS Development Team. All Rights Reserved.
 */
 
 #include "intuition_intern.h"
 #include "menus.h"
-#include "menutask.h"
 
 void CalculateDims(struct Window *win, struct Menu *menu);
 void Characterize(struct Menu *menu);
@@ -58,9 +57,6 @@ void Characterize(struct Menu *menu);
     AROS_LIBFUNC_INIT
 
     SANITY_CHECKR(window,FALSE)
-
-    if (!EnsureDefaultMenuHandler(IntuitionBase))
-        return FALSE;
 
 #define HASSUBITEM 0x8000
 

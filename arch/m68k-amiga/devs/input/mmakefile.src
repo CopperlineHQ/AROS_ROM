@@ -1,0 +1,12 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+
+#MM kernel-amiga-m68k-input-kobj : kernel-cia-includes kernel-potgo-includes
+#MM- test-amiga-m68k : test-devices-input
+#MM- test-amiga-m68k-quick : test-devices-input-quick
+
+OPTIMIZATION_CFLAGS := $(ROM_OPTIMIZATION_CFLAGS)
+USER_CPPFLAGS += -D__OOP_NOLIBBASE__ -D__OOP_NOATTRBASES__ -D__OOP_NOMETHODBASES__
+
+%build_module mmake=kernel-amiga-m68k-input modname=amigainput modtype=resource files=amigainput

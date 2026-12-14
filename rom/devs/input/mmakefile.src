@@ -14,6 +14,8 @@ USER_CPPFLAGS := \
                -D__GRAPHICS_NOLIBBASE__
 USER_LDFLAGS := -static
 
+-include $(SRCDIR)/arch/$(AROS_TARGET_CPU)-$(AROS_TARGET_ARCH)/devs/input/make.opts
+
 ifneq ($(ROM_OPTIMIZATION_CFLAGS),)
 OPTIMIZATION_CFLAGS := $(ROM_OPTIMIZATION_CFLAGS)
 endif

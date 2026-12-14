@@ -22,6 +22,13 @@ CUNITFILES := \
 #MM- test-hidd-gfx : test-hidd-gfx-common test-hidd-gfx-cunit
 #MM- test-hidd-gfx-quick : test-hidd-gfx-common-quick test-hidd-gfx-cunit-quick
 
+#MM- test-hidd-gfx : test-hidd-gfx-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)
+#MM- test-hidd-gfx-quick : test-hidd-gfx-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)-quick
+#MM- test-hidd-gfx-amiga-m68k : test-hidd-gfx-cursorclass
+#MM- test-hidd-gfx-amiga-m68k-quick : test-hidd-gfx-cursorclass-quick
+#MM- test-hidd-gfx-amiga-m68k : test-hidd-gfx-romdispatch
+#MM- test-hidd-gfx-amiga-m68k-quick : test-hidd-gfx-romdispatch-quick
+
 #MM test-hidd-gfx-common : includes linklibs
 
 #MM- test-hidd-gfx-cunit : test-hidd-gfx-$(TARGET_UNITTESTS)-cunit

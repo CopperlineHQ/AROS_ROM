@@ -34,4 +34,20 @@ USER_CPPFLAGS :=
 
 %build_progs mmake=test-filesys-afs-notify \
     files=notify targetdir=$(AROS_TESTS)/filesys/afs
+#MM- test-filesys-afs-amiga-m68k : test-filesys-afs-bulkfootprint
+#MM- test-filesys-afs-amiga-m68k-quick : test-filesys-afs-bulkfootprint-quick
+#MM test-filesys-afs-bulkfootprint : includes linklibs
+
+-include $(SRCDIR)/arch/$(CPU)-$(ARCH)/filesys/afs/make.opts
+
+USER_INCLUDES := -I$(SRCDIR)/rom/filesys/afs
+USER_LDFLAGS := -static
+ifdef AFS_MAX_RAM_WITHOUT_BULK_BUFFER
+USER_CPPFLAGS := -DAFS_MAX_RAM_WITHOUT_BULK_BUFFER=$(AFS_MAX_RAM_WITHOUT_BULK_BUFFER)
+endif
+
+%build_prog mmake=test-filesys-afs-bulkfootprint \
+    files="bulkfootprint $(SRCDIR)/rom/filesys/afs/bulkbuffer" \
+    progname=bulkfootprint targetdir=$(AROS_TESTS)/filesys/afs
+
 %common

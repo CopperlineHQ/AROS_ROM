@@ -247,12 +247,23 @@ Object *MonitorClass__OM_NEW(Class *cl, Object *o, struct opSet *msg)
     data->bmtodisplaycoords = OOP_GetMethod(handle->display, HiddDisplayBase + moHidd_Display_BMToDisplayCoords, &data->bmtodisplaycoords_Class);
 #endif
 
-    /* We can't list driver's pixelformats, we can list only modes. This does not harm however,
-       just some pixelformats will be processed more than once */
-    while ((mode = HIDD_DMEnum_NextModeID(dmenum, mode, &sync, &pixfmt)) != vHidd_ModeID_Invalid)
+    /* Only the pixel format is needed here. A fixed mode can provide it
+     * without constructing its timing object and MonitorSpec. */
+    HIDDT_ModeID *modes = HIDD_DMEnum_QueryModeIDs(dmenum, NULL);
+    const HIDDT_ModeID *next = modes;
+    while ((mode = modes ? *next++ :
+            HIDD_DMEnum_NextModeID(dmenum, mode, &sync, &pixfmt)) != vHidd_ModeID_Invalid)
     {
         IPTR cgxpf;
 
+        if (modes)
+        {
+            struct HIDD_FixedModeInfo fixed;
+            if (HIDD_DMEnum_DescribeFixedMode(dmenum, mode, &fixed, FALSE))
+                pixfmt = fixed.pixel_format;
+            else if (!HIDD_DMEnum_GetMode(dmenum, mode, &sync, &pixfmt))
+                continue;
+        }
         OOP_GetAttr(pixfmt, aHidd_PixFmt_CgxPixFmt, &cgxpf);
         D(bug("[Monitor] %s: Mode 0x%08lX, CGX pixfmt %ld\n", __func__, mode, cgxpf));
 
@@ -262,6 +273,8 @@ Object *MonitorClass__OM_NEW(Class *cl, Object *o, struct opSet *msg)
             data->pixelformats[cgxpf] = TRUE;
         }
     }
+    if (modes)
+        HIDD_DMEnum_ReleaseModeIDs(dmenum, modes);
 
     if (OOP_GET(data->handle->display, aHidd_Display_SupportsGamma))
     {
@@ -1973,7 +1986,7 @@ IPTR MonitorClass__MM_SetPointerShape(Class *cl, Object *obj, struct msSetPointe
     DEBUG_POINTER(bug("[Monitor] %s: Display SpriteType = %08x\n", __func__, data->SpriteType);)
 
     bm = msg->pointer->sprite->es_BitMap;
-    if (!IS_HIDD_BM(bm))
+    if (bm && !IS_HIDD_BM(bm))
     {
         ULONG bmwid, bmhigh;
 

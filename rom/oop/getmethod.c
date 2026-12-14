@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2025, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc: Get a pointer to a method for an object
 */
@@ -8,6 +8,7 @@
 #include <oop/oop.h>
 #include <aros/debug.h>
 #include "intern.h"
+
 
 /*****************************************************************************
 
@@ -60,6 +61,15 @@
     AROS_LIBFUNC_INIT
     
     struct IFMethod *ifm;
+#ifdef HIDD_ROM_DISPATCH
+    struct IFMethod method;
+    if (HiddLookupPacked(OOP_OCLASS(obj), mid, &method, (struct IntOOPBase *)OOPBase))
+    {
+        if (method.MethodFunc)
+            *classPtr = method.mClass;
+        return (OOP_MethodFunc)method.MethodFunc;
+    }
+#endif
     
     /* First get mid */
     /* Get the method from the object's class */

@@ -1,14 +1,16 @@
 #ifndef AMIGAVIDEO_INTERN_H
 #define AMIGAVIDEO_INTERN_H
 
+/* Copyright (C) 2026, The AROS Development Team. All rights reserved. */
+
 /* Private definitions for AmigaVideo class */
 
-#define USE_FAST_BMSTACKCHANGE		1
-#define USE_FAST_BMPOSCHANGE		1
 //#define USE_ALIEN_DISPLAYMODES		1
 #define USE_UCOP_DIRECT             1
 
 #define AMIGAVIDEO_LIBNAME          "amigavideo.hidd"
+
+#include "gfxplanar.h"
 
 #define COPPEROUT(cop_ptr,val_a,val_b) \
     *cop_ptr++ = val_a; \
@@ -39,12 +41,8 @@ struct amigavideo_retiredcl
 
 struct NativeChipsetMode
 {
-    struct Node                 node;
     ULONG                       modeid;
-    UWORD                       width, height, depth;
-    OOP_Object                  *pf;
     OOP_Object                  *sync;
-    UBYTE                       special;
 };
 
 /* Driver-private class ids and datatypes */
@@ -67,7 +65,6 @@ struct amigavideo_staticdata
     OOP_Class 	    	        *amigagfxclass;
     OOP_Class 	    	        *amigadisplayclass;
     OOP_Class 	    	        *amigadmenumclass;
-    OOP_Class 	    	        *amigacompositorclass;
     OOP_Class 	    	        *amigabmclass;
 
     OOP_AttrBase                hiddAttrBase;
@@ -80,7 +77,6 @@ struct amigavideo_staticdata
     OOP_AttrBase                hiddGfxAttrBase;
     OOP_AttrBase                hiddDisplayAttrBase;
     OOP_AttrBase                hiddDMEnumAttrBase;
-    OOP_AttrBase                hiddCompositorAttrBase;
     OOP_AttrBase                hiddColorMapAttrBase;
 
     OOP_Object                  *amigagfxinstance;              /* There can be only one! */
@@ -88,10 +84,14 @@ struct amigavideo_staticdata
     OOP_Object                  *dmenum;
     LONG                        hiddopencnt;
 
-    struct List                 nativemodelist;
+    struct NativeChipsetMode    *native_modes;
+    UWORD                       native_mode_count;
+    struct SignalSemaphore      mode_lock;
+    OOP_Object                  *native_pixfmts[4];
 
-    struct List                 *compositedbms;
-    struct List                 *obscuredbms;
+    struct SignalSemaphore      composition_lock;
+    struct List                 compositedbms;
+    struct List                 obscuredbms;
     struct MinList              c2fragments;
     struct MinList              c2ifragments;
 
@@ -144,13 +144,8 @@ struct amigavideo_staticdata
     OOP_MethodID                cs_HiddBitMapBase;
     OOP_MethodID                cs_HiddDMEnumBase;
 
-    OOP_MethodID                mid_BitMapStackChanged;
-    OOP_MethodID                mid_BitMapPositionChanged;
-    OOP_MethodID                mid_BitMapRectChanged;
-    OOP_MethodID                mid_ValidateBitMapPositionChange;
 
     /* flags */
-    BOOL                        superforward;
     BOOL                        ecs_agnus, ecs_denise, aga;
     BOOL                        aga_enabled;
     BOOL                        cursorvisible;
@@ -160,6 +155,7 @@ struct amigavideo_staticdata
     UBYTE                       classic_sprite_mask;
     BOOL                        palmode;
     BOOL                        interlaced;
+    struct NativePlanarOps      planar;
    
     /* New flags for the other sprites */
     UWORD                       *new_copper1_spritept[8];
@@ -185,7 +181,6 @@ struct amigavideoclbase
 
 #define __IHidd 	                (csd->hiddAttrBase)
 #define __IHidd_BitMap	                (csd->hiddBitMapAttrBase)
-#define __IHidd_AmigaVideoCompositor    (csd->hiddCompositorAttrBase)
 #define __IHidd_PlanarBM	        (csd->hiddPlanarBitMapAttrBase)
 #define __IHidd_BitMap_AmigaVideo       (csd->hiddAmigaVideoBitMapAttrBase)
 #define __IHidd_GC			(csd->hiddGCAttrBase)

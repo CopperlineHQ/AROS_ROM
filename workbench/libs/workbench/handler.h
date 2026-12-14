@@ -2,7 +2,7 @@
 #define __WORKBENCH_HANDLER_H__
 
 /*
-    Copyright © 1995-2003, The AROS Development Team. All rights reserved.
+    Copyright © 1995-2026, The AROS Development Team. All rights reserved.
     $Id$
 
     Headers for the Workbench Handler.
@@ -43,6 +43,18 @@ struct WBCommandMessage
 
 #define WBCM_SIZE (sizeof(struct WBCommandMessage))
 #define WBCM(msg) ((struct WBCommandMessage *) (msg))
+
+struct WorkbenchBase;
+
+struct WorkbenchHandlerStartup
+{
+    struct WorkbenchBase *base;
+    struct Task *caller;
+    ULONG signal;
+    BOOL ready;
+};
+
+BOOL EnsureWorkbenchHandler(struct WorkbenchBase *WorkbenchBase);
 
 /*** Prototypes *************************************************************/
 AROS_UFP3

@@ -17,12 +17,35 @@
 #include "gfxfuncsupport.h"
 #include "dispinfo.h"
 #include "graphics_private.h"
+#include "gfxplanar.h"
 
 #define SET_TAG(tags, idx, tag, val)    \
     tags[idx].ti_Tag = tag ; tags[idx].ti_Data = (IPTR)val;
 
 #define SET_BM_TAG(tags, idx, tag, val) \
     SET_TAG(tags, idx, aHidd_BitMap_ ## tag, val)
+
+/* A native bitplane stores the pen index itself. The bitmap's RGB palette
+ * remains separate so graphics can still convert to and from RTG pixels. */
+static const HIDDT_Pixel planar_pen_pixels[AROS_PALETTE_SIZE] =
+{
+      0,   1,   2,   3,   4,   5,   6,   7,   8,   9,  10,  11,  12,  13,  14,  15,
+     16,  17,  18,  19,  20,  21,  22,  23,  24,  25,  26,  27,  28,  29,  30,  31,
+     32,  33,  34,  35,  36,  37,  38,  39,  40,  41,  42,  43,  44,  45,  46,  47,
+     48,  49,  50,  51,  52,  53,  54,  55,  56,  57,  58,  59,  60,  61,  62,  63,
+     64,  65,  66,  67,  68,  69,  70,  71,  72,  73,  74,  75,  76,  77,  78,  79,
+     80,  81,  82,  83,  84,  85,  86,  87,  88,  89,  90,  91,  92,  93,  94,  95,
+     96,  97,  98,  99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111,
+    112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127,
+    128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143,
+    144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159,
+    160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175,
+    176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191,
+    192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207,
+    208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223,
+    224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239,
+    240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255,
+};
 
 /* Kept in bytes: every standard pixel format number fits */
 _Static_assert(num_Hidd_AllPf <= 256, "cyber2hidd_pixfmt[] entries are UBYTE");
@@ -303,6 +326,8 @@ static BOOL own_friend_colors(struct BitMap *nbm, struct BitMap *friend_bitmap, 
     ULONG clear = flags & BMF_CLEAR;
     HIDDT_StdPixFmt tagpf = vHidd_StdPixFmt_Unknown;
     BOOL alloc = TRUE;
+    ULONG raster_width = sizex;
+    BOOL native_planar = FALSE;
 
     if(BITMAPFLAGS_ARE_EXTENDED(flags)) {
         struct TagItem *tag, *tstate = (struct TagItem *)friend_bitmap;
@@ -353,6 +378,26 @@ static BOOL own_friend_colors(struct BitMap *nbm, struct BitMap *friend_bitmap, 
     if (friend_bitmap && (friend_bitmap->Flags & BMF_INTERLEAVED))
         flags |= BMF_INTERLEAVED;
 
+    /* A chipset mode can be displayed straight from its owned Chip RAM
+     * planes. Keep special formats and foreign friends with their driver. */
+    const struct NativePlanarOps *planar = drv && drv->display_cfg ?
+        drv->display_cfg->drv_planar : NULL;
+    if (planar && planar->allocate && alloc && depth > 0 && depth <= 8 &&
+        !(flags & BMF_SPECIALFMT) && tagpf == vHidd_StdPixFmt_Unknown &&
+        (!friend_bitmap || (!IS_HIDD_BM(friend_bitmap) && !(friend_bitmap->Flags & BMF_SPECIALFMT))) &&
+        sizex > 0 && sizex <= 32704 && sizey > 0 && sizey <= 32767)
+    {
+        struct DimensionInfo dims;
+        ULONG mode = hiddmode | drv->display_idbase;
+
+        if (GetDisplayInfoData(dh, (UBYTE *)&dims, sizeof(dims), DTAG_DIMS, mode) &&
+            depth <= dims.MaxDepth)
+        {
+            raster_width = (sizex + planar->alignment - 1) & ~(ULONG)(planar->alignment - 1);
+            native_planar = TRUE;
+        }
+    }
+
     D(bug("AllocBitMap(%u, %u, %u, 0x%08lX)\n", sizex, sizey, depth, flags));
     D(bug("[AllocBitMap] ModeID: 0x%08lX, friend_bitmap: 0x%p\n", hiddmode, friend_bitmap));
 
@@ -361,11 +406,11 @@ static BOOL own_friend_colors(struct BitMap *nbm, struct BitMap *friend_bitmap, 
         there is a friend_bitmap bitmap and that's not a normal bitmap, then
         call the RTG driver.
     */
-    if((depth > 8) || (hiddmode != vHidd_ModeID_Invalid) ||
+    if(!native_planar && ((depth > 8) || (hiddmode != vHidd_ModeID_Invalid) ||
             (friend_bitmap && (friend_bitmap->Flags & BMF_SPECIALFMT)) ||
             (friend_bitmap && (friend_bitmap->pad == HIDD_BM_PAD_MAGIC)) ||
             (flags & BMF_SPECIALFMT) ||
-            ((flags & BMF_REQUESTVMEM) == BMF_REQUESTVMEM)) {
+            ((flags & BMF_REQUESTVMEM) == BMF_REQUESTVMEM))) {
         struct TagItem bm_tags[10];
         HIDDT_StdPixFmt stdpf = vHidd_StdPixFmt_Unknown;
 
@@ -485,7 +530,9 @@ static BOOL own_friend_colors(struct BitMap *nbm, struct BitMap *friend_bitmap, 
                 drv = (struct gfxdisplay_data *)CDD(GfxBase);
 
             if(alloc) {
-                bm_obj = HIDD_Display_CreateObject(drv->display_obj, PrivGBase(GfxBase)->basebm, bm_tags);
+                if (drv != &CDD(GfxBase)->mdisplay || drv->display_obj ||
+                    driver_EnsureSoftwareDisplay(GfxBase))
+                    bm_obj = HIDD_Display_CreateObject(drv->display_obj, PrivGBase(GfxBase)->basebm, bm_tags);
                 D(bug("[AllocBitMap] Created bitmap object 0x%p\n", bm_obj));
                 if(!bm_obj)
                     ok = FALSE;
@@ -494,6 +541,7 @@ static BOOL own_friend_colors(struct BitMap *nbm, struct BitMap *friend_bitmap, 
             if(ok) {
                 ULONG            align  = 15;
                 HIDDT_ColorModel colmod = -1;
+                BOOL identity_pixtab = FALSE;
 
                 if(alloc) {
                     OOP_Object *pf;
@@ -512,6 +560,9 @@ static BOOL own_friend_colors(struct BitMap *nbm, struct BitMap *friend_bitmap, 
 
                     OOP_GetAttr(bm_obj, aHidd_BitMap_PixFmt, (IPTR *)&pf);
                     OOP_GetAttr(pf, aHidd_PixFmt_ColorModel, &colmod);
+                    identity_pixtab = (drv->display_flags & DF_ExternalPlanar) &&
+                        colmod == vHidd_ColorModel_Palette &&
+                        OOP_GET(pf, aHidd_PixFmt_StdPixFmt) == vHidd_StdPixFmt_Plane;
 
                     D(bug("[AllocBitMap] Resulting HIDD bitmap: %ldx%ldx%ld (%ld px-aligned)\n", sizex, sizey, depth, align));
 
@@ -574,10 +625,15 @@ static BOOL own_friend_colors(struct BitMap *nbm, struct BitMap *friend_bitmap, 
                         HIDD_BM_COLMOD(nbm)     = HIDD_BM_COLMOD(friend_bitmap);
                         HIDD_BM_REALDEPTH(nbm)  = HIDD_BM_REALDEPTH(friend_bitmap);
 
-                        HIDD_BM_FLAGS(nbm) |= HIDD_BMF_SHARED_PIXTAB;
+                        HIDD_BM_FLAGS(nbm) |= HIDD_BMF_SHARED_PIXTAB |
+                            (HIDD_BM_FLAGS(friend_bitmap) & HIDD_BMF_IDENTITY_PIXTAB);
                     } else {
-                        /* Allocate a pixtab */
-                        HIDD_BM_PIXTAB(nbm) = AllocVec(sizeof(HIDDT_Pixel) * AROS_PALETTE_SIZE, MEMF_ANY);
+                        if(identity_pixtab) {
+                            HIDD_BM_PIXTAB(nbm) = (HIDDT_Pixel *)planar_pen_pixels;
+                            HIDD_BM_FLAGS(nbm) |= HIDD_BMF_IDENTITY_PIXTAB;
+                        } else {
+                            HIDD_BM_PIXTAB(nbm) = AllocVec(sizeof(HIDDT_Pixel) * AROS_PALETTE_SIZE, MEMF_ANY);
+                        }
 
                         if(HIDD_BM_PIXTAB(nbm)) {
                             /* Set this palette to all black by default */
@@ -598,7 +654,8 @@ static BOOL own_friend_colors(struct BitMap *nbm, struct BitMap *friend_bitmap, 
                                 /* Set palette to all black */
                                 for(i = 0; i < numcolors; i ++) {
                                     HIDD_BM_SetColors(bm_obj, &col, i, 1);
-                                    HIDD_BM_PIXTAB(nbm)[i] = col.pixval;
+                                    if(!identity_pixtab)
+                                        HIDD_BM_PIXTAB(nbm)[i] = col.pixval;
                                 }
                             }
                         } /* if (pixtab successfully allocated) */
@@ -666,11 +723,11 @@ static BOOL own_friend_colors(struct BitMap *nbm, struct BitMap *friend_bitmap, 
                        MEMF_ANY | MEMF_CLEAR);
 
         if(nbm) {
-            nbm->BytesPerRow = ((sizex + 15) >> 4) * 2;
+            nbm->BytesPerRow = ((raster_width + 15) >> 4) * 2;
             nbm->Rows        = sizey;
             nbm->Flags       = flags | BMF_STANDARD;
             nbm->Depth       = depth;
-            nbm->pad         = 0;
+            nbm->pad         = native_planar ? NATIVE_DISPLAY_BITMAP_PAD : 0;
 
             if(alloc) {
                 LONG plane = 0;
@@ -679,10 +736,10 @@ static BOOL own_friend_colors(struct BitMap *nbm, struct BitMap *friend_bitmap, 
                 if(flags & BMF_INTERLEAVED) {
                     ULONG planeoffset = nbm->BytesPerRow;
 
-                    if((nbm->Planes[plane++] = AllocRaster(sizex * depth, sizey)) != NULL) {
+                    if((nbm->Planes[plane++] = AllocRaster(raster_width * depth, sizey)) != NULL) {
                         if(clear)
                             BltClear(nbm->Planes[0],
-                                RASSIZE(sizex * depth, sizey), 1);
+                                RASSIZE(raster_width * depth, sizey), 1);
 
                         /* Interleave the planes within each scanline. */
                         for(; plane < depth; plane++) {
@@ -702,19 +759,19 @@ static BOOL own_friend_colors(struct BitMap *nbm, struct BitMap *friend_bitmap, 
                     }
                 } else {
                     for(; plane < depth; plane++) {
-                        nbm->Planes[plane] = AllocRaster(sizex, sizey);
+                        nbm->Planes[plane] = AllocRaster(raster_width, sizey);
 
                         if(!nbm->Planes[plane])
                             break;
 
                         if(clear)
                             BltClear(nbm->Planes[plane],
-                                RASSIZE(sizex, sizey), 1);
+                                RASSIZE(raster_width, sizey), 1);
                     }
                     if(plane != depth) {
                         for(--plane; plane >= 0; plane--)
                             if(nbm->Planes[plane])
-                                FreeRaster(nbm->Planes[plane], sizex, sizey);
+                                FreeRaster(nbm->Planes[plane], raster_width, sizey);
 
                         FreeVec(nbm);
                         nbm = NULL;

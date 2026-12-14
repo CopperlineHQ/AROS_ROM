@@ -29,6 +29,8 @@
 #include <dos/bptr.h>
 #include <dos/exall.h>
 #include <dos/dosasl.h>
+#include <dos/dostags.h>
+#include <intuition/sghooks.h>
 #include <intuition/intuition.h>
 #include <intuition/extensions.h>
 #include <workbench/workbench.h>
@@ -261,7 +263,7 @@ static void remove_con_appicon(struct filehandle *fh)
     }
 }
 
-static BOOL iconify_con_window(struct filehandle *fh)
+static __attribute__((noinline)) BOOL iconify_con_window(struct filehandle *fh)
 {
     struct DiskObject *dobj;
     CONST_STRPTR title;
@@ -602,6 +604,9 @@ static void close_con(struct filehandle *fh)
     if (fh->pastebuffer)
         FreeMem(fh->pastebuffer, PASTEBUFSIZE);
 
+    for (WORD i = 0; i < fh->historysize; i++)
+        FreeVec(fh->historybuffer[i]);
+
     CloseLibrary((struct Library*) fh->intuibase);
     CloseLibrary((struct Library*) fh->dosbase);
     CloseLibrary(fh->utilbase);
@@ -827,7 +832,11 @@ static void startread(struct filehandle *fh)
     if (fh->flags & FHFLG_ASYNCCONSOLEREAD)
         return;
     fh->conreadio->io_Command = CMD_READ;
+#ifdef AMIGA_BOOT_CONSOLE
+    fh->conreadio->io_Data = fh->worker_input ? fh->worker_input : fh->consolebuffer;
+#else
     fh->conreadio->io_Data = fh->consolebuffer;
+#endif
     /*
      * console.device completes a read as soon as it has something, so asking
      * for a bufferful costs nothing. A plain device instead waits until the
@@ -891,7 +900,25 @@ static void stopread(struct filehandle *fh, struct DosPacket *waitingdp)
     }
 }
 
-LONG CONMain(struct ExecBase *SysBase)
+static void FinishNativeConsoleRead(struct filehandle *fh)
+{
+#ifdef AMIGA_BOOT_CONSOLE
+    fh->flags &= ~FHFLG_ASYNCCONSOLEREAD;
+#endif
+    fh->conbuffersize = fh->conreadio->io_Actual;
+    fh->conbufferpos = 0;
+#ifdef AMIGA_BOOT_CONSOLE
+    if (fh->conreadio->io_Data != fh->consolebuffer)
+        CopyMem(fh->conreadio->io_Data, fh->consolebuffer, fh->conbuffersize);
+#endif
+    fh->consolebuffer[fh->conbuffersize] = '\0';
+}
+
+#ifdef AMIGA_BOOT_CONSOLE
+#include <bootconsole_impl.h>
+#endif
+
+static LONG RunConsole(struct ExecBase *SysBase, APTR bootstrap_state)
 {
     struct MsgPort *mp = NULL;
     struct MsgPort *procmp;
@@ -902,41 +929,56 @@ LONG CONMain(struct ExecBase *SysBase)
     struct filehandle *fh = NULL;
     struct FileLock *fl;
     struct DosPacket *waitingdp = NULL;
-
-    D(bug("[con:handler] started\n"));
-    procmp = &((struct Process*) FindTask(NULL))->pr_MsgPort;
-    WaitPort(procmp);
-    dp = (struct DosPacket*) GetMsg(procmp)->mn_Node.ln_Name;
-    D(bug("[con:handler] startup message received. port=0x%p path='%b'\n", procmp, dp->dp_Arg1));
-
-    /* Clients get a port of their own. The process port cannot serve both,
-     * because DoPkt() replies land there too: TAB completion looks up
-     * directories, and a client packet arriving during one of those lookups
-     * would be taken for the reply and alerted as AN_AsyncPkt.
-     */
-    mp = CreateMsgPort();
-    if (!mp) {
-        error = ERROR_NO_FREE_STORE;
-        D(bug("[con:handler] no packet port\n"));
-        goto end;
+    struct Process *process = (struct Process *)FindTask(NULL);
+#ifdef AMIGA_BOOT_CONSOLE
+    struct NativeBootCon *bootstrap = bootstrap_state;
+    if (bootstrap)
+    {
+        fh = bootstrap->file;
+        mp = &bootstrap->endpoint;
+        procmp = &process->pr_MsgPort;
+        dp = NULL;
+        error = 0;
+        bindBootConsole(bootstrap, &process->pr_Task);
     }
+    else
+#endif
+    {
+        D(bug("[con:handler] started\n"));
+        procmp = &process->pr_MsgPort;
+        WaitPort(procmp);
+        dp = (struct DosPacket*) GetMsg(procmp)->mn_Node.ln_Name;
+        D(bug("[con:handler] startup message received. port=0x%p path='%b'\n", procmp, dp->dp_Arg1));
 
-    fh = open_con(dp, &error);
-    if (!fh) {
-        D(bug("[con:handler] init failed\n"));
-        goto end;
+        /* Clients get a port of their own. The process port cannot serve both,
+         * because DoPkt() replies land there too: TAB completion looks up
+         * directories, and a client packet arriving during one of those lookups
+         * would be taken for the reply and alerted as AN_AsyncPkt.
+         */
+        mp = CreateMsgPort();
+        if (!mp) {
+            error = ERROR_NO_FREE_STORE;
+            D(bug("[con:handler] no packet port\n"));
+            goto end;
+        }
+
+        fh = open_con(dp, &error);
+        if (!fh) {
+            D(bug("[con:handler] init failed\n"));
+            goto end;
+        }
+        D(bug("[con:handler] 0x%p open\n", fh));
+
+        /*
+         * A device-backed console is a single stream, so publish the port and let
+         * everyone share this handler. CON: deliberately does not do this: leaving
+         * dn_Task clear is what gets each open its own window.
+         */
+        if (fh->flags & FHFLG_DEVICEMODE)
+            fh->dn->dn_Task = mp;
+
+        replypkt(dp, DOSTRUE);
     }
-    D(bug("[con:handler] 0x%p open\n", fh));
-
-    /*
-     * A device-backed console is a single stream, so publish the port and let
-     * everyone share this handler. CON: deliberately does not do this: leaving
-     * dn_Task clear is what gets each open its own window.
-     */
-    if (fh->flags & FHFLG_DEVICEMODE)
-        fh->dn->dn_Task = mp;
-
-    replypkt(dp, DOSTRUE);
     {
 #if defined(CONSOLE_SHOW_MENU)
         ULONG clipunit = 0;
@@ -1189,10 +1231,7 @@ LONG CONMain(struct ExecBase *SysBase)
                     waitingdp = NULL;
                 }
                 DREAD(bug("[con:handler] %s: IO_READ %d\n", __func__, fh->conreadio->io_Actual));
-                fh->conbuffersize = fh->conreadio->io_Actual;
-                fh->conbufferpos = 0;
-                /* terminate with 0 char */
-                fh->consolebuffer[fh->conbuffersize] = '\0';
+                FinishNativeConsoleRead(fh);
                 if (fh->flags & FHFLG_RAW) {
                     /* raw mode */
                     DREAD(bug("[con:handler] %s: FHFLG_RAW\n", __func__));
@@ -1501,9 +1540,22 @@ end:
         replypkt2(dp, error ? DOSFALSE : DOSTRUE, error);
     }
 
+#ifdef AMIGA_BOOT_CONSOLE
+    if (bootstrap_state)
+    {
+        FreeSignal(mp->mp_SigBit);
+        FreeVec(mp);
+    }
+    else
+#endif
     if (mp)
         DeleteMsgPort(mp);
 
     D(bug("[con:handler] 0x%p closed\n", fh));
     return 0;
+}
+
+LONG CONMain(struct ExecBase *SysBase)
+{
+    return RunConsole(SysBase, NULL);
 }

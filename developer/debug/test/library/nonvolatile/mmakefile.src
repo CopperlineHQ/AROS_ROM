@@ -1,0 +1,11 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+USER_LDFLAGS := -static
+
+#MM test-library-nonvolatile : includes linklibs
+
+%build_progs mmake=test-library-nonvolatile \
+    files="nvlazy" targetdir=$(AROS_TESTS)/Library/nonvolatile
+
+%common

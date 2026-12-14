@@ -12,4 +12,5 @@ extern BOOL driver_Setup(struct gfxdriver_data *cfg, struct TagItem *attrs, BOOL
 extern void driver_Queue(struct gfxboot_entry *boote, struct GfxBase * GfxBase);
 extern void driver_ReplayBootQueue(struct GfxBase *GfxBase);
 extern int driver_init(struct GfxBase * GfxBase);
+extern BOOL driver_EnsureSoftwareDisplay(struct GfxBase *GfxBase);
 extern void driver_expunge(struct GfxBase * GfxBase);

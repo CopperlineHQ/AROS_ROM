@@ -3,6 +3,8 @@ include $(SRCDIR)/config/aros.cfg
 
 #MM- core-linklibs : linklibs-oop
 
+USER_INCLUDES += -I$(SRCDIR)/rom/exec
+
 FILES	  :=	hash hiddmetaclass metaclass basemetaclass  \
 		rootclass support privatestubs
 	
@@ -32,6 +34,8 @@ USER_CPPFLAGS := \
 USER_CPPFLAGS += \
                -DINTUITION_INLINE_NEWOBJECT
 USER_LDFLAGS := -static
+
+-include $(SRCDIR)/arch/$(AROS_TARGET_CPU)-$(AROS_TARGET_ARCH)/oop/make.opts
 
 #MM kernel-oop-includes : \
 #MM     kernel-exec-includes \

@@ -9,7 +9,7 @@ include $(SRCDIR)/config/aros.cfg
 # Publish the native cursor interface before compiling Intuition.
 #MM- kernel-intuition-amiga-m68k-includes : kernel-amiga-m68k-amigavideo-includes
 
-USER_INCLUDES := -I$(SRCDIR)/rom/intuition
+USER_INCLUDES := -I$(SRCDIR)/rom/intuition -I$(SRCDIR)/rom/exec
 USER_CPPFLAGS := -D__OOP_NOMETHODBASES__ \
                  -D__OOP_NOATTRBASES__ \
                  -D__OOP_NOLIBBASE__ \
