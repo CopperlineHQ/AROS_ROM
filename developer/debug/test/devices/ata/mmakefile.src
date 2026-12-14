@@ -1,5 +1,5 @@
 #
-#   Makefile for the ata.device ATAPI transport test
+#   Makefile for the ata.device tests
 
 include $(SRCDIR)/config/aros.cfg
 
@@ -11,7 +11,8 @@ FILES := \
 #MM- test : test-devices-ata
 #MM- test-quick : test-devices-ata-quick
 
-#MM test-devices-ata : includes linklibs
+#MM test-devices-ata : includes linklibs test-devices-ata-expunge
+#MM- test-devices-ata-quick : test-devices-ata-expunge-quick
 
 %build_progs mmake=test-devices-ata \
     files=$(FILES) targetdir=$(EXEDIR)
