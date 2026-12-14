@@ -1,0 +1,17 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+
+#MM- test-host : test-host-release
+#MM- test-host-quick : test-host-release-quick
+#MM- test-host-release : test-release-roms
+#MM- test-host-release-quick : test-release-roms-quick
+
+#MM
+test-release-roms:
+	$(PYTHON) $(SRCDIR)/$(CURDIR)/host_test.py
+
+#MM
+test-release-roms-quick: test-release-roms
+
+%common
