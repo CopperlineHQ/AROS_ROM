@@ -1,0 +1,11 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+USER_LDFLAGS := -static
+USER_INCLUDES := -I$(SRCDIR)/arch/$(AROS_TARGET_CPU)-$(AROS_TARGET_ARCH)/dos
+
+#MM test-dos-commandguard : includes linklibs
+
+%build_progs mmake=test-dos-commandguard files=guardtest targetdir=$(AROS_TESTS)/dos/commandguard
+
+%common
