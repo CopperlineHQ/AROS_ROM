@@ -244,6 +244,71 @@ static BOOL NativeConStart(struct NativeBootCon *state)
 
 static BOOL NativeConStartDeviceRead(struct NativeBootCon *, struct DosPacket *, struct ExecBase *);
 
+/* Opening, duplicating and closing a stream only counts references. Both
+ * the packet handler and the input worker answer these packets here, so a
+ * stream can close while a read waits for input. A last ACTION_END is left
+ * to the caller: it closes the console. */
+static BOOL NativeConReference(struct NativeBootCon *state, struct DosPacket *dp,
+    SIPTR *value, LONG *error)
+{
+    struct filehandle *fh = state->file;
+    struct FileHandle *stream;
+    struct FileLock *lock;
+
+    switch (dp->dp_Type)
+    {
+    case ACTION_FH_FROM_LOCK:
+        lock = BADDR(dp->dp_Arg2);
+        if (!lock || lock->fl_Task != &state->endpoint || lock->fl_Key != (IPTR)fh)
+        {
+            *value = DOSFALSE;
+            *error = ERROR_OBJECT_NOT_FOUND;
+            return TRUE;
+        }
+        FreeMem(lock, sizeof(*lock));
+        --fh->usecount;
+        /* Fall through. */
+    case ACTION_FINDINPUT:
+    case ACTION_FINDUPDATE:
+    case ACTION_FINDOUTPUT:
+        stream = BADDR(dp->dp_Arg1);
+        stream->fh_Interactive = DOSTRUE;
+        stream->fh_Arg1 = (IPTR)fh;
+        stream->fh_Type = &state->endpoint;
+        ++fh->usecount;
+        fh->breaktask = dp->dp_Port->mp_SigTask;
+        return TRUE;
+    case ACTION_COPY_DIR_FH:
+        lock = AllocMem(sizeof(*lock), MEMF_PUBLIC | MEMF_CLEAR);
+        if (lock)
+        {
+            lock->fl_Task = &state->endpoint;
+            lock->fl_Key = (IPTR)fh;
+            lock->fl_Access = ACCESS_READ;
+            ++fh->usecount;
+            *value = MKBADDR(lock);
+        }
+        else
+        {
+            *value = DOSFALSE;
+            *error = ERROR_NO_FREE_STORE;
+        }
+        return TRUE;
+    case ACTION_FREE_LOCK:
+        lock = BADDR(dp->dp_Arg1);
+        FreeMem(lock, sizeof(*lock));
+        --fh->usecount;
+        return TRUE;
+    case ACTION_END:
+        if (fh->usecount <= 1)
+            return FALSE;
+        --fh->usecount;
+        return TRUE;
+    default:
+        return FALSE;
+    }
+}
+
 AROS_UFH2(static void, NativeConPackets,
     AROS_UFHA(struct MsgPort *, port, D0),
     AROS_UFHA(struct ExecBase *, SysBase, A6))
@@ -272,55 +337,17 @@ AROS_UFH2(static void, NativeConPackets,
         }
         Permit();
         struct DosPacket *dp = (struct DosPacket *)message->mn_Node.ln_Name;
-        struct FileHandle *stream;
-        struct FileLock *lock;
         SIPTR value = DOSTRUE;
         LONG error = 0;
 
+        if (NativeConReference(state, dp, &value, &error))
+        {
+            NativeConReply(state, dp, value, error);
+            Forbid();
+            continue;
+        }
         switch (dp->dp_Type)
         {
-        case ACTION_FH_FROM_LOCK:
-            lock = BADDR(dp->dp_Arg2);
-            if (!lock || lock->fl_Task != port || lock->fl_Key != (IPTR)fh)
-            {
-                value = DOSFALSE;
-                error = ERROR_OBJECT_NOT_FOUND;
-                break;
-            }
-            FreeMem(lock, sizeof(*lock));
-            --fh->usecount;
-            /* Fall through. */
-        case ACTION_FINDINPUT:
-        case ACTION_FINDUPDATE:
-        case ACTION_FINDOUTPUT:
-            stream = BADDR(dp->dp_Arg1);
-            stream->fh_Interactive = DOSTRUE;
-            stream->fh_Arg1 = (IPTR)fh;
-            stream->fh_Type = port;
-            ++fh->usecount;
-            fh->breaktask = dp->dp_Port->mp_SigTask;
-            break;
-        case ACTION_COPY_DIR_FH:
-            lock = AllocMem(sizeof(*lock), MEMF_PUBLIC | MEMF_CLEAR);
-            if (lock)
-            {
-                lock->fl_Task = port;
-                lock->fl_Key = (IPTR)fh;
-                lock->fl_Access = ACCESS_READ;
-                ++fh->usecount;
-                value = MKBADDR(lock);
-            }
-            else
-            {
-                value = DOSFALSE;
-                error = ERROR_NO_FREE_STORE;
-            }
-            break;
-        case ACTION_FREE_LOCK:
-            lock = BADDR(dp->dp_Arg1);
-            FreeMem(lock, sizeof(*lock));
-            --fh->usecount;
-            break;
         case ACTION_WRITE:
             if (dp->dp_Arg3 < 0)
             {
@@ -759,7 +786,14 @@ static BOOL NativeConStartDeviceRead(struct NativeBootCon *state, struct DosPack
 static void NativeConWorkerPacket(struct NativeBootCon *state, struct DosPacket *dp, struct ExecBase *SysBase)
 {
     struct filehandle *fh = state->file;
-    SIPTR result;
+    SIPTR result = DOSTRUE;
+    LONG error = 0;
+
+    if (NativeConReference(state, dp, &result, &error))
+    {
+        NativeConReply(state, dp, result, error);
+        return;
+    }
     switch (dp->dp_Type)
     {
     case ACTION_READ:
@@ -844,6 +878,8 @@ static void NativeConWorkerPacket(struct NativeBootCon *state, struct DosPacket 
         NativeConReply(state, dp, DOSFALSE, 0);
         break;
     default:
+        /* This includes the last ACTION_END: its stream still has a read
+         * or a wait outstanding, which DOS does not allow. */
         NativeConReply(state, dp, DOSFALSE, ERROR_OBJECT_IN_USE);
         break;
     }
