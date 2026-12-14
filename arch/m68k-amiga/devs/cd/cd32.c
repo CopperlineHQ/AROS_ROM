@@ -109,7 +109,7 @@ struct CD32Unit {
     UBYTE cu_Sequence;
     UBYTE cu_Muted;
     union CDTOC cu_CDTOC[100];
-    ULONG cu_IntEnable;
+    volatile ULONG cu_IntEnable;
     ULONG cu_ChangeNum;
     BOOL cu_MediaKnown;
     BOOL cu_MediaPresent;
@@ -470,6 +470,15 @@ static BOOL CD32_HandleUnsolicited(struct CD32Unit *cu, UBYTE RxHead)
 
 static VOID CD32_ArmAsyncResponse(struct CD32Unit *cu)
 {
+    /* Only the unit task arms RX. IRQ2 extends the window after the
+     * header and disables RXDMA when the whole packet has arrived.
+     * Never shrink an active window or overwrite an unread completion. */
+    if (cu->cu_IntEnable & AKIKO_CDINT_RXDMA)
+        return;
+    if (readb(AKIKO_CDRXINX) != cu->cu_RxHead) {
+        Signal(cu->cu_Task, SIGF_SINGLE);
+        return;
+    }
     writeb((cu->cu_RxHead + 1) & 0xff, AKIKO_CDRXCMP);
     CD32_IntEnable(cu, AKIKO_CDINT_RXDMA);
 }
@@ -477,9 +486,12 @@ static VOID CD32_ArmAsyncResponse(struct CD32Unit *cu)
 static VOID CD32_DrainAsyncResponse(struct CD32Unit *cu)
 {
     UBYTE RxHead = cu->cu_RxHead;
-    UBYTE RxTail = readb(AKIKO_CDRXINX);
-    UBYTE csum = 0;
+    UBYTE RxTail, csum = 0;
 
+    /* AbortIO and queued commands can wake us mid-packet. */
+    if (cu->cu_IntEnable & AKIKO_CDINT_RXDMA)
+        return;
+    RxTail = readb(AKIKO_CDRXINX);
     if (RxHead == RxTail)
         return;
 
@@ -567,9 +579,9 @@ static LONG CD32_Cmd(struct CD32Unit *cu, UBYTE *cmd, LONG cmd_len, UBYTE *resp,
      * consumes the completion signal before this command has run.
      */
     SetSignal(0, SIGF_SINGLE);
-    writeb((cu->cu_RxHead + 1) & 0xff, AKIKO_CDRXCMP);
+    CD32_ArmAsyncResponse(cu);
     writeb(cu->cu_TxHead, AKIKO_CDTXCMP);
-    CD32_IntEnable(cu, AKIKO_CDINT_RXDMA | AKIKO_CDINT_TXDMA);
+    CD32_IntEnable(cu, AKIKO_CDINT_TXDMA);
 
     /* Let the transfers run; this triggers the command */
     /* Command exchanges reset the data DMA window, but registered frame
@@ -1254,6 +1266,58 @@ static VOID CD32_CopyREAD(APTR frame, APTR priv)
 }
 
 
+/* CDTV command numbers belong to a separate namespace. In particular
+ * command 44 means play here but attenuate on cd.device. */
+#define CDTV_PLAYLSN 44
+#define CDTV_TOCLSN  48
+
+struct CDTVEntry {
+    UBYTE reserved, control, track, last;
+    ULONG lsn;
+};
+
+static LONG CD32_CDTVTOC(struct CD32Unit *cu, struct IOStdReq *io)
+{
+    struct CDTVEntry *out = io->io_Data;
+    ULONG track = io->io_Offset;
+    ULONG count = 0;
+    ULONG last;
+    union CDTOC *toc = cu->cu_CDTOC;
+
+    io->io_Actual = 0;
+    if (!out)
+        return CDERR_BADADDRESS;
+    if (!io->io_Length)
+        return CDERR_BADLENGTH;
+    if (!CD32_RefreshMedia(cu) || !(cu->cu_CDInfo.Status & CDSTSF_TOC))
+        return CDERR_NoDisk;
+
+    last = toc[0].Summary.LastTrack;
+    if (!last || last >= sizeof(cu->cu_CDTOC) / sizeof(*toc) || track > last + 1)
+        return CDERR_BADLENGTH;
+    if (track == last + 1) {
+        *out = (struct CDTVEntry){ 0, 0, 0, 0, msf2lsn(&toc[0].Summary.LeadOut.MSF) };
+        io->io_Actual = 1;
+        return 0;
+    }
+    if (!track) {
+        *out++ = (struct CDTVEntry){ 0, 0, toc[0].Summary.FirstTrack, last,
+            msf2lsn(&toc[0].Summary.LeadOut.MSF) };
+        count++;
+        track++;
+    }
+    while (count < io->io_Length && track <= last) {
+        UBYTE ctl = toc[track].Entry.CtlAdr;
+        *out++ = (struct CDTVEntry){ 0, (ctl << 4) | (ctl >> 4), track, 0,
+            msf2lsn(&toc[track].Entry.Position.MSF) };
+        count++;
+        track++;
+    }
+    /* Kickstart counts tracks, except for a summary-only request. */
+    io->io_Actual = count - (io->io_Offset == 0 && count > 1);
+    return 0;
+}
+
 static LONG CD32_DoIO(struct IOStdReq *io, APTR priv)
 {
     struct CD32Unit *cu = priv;
@@ -1263,6 +1327,20 @@ static LONG CD32_DoIO(struct IOStdReq *io, APTR priv)
     struct CopyREAD cr;
 
     D(bug("%s:%p io_Command=%d\n", __func__, io, io->io_Command));
+
+    if (io->io_Device != &cu->cu_CDBase->cb_Device) {
+        switch (io->io_Command) {
+        case CDTV_TOCLSN:
+            return CD32_CDTVTOC(cu, io);
+        case CDTV_PLAYLSN:
+            if (io->io_Offset > ~0UL - 150)
+                return CDERR_BADLENGTH;
+            cu->cu_ReadEnd = 0;
+            return CD32_StartPlay(cu, io, io->io_Offset + 150, io->io_Length);
+        default:
+            return CDERR_NOCMD;
+        }
+    }
 
     /* Cached media queries leave the data stream running. Retain its range
      * so the next seek pauses it before releasing the sector DMA slots.
@@ -1654,7 +1732,8 @@ static BOOL CD32_CanQuick(const struct IOStdReq *io, APTR priv)
     /* CD_INFO only consults cached state once media discovery has completed.
      * Keeping it quick matches callers which issue this query from an
      * interrupt server; an uncached query still belongs on the unit task. */
-    return io->io_Command == CD_INFO && cu->cu_MediaKnown;
+    return io->io_Device == &cu->cu_CDBase->cb_Device &&
+        io->io_Command == CD_INFO && cu->cu_MediaKnown;
 }
 
 static VOID CD32_Expunge(APTR priv)
