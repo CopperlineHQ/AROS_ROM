@@ -4,6 +4,9 @@
 #MM- test-filesys : test-filesys-cdupdate test-filesys-afs test-filesys-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)
 #MM- test-filesys-quick : test-filesys-cdupdate-quick test-filesys-afs-quick test-filesys-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)-quick
 
+#MM- test-filesys : test-filesys-cdvdfs-locks
+#MM- test-filesys-quick : test-filesys-cdvdfs-locks-quick
+
 #MM- test-filesys-afs : test-filesys-afs-requesters test-filesys-afs-requesters-inline test-filesys-afs-io test-filesys-afs-notify test-filesys-afs-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)
 #MM- test-filesys-afs-quick : test-filesys-afs-requesters-quick test-filesys-afs-requesters-inline-quick test-filesys-afs-io-quick test-filesys-afs-notify-quick test-filesys-afs-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)-quick
 
