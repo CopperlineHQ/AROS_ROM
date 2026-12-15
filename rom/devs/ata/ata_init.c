@@ -300,15 +300,15 @@ static int ata_expunge(struct ataBase *ATABase)
     {
         ForeachNodeSafe (&ATABase->ata_Controllers, ataNode, tmpNode)
         {
+            /*
+             * HW_RemoveDriver() disposes the controller object. Its
+             * Dispose method stops the daemon and unlinks the node, and
+             * the node is the object's instance data, so nothing of it
+             * may be touched once the call succeeds.
+             */
             if (HW_RemoveDriver(ATABase->storageRoot, ataNode->ac_Object))
             {
-                Remove(&ataNode->ac_Node);
-                /* Destroy our singletone */
-                OOP_MethodID disp_msg = OOP_GetMethodID(IID_Root, moRoot_Dispose);
-
-                D(bug("[ATA  ] ata_expunge: destroying controller object\n"));
-                OOP_DoSuperMethod(ataNode->ac_Class, ataNode->ac_Object, &disp_msg);
-                FreeMem(ataNode, sizeof(struct ata_Controller));
+                D(bug("[ATA  ] ata_expunge: controller object removed\n"));
             }
             else
             {

@@ -12,4 +12,12 @@ include $(SRCDIR)/config/aros.cfg
 #MM- test-host-dosboot-amiga-m68k : test-dosboot-bootlogo-host test-dosboot-bootdisk-host
 #MM- test-host-dosboot-amiga-m68k-quick : test-dosboot-bootlogo-host-quick test-dosboot-bootdisk-host-quick
 
+# Native tests run on the target; the target selects them.
+#MM- test : test-dosboot
+#MM- test-quick : test-dosboot-quick
+#MM- test-dosboot : test-dosboot-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)
+#MM- test-dosboot-quick : test-dosboot-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)-quick
+#MM- test-dosboot-amiga-m68k : test-dosboot-bootblockentry
+#MM- test-dosboot-amiga-m68k-quick : test-dosboot-bootblockentry-quick
+
 %common

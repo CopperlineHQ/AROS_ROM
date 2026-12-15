@@ -1,0 +1,16 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+
+# Runs the production m68k boot block call on a boot block made by the test.
+
+USER_CFLAGS := -noposixc
+USER_LDFLAGS := -static
+
+#MM test-dosboot-bootblockentry : includes linklibs
+
+%build_prog mmake=test-dosboot-bootblockentry \
+    files="bootblockentry $(SRCDIR)/arch/m68k-all/dosboot/bootcode" \
+    progname=bootblockentry targetdir=$(AROS_TESTS)/dosboot
+
+%common

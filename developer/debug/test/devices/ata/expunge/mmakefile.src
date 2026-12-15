@@ -1,0 +1,13 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+
+USER_CFLAGS := -noposixc
+USER_LDFLAGS := -static
+
+#MM test-devices-ata-expunge : includes linklibs
+
+%build_progs mmake=test-devices-ata-expunge \
+    files=ataexpunge targetdir=$(AROS_TESTS)/devices/ata
+
+%common

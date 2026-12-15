@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2014, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 */
 
 #include <aros/debug.h>
@@ -10,6 +10,8 @@
 #include <dos/filehandler.h>
 
 #include <proto/exec.h>
+
+#include <stddef.h>
 
 /*
  * Execute the code in the boot block.
@@ -27,20 +29,32 @@ VOID_FUNC CallBootBlockCode(APTR bootcode, struct IOStdReq *io, struct Expansion
 
     ExpansionBase->Flags &= ~EBF_SILENTSTART;
 
-    /* Lovely. Double return values. What func. */
+    /*
+     * Enter the boot block as Kickstart does. A1 is the IORequest that
+     * read it, A0 the start of the boot block and A6 SysBase. The
+     * condition codes are those of the IORequest's io_Offset (zero for
+     * a floppy), which Kickstart stores last: some boot blocks start
+     * with a conditional branch. D2-D7 and A2-A6 are saved here, since
+     * boot blocks need not preserve them.
+     *
+     * Lovely. Double return values. What func.
+     */
     asm volatile (
                  "move.l %2,%%a1\n"
                  "move.l %4,%%a0\n"
-                 "move.l %%a6,%%sp@-\n"
+                 "movem.l %%d2-%%d7/%%a2-%%a6,%%sp@-\n"
                  "move.l %3,%%a6\n"
-                 "jsr.l (%%a0)\n"
-                 "move.l %%sp@+,%%a6\n"
+                 "lea %%a0@(-12),%%a0\n"
+                 "tst.l %%a1@(%c5)\n"
+                 "jsr %%a0@(12)\n"
+                 "movem.l %%sp@+,%%d2-%%d7/%%a2-%%a6\n"
                  "move.l %%d0,%0\n"
                  "move.l %%a0,%1\n"
                  : "=m" (retval), "=m" (init)
                  : "m" (io), "r" (SysBase),
-                   "m" (bootcode)
-                 : "%d0", "%d1", "%a0", "%a1");
+                   "m" (bootcode),
+                   "i" (offsetof(struct IOStdReq, io_Offset))
+                 : "%d0", "%d1", "%a0", "%a1", "cc", "memory");
     D(bug("bootblock: D0=0x%08x A0=%p\n", retval, init));
 
     if (retval != 0)

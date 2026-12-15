@@ -1,0 +1,13 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+
+USER_CFLAGS := -noposixc
+USER_LDFLAGS := -static
+
+#MM test-exec-memlist : includes linklibs
+
+%build_progs mmake=test-exec-memlist \
+    files=memlist targetdir=$(AROS_TESTS)/exec/memlist
+
+%common
