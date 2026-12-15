@@ -54,13 +54,20 @@ int main(void)
     {
         check(Examine(copy, &fib) && fib.fib_DirEntryType > 0,
               "independent lock still identifies a directory");
+        check(ExNext(copy, &fib), "start enumerating the examined directory");
         check(UnLock(copy), "release independent lock");
     }
     lock = Lock("CD0:S/Startup-Sequence", ACCESS_READ);
     check(lock != BNULL, "handler still serves file locks");
     if (lock)
     {
-        BPTR file = OpenFromLock(lock);
+        /* CD loaders use the file key as the starting block for raw I/O. */
+        LONG block = ((struct FileLock *)BADDR(lock))->fl_Key;
+        BPTR file;
+
+        check(block > 0 && Examine(lock, &fib) && fib.fib_DiskKey == block,
+              "file examination reports the lock's starting block");
+        file = OpenFromLock(lock);
         check(file != BNULL, "convert a live lock to a file handle");
         if (file)
         {
@@ -73,6 +80,9 @@ int main(void)
                   "conversion consumed the original lock");
             check(DoPkt(handler, ACTION_CURRENT_VOLUME, fh->fh_Arg1, 0, 0, 0, 0) != 0,
                   "converted handle belongs to the mounted volume");
+            fib.fib_DiskKey = -1;
+            check(ExamineFH(file, &fib) && fib.fib_DiskKey == block,
+                  "handle examination reports the same starting block");
             check(Read(file, &byte, 1) == 1, "converted handle remains readable");
             check(Close(file), "close converted handle");
         }
