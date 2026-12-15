@@ -21,6 +21,22 @@ The only build target is `amiga-m68k`. The tree includes the shared AROS
 components and host tools used to cross-compile for the Amiga. The original
 ports remain available in the upstream import history.
 
+## Release ROMs
+
+Download `aros-rom.bin` (main ROM), `aros-ext.bin` (extended ROM) and
+`SHA256SUMS` from the same [release](https://github.com/CopperlineHQ/AROS_ROM/releases).
+Each bank is 512 KiB. Run `sha256sum -c SHA256SUMS` in the download directory
+to verify both files. The corresponding source is available at the release
+tag under the [AROS Public License](LICENSE) and [component licenses](LEGAL).
+
+Publishing a release or pre-release starts the **Release Amiga ROMs** workflow.
+It builds the tagged commit for the 68000 with serial debugging disabled and
+attaches the three files when the build succeeds. Re-running the workflow
+replaces release assets with those same names.
+
+After building locally, run `gmake test-host-release` in the build directory
+to test packaging and simulate the upload.
+
 ## Relationship with upstream
 
 The starting point is upstream `master` at
