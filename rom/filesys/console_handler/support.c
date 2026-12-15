@@ -337,6 +337,9 @@ BOOL parse_filename(struct filehandle *fh, char *filename, struct NewWindow *nw)
 
 void do_write(struct filehandle *fh, APTR data, ULONG length)
 {
+    /* A console can receive input before it has a window for echo. */
+    if (!(fh->flags & FHFLG_CONSOLEDEVICEOPEN))
+        return;
     fh->conwriteio.io_Command = CMD_WRITE;
     fh->conwriteio.io_Data = data;
     fh->conwriteio.io_Length = length;
@@ -558,44 +561,34 @@ WORD scan_input(struct filehandle *fh, UBYTE *buffer)
 
 void add_to_history(struct filehandle *fh)
 {
-    BOOL add_to_history = FALSE;
+    UBYTE *line = &fh->inputbuffer[fh->inputstart];
+    WORD previous = fh->historypos - 1;
 
     fh->inputbuffer[fh->inputsize] = '\0';
-
-    /* Don't add emptry strings */
-    if (fh->inputbuffer[fh->inputstart] == '\0')
+    if (!*line)
         return;
 
-    if (fh->historysize == 0)
-    {
-        add_to_history = TRUE;
-    }
-    else
-    {
-        WORD old_historypos;
+    if (previous < 0)
+        previous = fh->historysize - 1;
 
-        old_historypos = fh->historypos - 1;
-        if (old_historypos < 0)
-            old_historypos = fh->historysize - 1;
+    if (!fh->historysize || strcmp(line, fh->historybuffer[previous]))
+    {
+        ULONG bytes = strlen(line) + 1;
+        UBYTE *entry = AllocVec(bytes, MEMF_PUBLIC | MEMF_NO_EXPUNGE);
 
-        if (strcmp(&fh->inputbuffer[fh->inputstart], fh->historybuffer[old_historypos]))
+        if (entry)
         {
-            /* add to history only if different from last history entry */
+            CopyMem(line, entry, bytes);
+            FreeVec(fh->historybuffer[fh->historypos]);
+            fh->historybuffer[fh->historypos] = entry;
 
-            add_to_history = TRUE;
+            if (fh->historysize < CMD_HISTORY_SIZE)
+                fh->historysize++;
+
+            fh->historypos++;
+            if (fh->historypos == CMD_HISTORY_SIZE)
+                fh->historypos = 0;
         }
-    }
-
-    if (add_to_history)
-    {
-        if (fh->historysize < CMD_HISTORY_SIZE)
-            fh->historysize++;
-
-        strcpy(fh->historybuffer[fh->historypos], &fh->inputbuffer[fh->inputstart]);
-
-        fh->historypos++;
-        if (fh->historypos >= CMD_HISTORY_SIZE)
-            fh->historypos = 0;
     }
 
     fh->historyviewpos = fh->historypos;
@@ -761,7 +754,22 @@ void do_paste(struct filehandle * fh)
 
 /****************************************************************************************/
 
-BOOL process_input(struct filehandle *fh)
+static void reply_read(struct filehandle *fh, struct DosPacket *dp, SIPTR value, SIPTR error)
+{
+    if (fh->worker_reply)
+    {
+        struct MsgPort *reply = dp->dp_Port;
+        dp->dp_Res1 = value;
+        dp->dp_Res2 = error;
+        dp->dp_Port = fh->worker_reply;
+        dp->dp_Link->mn_Node.ln_Name = (STRPTR)dp;
+        PutMsg(reply, dp->dp_Link);
+    }
+    else
+        replypkt2(dp, value, error);
+}
+
+static BOOL edit_input(struct filehandle *fh, BOOL device_task)
 {
     UBYTE c;
     WORD inp;
@@ -1037,7 +1045,7 @@ BOOL process_input(struct filehandle *fh)
                 return TRUE;
 
             fh->flags |= FHFLG_EOF;
-            if (fh->flags & FHFLG_AUTO && fh->window)
+            if (!device_task && fh->flags & FHFLG_AUTO && fh->window)
             {
                 if (fh->flags & FHFLG_CONSOLEDEVICEOPEN)
                 {
@@ -1076,7 +1084,7 @@ BOOL process_input(struct filehandle *fh)
 
                     if (dp)
                     {
-                        replypkt2(dp, 0, 0);
+                        reply_read(fh, dp, 0, 0);
                         fh->flags &= ~FHFLG_EOF;
                     }
 
@@ -1111,15 +1119,30 @@ BOOL process_input(struct filehandle *fh)
             break;
 
         case INP_TAB:
+            if (device_task)
+            {
+                fh->worker_edit = INP_TAB;
+                return FALSE;
+            }
             Completion(fh, FALSE);
             break;
 
         case INP_SHIFT_TAB:
+            if (device_task)
+            {
+                fh->worker_edit = INP_SHIFT_TAB;
+                return FALSE;
+            }
             Completion(fh, TRUE);
             break;
 
         case INP_PASTE:
             D(bug("[con:handler] %s: INP_PASTE\n", __func__));
+            if (device_task)
+            {
+                fh->worker_edit = INP_PASTE;
+                return FALSE;
+            }
             do_paste(fh);
             break;
 
@@ -1128,6 +1151,16 @@ BOOL process_input(struct filehandle *fh)
     } /* while((inp = scan_input(fh, &c)) != INP_DONE) */
 
     return FALSE;
+}
+
+BOOL process_input(struct filehandle *fh)
+{
+    return edit_input(fh, FALSE);
+}
+
+BOOL process_input_from_device_task(struct filehandle *fh)
+{
+    return edit_input(fh, TRUE);
 }
 
 BOOL answer_write_request(struct filehandle *fh, struct DosPacket *dp)
@@ -1185,7 +1218,7 @@ void answer_read_request(struct filehandle *fh, struct DosPacket *dp, ULONG dp_A
     fh->inputpos -= readlen;
     fh->inputstart -= readlen;
 
-    replypkt2(dp, readlen, 0);
+    reply_read(fh, dp, readlen, 0);
 }
 
 void HandlePendingReads(struct filehandle *fh)
@@ -1233,7 +1266,7 @@ void con_read(struct filehandle *fh, struct DosPacket *dp)
     {
         if (fh->flags & FHFLG_EOF)
         {
-            replypkt2(dp, 0, 0);
+            reply_read(fh, dp, 0, 0);
             fh->flags &= ~FHFLG_EOF;
         }
         else

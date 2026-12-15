@@ -2,9 +2,36 @@
 
 #include <aros/asmcall.h>
 #include <proto/exec.h>
+#include <exec/memory.h>
+#include <dos/stdio.h>
 #include <proto/dos.h>
 #include <string.h>
 #include "dos_intern.h"
+#include "resident_policy.h"
+#include "../../../rom/dosboot/bootflags.h"
+#include "../../../workbench/c/Shell/shell_resource.h"
+
+APTR internal_BootShellEntry(ULONG bootFlags, struct DosLibrary *DOSBase)
+{
+    if (bootFlags & BF_EMERGENCY_CONSOLE)
+        return NULL;
+
+    if (bootFlags & BF_NO_BOOT_REQUESTERS)
+    {
+        BPTR seg = findseg_shell(TRUE, DOSBase);
+        return seg ? (BPTR *)BADDR(seg) + 1 : NULL;
+    }
+
+    /* The normal m68k CLI uses the bundled C shell via its BCPL thunk.
+     * Keep the regular DOS launch path for any replacement CLI. */
+    struct ShellBase *shell = OpenResource("shell.resource");
+    if (shell && shell->library.lib_PosSize >= sizeof(*shell) &&
+        shell->builtin_cli &&
+        findseg_cli(TRUE, DOSBase) == shell->builtin_cli)
+        return shell->builtin_entry;
+
+    return NULL;
+}
 
 /* CD boot keeps NIL standard streams. A windowless console port also
  * answers legacy setup packets, without charging every game for a CON
@@ -76,6 +103,11 @@ AROS_UFH2(static void, boot_console_packets,
     AROS_USERFUNC_EXIT
 }
 
+/* The native console endpoints live in the ROM's con-handler. The ROM link
+ * resolves the weak references to them, here and below. A standalone
+ * dos.library leaves them NULL and keeps the regular CON: path. */
+BOOL NativeOpenBootCon(struct FileHandle *, struct ExecBase *) __attribute__((weak));
+
 BPTR internal_OpenBootConsole(BOOL quiet, struct BootConsole *state,
     struct DosLibrary *DOSBase)
 {
@@ -84,7 +116,25 @@ BPTR internal_OpenBootConsole(BOOL quiet, struct BootConsole *state,
 
     state->quiet = FALSE;
     if (!quiet)
+    {
+        BPTR direct;
+
+        if (AvailMem(MEMF_TOTAL | MEMF_PUBLIC) > 1024 * 1024)
+            return Open(BOOT_CONSOLE_NAME, MODE_OLDFILE);
+        direct = Open("NIL:", MODE_OLDFILE);
+        if (direct && NativeOpenBootCon && NativeOpenBootCon(BADDR(direct), SysBase))
+        {
+            struct FileHandle *stream = BADDR(direct);
+            SetVBuf(direct, NULL, BUF_LINE, -1);
+            state->saved_console = process->pr_ConsoleTask;
+            process->pr_ConsoleTask = stream->fh_Type;
+            state->direct = TRUE;
+            return direct;
+        }
+        if (direct)
+            Close(direct);
         return Open(BOOT_CONSOLE_NAME, MODE_OLDFILE);
+    }
     input = Open("NIL:", MODE_OLDFILE);
     if (!input)
         return BNULL;
@@ -102,14 +152,30 @@ BPTR internal_OpenBootConsole(BOOL quiet, struct BootConsole *state,
     return input;
 }
 
+BOOL NativeDeferBootBanner(struct FileHandle *stream, STRPTR banner, ULONG *signals)
+    __attribute__((weak));
+
+BOOL internal_DeferBootBanner(struct BootConsole *state, BPTR input,
+    STRPTR banner, struct DosLibrary *DOSBase)
+{
+    return state->direct && NativeDeferBootBanner &&
+        OpenResource(DEFERRED_RESIDENT_RESOURCE) &&
+        NativeDeferBootBanner(BADDR(input), banner, &state->reserved_signals);
+}
+
 void internal_CloseBootConsole(struct BootConsole *state,
     struct DosLibrary *DOSBase)
 {
     (void)DOSBase;
-    if (state->quiet)
+    if (state->quiet || state->direct)
     {
         struct Process *process = (struct Process *)FindTask(NULL);
         process->pr_ConsoleTask = state->saved_console;
+        /* A separate handler may now own the ports. The original CLI's
+         * signal reservations belong to this boot frame until shell exit. */
+        for (ULONG bit = 0; state->reserved_signals; ++bit, state->reserved_signals >>= 1)
+            if (state->reserved_signals & 1)
+                FreeSignal(bit);
     }
 }
 

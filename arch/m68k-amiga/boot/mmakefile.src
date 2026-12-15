@@ -14,6 +14,7 @@ include $(SRCDIR)/config/aros.cfg
 #MM     kernel-amiga-m68k-cd-kobj \
 #MM     kernel-amiga-m68k-cd32mpeg-kobj \
 #MM     kernel-amiga-m68k-devs \
+#MM     kernel-amiga-m68k-input-kobj \
 #MM     kernel-amiga-m68k-kbd-kobj \
 #MM     kernel-amiga-m68k-mouse-kobj \
 #MM     kernel-amiga-m68k-p96gfx-kobj \
@@ -188,7 +189,7 @@ KLIBS   :=  graphics layers intuition gadtools icon workbench \
 KDEVS   := cd cd32mpeg ata ramdrive audio
 KHNDLRS := cdrom
 KHIDDS  := bus storage system p96gfx
-KRSRCS  := battclock battmem potgo misc shellcommands workbook wbtag disk
+KRSRCS  := battclock battmem potgo misc shellcommands workbook wbtag disk amigainput
 KHOOKS  := alert
 
 ROMLOC_ext := 0xe00000
@@ -291,12 +292,15 @@ $(GENDIR)/boot/aros-amiga-m68k.elf: $(GENDIR)/boot/aros-amiga-m68k-reloc.elf $(S
 		$<
 	$(Q)$(TARGET_OBJDUMP) -h $@ | grep '[rea][oxm][mte]   '
 
-$(GENDIR)/boot/aros-amiga-m68k-%.bin : $(GENDIR)/boot/aros-amiga-m68k.elf $(HOSTGENDIR)/tools/romcheck
+$(GENDIR)/boot/aros-amiga-m68k-dispatch.elf : $(GENDIR)/boot/aros-amiga-m68k.elf $(SRCDIR)/$(CURDIR)/pack_hidd_dispatch.py
+	$(Q)$(PYTHON) $(SRCDIR)/$(CURDIR)/pack_hidd_dispatch.py $(NM_PLAIN) $(TARGET_OBJCOPY) $< $@
+
+$(GENDIR)/boot/aros-amiga-m68k-%.bin : $(GENDIR)/boot/aros-amiga-m68k-dispatch.elf $(HOSTGENDIR)/tools/romcheck
 	$(Q)$(TARGET_OBJCOPY) \
 		--output-target binary \
 		--only-section=.$* \
 		--gap-fill 0xff \
-		$(GENDIR)/boot/aros-amiga-m68k.elf $@
+		$< $@
 	$(Q)echo -n "$*: "
 	$(Q)$(HOSTGENDIR)/tools/romcheck $@
 	$(Q)$(MKDIR) $(AROSARCHDIR)
@@ -336,6 +340,18 @@ $(KOBJSDIR)/%.d : %.c
 	$(Q)$(CP) $< $@
 
 # Localize symbols for everybody else though!
+%/con_handler.ko: %/con_handler.o
+	$(Q)$(NM_PLAIN) --defined-only $< | cut -d' ' -f3 | sed -e '/^NativeOpenBootCon$$/d' -e '/^NativeBootConReadPacket$$/d' -e '/^NativeDeferBootBanner$$/d' >$@.sym
+	$(Q)$(OBJCOPY) --localize-symbols $@.sym $< $@
+
+%/console_device.ko: %/console_device.o
+	$(Q)$(NM_PLAIN) --defined-only $< | cut -d' ' -f3 | sed '/^ConsoleBootConAttach$$/d' >$@.sym
+	$(Q)$(OBJCOPY) --localize-symbols $@.sym $< $@
+
+%/input_device.ko: %/input_device.o
+	$(Q)$(NM_PLAIN) --defined-only $< | cut -d' ' -f3 | sed '/^InputBootConAttach$$/d' >$@.sym
+	$(Q)$(OBJCOPY) --localize-symbols $@.sym $< $@
+
 %.ko: %.o
 	$(Q)$(NM_PLAIN) --defined-only $< | cut -d' ' -f3 >$@.sym
 	$(Q)$(OBJCOPY) --localize-symbols $@.sym $< $@
@@ -395,7 +411,7 @@ KDEVS   := timer input keyboard console trackdisk gameport audio ata cd
 KHNDLRS := cdrom con afs ram
 KHIDDS  := amigakbd amigamouse amigavideo ata_gayle bus gfx hiddclass inputclass keyboard mouse storage system p96gfx
 KRSRCS  := battclock battmem processor task lddemon dosboot cia potgo disk \
-           misc shell shellcommands workbook wbtag card FileSystem
+           misc shell shellcommands workbook wbtag card FileSystem amigainput
 KHOOKS  := alert romboot
 
 KOBJS_anyfiles :=  \

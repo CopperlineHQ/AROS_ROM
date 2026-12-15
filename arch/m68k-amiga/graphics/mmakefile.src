@@ -1,6 +1,7 @@
 # Copyright (C) 2026, The AROS Development Team. All rights reserved.
 
 include $(SRCDIR)/config/aros.cfg
+include $(SRCDIR)/$(CURDIR)/make.opts
 
 #MM- test-graphics-amiga-m68k : test-graphics-spriteviewport
 #MM- test-graphics-amiga-m68k-quick : test-graphics-spriteviewport-quick
@@ -18,6 +19,16 @@ include $(SRCDIR)/config/aros.cfg
 #MM- test-graphics-amiga-m68k-quick : test-graphics-regionpool-quick
 #MM- test-graphics-amiga-m68k : test-graphics-loadviewinterrupts
 #MM- test-graphics-amiga-m68k-quick : test-graphics-loadviewinterrupts-quick
+#MM- test-graphics-amiga-m68k : test-graphics-copperlistmemory
+#MM- test-graphics-amiga-m68k-quick : test-graphics-copperlistmemory-quick
+#MM- test-graphics-amiga-m68k : test-graphics-nativecompositor
+#MM- test-graphics-amiga-m68k-quick : test-graphics-nativecompositor-quick
+#MM- test-graphics-amiga-m68k : test-graphics-interlaceworker
+#MM- test-graphics-amiga-m68k-quick : test-graphics-interlaceworker-quick
+#MM- test-graphics-amiga-m68k : test-graphics-nativemodes
+#MM- test-graphics-amiga-m68k-quick : test-graphics-nativemodes-quick
+#MM- test-graphics-amiga-m68k : test-graphics-planarscreen
+#MM- test-graphics-amiga-m68k-quick : test-graphics-planarscreen-quick
 
 CFILES  := bltclear blittercompat changeextspritea gfxlookup loadview movesprite rawblit setchiprev vbeampos
 AFILES  := attemptlocklayerrom blitterabi locklayerrom unlocklayerrom waitblit
@@ -30,7 +41,9 @@ USER_INCLUDES := -I$(SRCDIR)/arch/$(CPU)-$(ARCH)/graphics \
 USER_CPPFLAGS := -D__OOP_NOMETHODBASES__ \
                  -D__OOP_RELLIBBASE__ \
                  -D__UTILITY_RELLIBBASE__ \
-                 -DDoRegisterCalls
+                 -DDoRegisterCalls \
+                 -DSIZERECTBUF=$(GRAPHICS_RECTS_PER_CHUNK) \
+                 -DREGION_INITIAL_RECTS=$(GRAPHICS_INITIAL_RECTS_PER_CHUNK)
 USER_AFLAGS := -I$(GENINCDIR)
 TARGET_ISA_AFLAGS := $(ISA_MC68060_FLAGS)
 

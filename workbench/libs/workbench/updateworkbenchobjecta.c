@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2020, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Inform the file manager that an object has changed.
 */
@@ -73,7 +73,8 @@
     
     if
     (
-           (wbcm = CreateWBCM(WBCM_TYPE_RELAY))  != NULL
+           EnsureWorkbenchHandler(WorkbenchBase)
+        && (wbcm = CreateWBCM(WBCM_TYPE_RELAY))  != NULL
         && (wbhm = CreateWBHM(WBHM_TYPE_UPDATE)) != NULL
     )
     {

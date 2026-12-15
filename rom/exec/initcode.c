@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2011, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc: Initialize resident modules
 */
@@ -9,6 +9,7 @@
 
 #include "exec_debug.h"
 #include "exec_intern.h"
+#include <initcode_platform.h>
 
 /*****************************************************************************
 
@@ -51,6 +52,7 @@
     AROS_LIBFUNC_INIT
 
     IPTR *list;
+    const struct DeferredResidentPolicy *policy = NULL;
 
     DINITCODE("enter InitCode(0x%02lx, %ld)", startClass, version);
 
@@ -64,6 +66,7 @@
          * simplify things down, we keep it here, before we start using the list.
          */
         InitKickTags(SysBase);
+        policy = PrepareResidentPolicy(SysBase);
     }
 
     list = SysBase->ResModules;
@@ -88,7 +91,8 @@
 
             res = (struct Resident *)*list++;
 
-            if ((res->rt_Version >= version) && (res->rt_Flags & startClass))
+            if ((res->rt_Version >= version) && (res->rt_Flags & startClass) &&
+                !DeferredResidentLookup(policy, res))
             {
                 DINITCODE("calling InitResident (%ld %02lx \"%s\")",
                     res->rt_Pri, res->rt_Flags, res->rt_Name);

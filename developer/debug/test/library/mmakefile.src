@@ -9,6 +9,13 @@ include $(SRCDIR)/config/aros.cfg
 #MM      test-library-peropenertest_child \
 #MM      test-genmodule-library-cunit
 
+#MM- test-library : test-library-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)
+#MM- test-library-quick : test-library-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)-quick
+#MM- test-library-amiga-m68k : test-library-nonvolatile test-library-workbench test-library-loaderworker
+#MM- test-library-amiga-m68k-quick : test-library-nonvolatile-quick test-library-workbench-quick test-library-loaderworker-quick
+#MM- test-library-amiga-m68k : test-library-residentautoload
+#MM- test-library-amiga-m68k-quick : test-library-residentautoload-quick
+
 #MM- test-cunit : test-genmodule-library-cunit
 #MM- test-cunit-quick : test-genmodule-library-cunit-quick
 

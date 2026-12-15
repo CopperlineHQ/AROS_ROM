@@ -1,6 +1,8 @@
 
 include $(SRCDIR)/config/aros.cfg
 
+USER_INCLUDES += -I$(SRCDIR)/arch/m68k-amiga/devs/input
+
 #MM- kernel-amiga-m68k-mouse : includes kernel-potgo-includes
 #MM- kernel-amiga-m68k-mouse-kobj : includes kernel-potgo-includes
 

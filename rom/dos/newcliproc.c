@@ -251,7 +251,10 @@ ULONG internal_CliInitAny(struct DosPacket *dp, APTR DOSBase)
     me->pr_CES = cli->cli_StandardError;
 
     if (claim_interactive(cli->cli_StandardInput, me, DOSBase)) {
-        SetWindowPtrFromConsole(me, cli->cli_StandardInput, DOSBase);
+        /* Looking up a console unit can itself create the AUTO window.
+         * The boot shell has no requester parent until that first use. */
+        if (!(ea->ea_Flags & EAF_AUTOCONSOLE))
+            SetWindowPtrFromConsole(me, cli->cli_StandardInput, DOSBase);
         inter_in = TRUE;
     }
     inter_out = claim_interactive(cli->cli_StandardOutput, me, DOSBase);

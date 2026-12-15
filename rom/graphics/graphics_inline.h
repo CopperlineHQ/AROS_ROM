@@ -163,11 +163,7 @@ GFX_INLINE_SHARED void internal_BltBitMapRastPort(struct BitMap *srcBitMap, WORD
     OOP_Object                  *gc;
     Point                       src;
 
-    brd.srcbm_obj = OBTAIN_HIDD_BM(srcBitMap);
-    if(NULL == brd.srcbm_obj) {
-        return;
-    }
-
+    brd.srcbm_obj = NULL;
     brd.minterm = minterm;
     brd.srcbm   = srcBitMap;
     brd.mask    = mask;
@@ -184,9 +180,11 @@ GFX_INLINE_SHARED void internal_BltBitMapRastPort(struct BitMap *srcBitMap, WORD
     src.x = xSrc;
     src.y = ySrc;
 
-    do_render_with_gc(destRP, &src, &rr, render_func, &brd, gc, TRUE, TRUE, GfxBase);
+    do_render_planar(destRP, &src, &rr, render_func, copy_render_planar, &brd, gc,
+                      TRUE, TRUE, GfxBase);
 
-    RELEASE_HIDD_BM(brd.srcbm_obj, srcBitMap);
+    if (brd.srcbm_obj)
+        RELEASE_HIDD_BM(brd.srcbm_obj, srcBitMap);
 }
 #endif /* __mc68000__ && !GFX_GETDRIVERDATA_IMPL */
 

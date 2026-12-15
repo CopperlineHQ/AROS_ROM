@@ -1,8 +1,9 @@
 /*
-    Copyright (C) 1995-2003, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 */
 
 #include "workbench_intern.h"
+#include "handler.h"
 #include <workbench/workbench.h>
 
 /*****************************************************************************
@@ -82,7 +83,7 @@
     {
         ObtainSemaphore(&(WorkbenchBase->wb_WorkbenchPortSemaphore));
     
-        if (WorkbenchBase->wb_WorkbenchPort == NULL)
+        if (WorkbenchBase->wb_WorkbenchPort == NULL && EnsureWorkbenchHandler(WorkbenchBase))
         {
             WorkbenchBase->wb_WorkbenchPort = messageport;
             success = TRUE;

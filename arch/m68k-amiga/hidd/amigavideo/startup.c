@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2019, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 */
 
 #include <aros/debug.h>
@@ -13,11 +13,13 @@
 
 #include "amigavideo_hidd.h"
 #include "amigavideo_bitmap.h"
+#include "amigavideo_compositor.h"
 #include "chipset.h"
 
 #include LC_LIBDEFS_FILE
 
 int Init_AmigaVideoClass(LIBBASETYPEPTR LIBBASE);
+void AmigaVideo_InitPlanarOps(struct amigavideo_staticdata *csd);
 
 static int AmigaVideo_Init(LIBBASETYPEPTR LIBBASE)
 {
@@ -31,7 +33,9 @@ static int AmigaVideo_Init(LIBBASETYPEPTR LIBBASE)
       bug("[AmigaVideo] %s: OOPBase @ 0x%p\n", __func__, OOPBase);
      )
 
+    AmigaVideo_InitComposition(&LIBBASE->csd);
     initcustom(&LIBBASE->csd);
+    AmigaVideo_InitPlanarOps(&LIBBASE->csd);
     GfxBase = LIBBASE->csd.cs_GfxBase;
 
     D(bug("[AmigaVideo] %s: GfxBase @ 0x%p\n", __func__, GfxBase);)
@@ -46,6 +50,7 @@ static int AmigaVideo_Init(LIBBASETYPEPTR LIBBASE)
                            DDRV_MonitorID   , 0,
                            DDRV_IDMask      , 0xF0000000,
                            DDRV_ExternalPlanar, TRUE,
+                           DDRV_NativePlanarOps, (IPTR)&LIBBASE->csd.planar,
                            TAG_DONE);
 
     D(bug("[AmigaVideo] %s: AddDisplayDriver() result: %u\n", __func__, err);)

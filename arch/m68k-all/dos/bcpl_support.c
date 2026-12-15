@@ -284,7 +284,20 @@ ULONG BCPL_RunHandler(void)
 struct MsgPort *BCPL_CreateProcBCPL(struct DosLibrary *DOSBase, CONST_STRPTR name, BPTR *segarray, ULONG stacksize, LONG pri)
 {
     struct Process *proc, *me = (struct Process *)FindTask(NULL);
+    BPTR *larger = NULL;
+    ULONG count = segarray[0];
 
+    /* A legacy CLI supplies its own counted array. Reserve any additional
+     * slots before starting a process that would otherwise wait forever
+     * for its startup packet if the allocation failed. */
+    if (count < 3 || count > (~0UL / sizeof(BPTR)) - 1)
+        return NULL;
+    if (count > SEGARRAY_LENGTH)
+    {
+        larger = AllocVec(sizeof(BPTR) * (count + 1), MEMF_PUBLIC);
+        if (!larger)
+            return NULL;
+    }
     D(bug("[BCPL_CreateProcBCPL] Window=%p name=\"%s\", segArray=%p, stacksize=%u, pri=%d\n", me->pr_WindowPtr, name, segarray, stacksize, pri));
 
     proc = CreateNewProcTags(
@@ -303,25 +316,28 @@ struct MsgPort *BCPL_CreateProcBCPL(struct DosLibrary *DOSBase, CONST_STRPTR nam
             NP_HomeDir, 0,
             TAG_END);
 
-    /* Fix up the segarray before the first packet gets
-     * to it.
-     */
-    if (proc) {
-        BPTR *oldsegarray;
-
-        oldsegarray = BADDR(proc->pr_SegList);
-        if (oldsegarray[0] < segarray[0]) {
-            FreeVec(oldsegarray);
-            oldsegarray = AllocVec(sizeof(BPTR)*(segarray[0]+1), MEMF_PUBLIC | MEMF_CLEAR);
-            oldsegarray[0] = segarray[0];
-            oldsegarray[1] = (BPTR)-1;
-            oldsegarray[2] = (BPTR)-2;
-        }
-        CopyMem(&segarray[3], &oldsegarray[3], (oldsegarray[0]-2)*sizeof(BPTR));
-
+    if (!proc)
+    {
+        FreeVec(larger);
+        return NULL;
     }
 
-    return proc ? &proc->pr_MsgPort : NULL;
+    BPTR *dest = BADDR(proc->pr_SegList);
+    /* CreateNewProc built a temporary jump segment for NP_Entry. */
+    UnLoadSeg(dest[3]);
+    if (larger)
+    {
+        larger[0] = count;
+        larger[1] = dest[1];
+        larger[2] = dest[2];
+        proc->pr_SegList = MKBADDR(larger);
+        FreeVec(dest);
+        dest = larger;
+    }
+    /* Leave the extra overlay slots cleared for short arrays such as
+     * the four-entry list passed by the Workbench 1.3 Run command. */
+    CopyMem(&segarray[3], &dest[3], (count - 2) * sizeof(BPTR));
+    return &proc->pr_MsgPort;
 }
 
 void bcpl_command_name(void)

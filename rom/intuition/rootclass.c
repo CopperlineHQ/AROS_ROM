@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2013, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
     Copyright (C) 2001-2003, The MorphOS Development Team. All Rights Reserved.
 */
 
@@ -13,17 +13,6 @@
 #include <utility/hooks.h>
 #include <utility/utility.h>
 #include "intuition_intern.h"
-
-#define ENABLE_MEM_POOL 1
-
-#if ENABLE_MEM_POOL
-#    define alloc(a, b)   AllocPooled(a, b)
-#    define free(a, b, c) FreePooled(a, b, c)
-#else
-#    define alloc(a, b)   AllocMem(b, MEMF_PUBLIC|MEMF_CLEAR)
-#    define free(a, b, c) FreeMem(b, c)
-#endif
-
 
 /*****i************************************************************************
 
@@ -77,10 +66,12 @@
                 needed. NOTE: The object argument is actually the class!
             */
             
-            o = (Object *) alloc
-            (
-                iclass->cl_MemoryPool, iclass->cl_ObjectSize
-            );
+            if (iclass->cl_MemoryPool)
+                o = AllocPooled(iclass->cl_MemoryPool, iclass->cl_ObjectSize);
+            else if (GetPrivIBase((struct IntuitionBase *)cl->cl_UserData)->DirectObjectAllocation)
+                o = AllocMem(iclass->cl_ObjectSize, MEMF_ANY | MEMF_CLEAR);
+            else
+                o = NULL;
 
             if (o)
             {
@@ -99,10 +90,10 @@
             */
             iclass = OCLASS(o);
 
-            free
-            (
-                iclass->cl_MemoryPool, _OBJECT(o), iclass->cl_ObjectSize
-            );
+            if (iclass->cl_MemoryPool)
+                FreePooled(iclass->cl_MemoryPool, _OBJECT(o), iclass->cl_ObjectSize);
+            else if (GetPrivIBase((struct IntuitionBase *)cl->cl_UserData)->DirectObjectAllocation)
+                FreeMem(_OBJECT(o), iclass->cl_ObjectSize);
             
             AROS_ATOMIC_DEC(iclass->cl_ObjectCount);
             break;

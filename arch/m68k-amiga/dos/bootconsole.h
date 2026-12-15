@@ -13,8 +13,10 @@ struct BootConsole
     struct MsgPort port;
     struct MsgPort *saved_console;
     struct IOStdReq read_request;
+    ULONG reserved_signals;
     BOOL raw;
     BOOL quiet;
+    BOOL direct;
 };
 
 #endif

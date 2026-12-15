@@ -12,13 +12,11 @@
 enum
 {
     aoHidd_BitMap_AmigaVideo_Drawable,
-    aoHidd_BitMap_AmigaVideo_Compositor,
 
     num_Hidd_BitMap_AmigaVideo_Attrs
 };
 
 #define aHidd_BitMap_AmigaVideo_Drawable    (__IHidd_BitMap_AmigaVideo + aoHidd_BitMap_AmigaVideo_Drawable)
-#define aHidd_BitMap_AmigaVideo_Compositor  (__IHidd_BitMap_AmigaVideo + aoHidd_BitMap_AmigaVideo_Compositor)
 
 #define IS_BM_ATTR(attr, idx) ( ( (idx) = (attr) - __IHidd_Attr) < num_Hidd_BitMap_Attrs)
 #define IS_AmigaVideoBM_ATTR(attr, idx) ( ( (idx) = (attr) - __IHidd_BitMap_AmigaVideo) < num_Hidd_BitMap_AmigaVideo_Attrs)
@@ -48,13 +46,8 @@ struct amigabm_data
     UWORD                       bplcon3;
 
     UBYTE                       *palette;
-    OOP_Object                  *compositor;
+    struct ViewPort             *viewport;
     UBYTE                       bploffsets[8];
-
-#if USE_FAST_BMPOSCHANGE
-    OOP_MethodFunc         bmposchange;
-    OOP_Class 	          *bmposchange_Class;
-#endif
 
     /* old stuff.. */
     struct BitMap               *pbm;

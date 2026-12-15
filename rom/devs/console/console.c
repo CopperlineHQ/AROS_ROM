@@ -32,6 +32,7 @@
 
 #include "console_gcc.h"
 #include "consoleif.h"
+#include <console_platform.h>
 
 #include LC_LIBDEFS_FILE
 
@@ -60,6 +61,38 @@ static const UWORD SupportedCommands[] = {
 
 static int GM_UNIQUENAME(Expunge) (LIBBASETYPEPTR ConsoleDevice);
 
+/* Library-only opens use the keymap and clipboard services directly. The
+ * first window unit needs a command port before it can accept CMD_READ. */
+static BOOL StartConsoleTask(struct ConsoleBase *ConsoleDevice)
+{
+    ObtainSemaphore(&ConsoleDevice->consoleTaskLock);
+    if (!ConsoleDevice->consoleTask)
+    {
+        /* Reserve the worker's input resources while OpenDevice can still
+         * report allocation failure to the caller. */
+        ConsoleDevice->inputHandler = initCDIH(ConsoleDevice);
+        if (!ConsoleDevice->inputHandler)
+        {
+            ReleaseSemaphore(&ConsoleDevice->consoleTaskLock);
+            return FALSE;
+        }
+        ConsoleDevice->consoleTask =
+            NewCreateTask(TASKTAG_NAME, "console.device", TASKTAG_PRI,
+                COTASK_PRIORITY, TASKTAG_STACKSIZE, COTASK_STACKSIZE,
+                TASKTAG_TASKMSGPORT, &ConsoleDevice->commandPort, TASKTAG_PC,
+                consoleTaskEntry, TASKTAG_ARG1, ConsoleDevice, TAG_DONE);
+        if (!ConsoleDevice->consoleTask)
+        {
+            ConsoleDevice->commandPort = NULL;
+            FreeVec(ConsoleDevice->inputHandler);
+            ConsoleDevice->inputHandler = NULL;
+            ConsoleDevice->consIHData.inputPort = NULL;
+        }
+    }
+    ReleaseSemaphore(&ConsoleDevice->consoleTaskLock);
+    return ConsoleDevice->consoleTask != NULL;
+}
+
 static int GM_UNIQUENAME(Init) (LIBBASETYPEPTR ConsoleDevice)
 {
     /* The device base starts out cleared, so on failure Expunge closes just
@@ -76,6 +109,7 @@ static int GM_UNIQUENAME(Init) (LIBBASETYPEPTR ConsoleDevice)
     }
 
     NEWLIST(&ConsoleDevice->unitList);
+    NEWLIST(&ConsoleDevice->readRequests);
     NEWLIST(&ConsoleDevice->sniphooks);
     InitSemaphore(&ConsoleDevice->unitListLock);
     InitSemaphore(&ConsoleDevice->consoleTaskLock);
@@ -94,14 +128,7 @@ static int GM_UNIQUENAME(Init) (LIBBASETYPEPTR ConsoleDevice)
         || !SNIPMAPCLASSPTR)
         Alert(AT_DeadEnd | AN_ConsoleDev | AG_NoMemory);
 
-    /* Create the console.device task. */
-    ConsoleDevice->consoleTask =
-        NewCreateTask(TASKTAG_NAME, "console.device", TASKTAG_PRI,
-        COTASK_PRIORITY, TASKTAG_STACKSIZE, COTASK_STACKSIZE,
-        TASKTAG_TASKMSGPORT, &ConsoleDevice->commandPort, TASKTAG_PC,
-        consoleTaskEntry, TASKTAG_ARG1, ConsoleDevice, TAG_DONE);
-
-    return ConsoleDevice->consoleTask ? TRUE : FALSE;
+    return DeferConsoleTask(SysBase) || StartConsoleTask(ConsoleDevice);
 }
 
 /*****************************************************************************/
@@ -194,6 +221,9 @@ static int GM_UNIQUENAME(Open)
         default:
             goto open_fail;
         }
+
+        if (!StartConsoleTask(ConsoleDevice))
+            goto open_fail;
 
         /* Create console object */
         ioreq->io_Unit =
@@ -325,6 +355,11 @@ ADD2OPENDEV(GM_UNIQUENAME(Open), 0) ADD2CLOSEDEV(GM_UNIQUENAME(Close), 0)
         }
 
     case CMD_READ:
+        if (ioreq->io_Unit == (struct Unit *)CONU_LIBRARY)
+        {
+            error = IOERR_NOCMD;
+            break;
+        }
         D(bug("CMD_READ %p,%d\n", ioreq->io_Data, ioreq->io_Length));
 #if DEBUG
         {

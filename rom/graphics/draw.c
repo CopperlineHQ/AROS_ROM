@@ -10,6 +10,7 @@
 #include <proto/graphics.h>
 
 #include "gfxfuncsupport.h"
+#include "gfxplanar.h"
 #include "graphics_intern.h"
 #include "graphics_driver.h"
 #include "intregions.h"
@@ -18,6 +19,7 @@
 
 struct draw_render_data {
     WORD x1, y1, x2, y2;
+    struct GfxBase *GfxBase;
 };
 
 static ULONG draw_render(APTR draw_rd, WORD srcx, WORD srcy,
@@ -44,6 +46,77 @@ static ULONG draw_render(APTR draw_rd, WORD srcx, WORD srcy,
     GC_DOCLIP(dst_gc) = NULL;
 
     return 0;
+}
+
+static BOOL draw_render_planar(APTR data, WORD srcx, WORD srcy,
+    struct BitMap *bitmap, OOP_Object *gc, const struct Rectangle *clip,
+    const struct NativePlanarOps *planar)
+{
+    const struct draw_render_data *line = data;
+    struct GfxBase *GfxBase = line->GfxBase;
+    const HIDDT_DrawMode mode = GC_DRMD(gc);
+    const BOOL opaque = GC_COLEXP(gc) & vHidd_GC_ColExp_Opaque;
+    const UWORD pattern = GC_LINEPAT(gc);
+    UWORD patternbit = 1U << GC_LINEPATCNT(gc);
+    LONG x = (WORD)(clip->MinX - srcx + line->x1);
+    LONG y = (WORD)(clip->MinY - srcy + line->y1);
+    LONG dx = (WORD)(clip->MinX - srcx + line->x2) - x;
+    LONG dy = (WORD)(clip->MinY - srcy + line->y2) - y;
+    const LONG stepx = dx > 0 ? 1 : -1;
+    const LONG stepy = dy > 0 ? 1 : -1;
+
+    if (mode != vHidd_GC_DrawMode_Copy && mode != vHidd_GC_DrawMode_Invert)
+        return FALSE;
+
+    dx *= stepx;
+    dy *= stepy;
+    const BOOL horizontal = dx >= dy;
+    const LONG major = horizontal ? dx : dy;
+    const LONG minor = horizontal ? dy : dx;
+    LONG error = 2 * minor - major;
+
+    WaitBlit();
+    for (LONG i = 0; i <= major; ++i)
+    {
+        BOOL foreground = (pattern & patternbit) != 0;
+        if ((foreground || opaque) && x >= clip->MinX && x <= clip->MaxX &&
+            y >= clip->MinY && y <= clip->MaxY)
+        {
+            ULONG offset = (ULONG)y * bitmap->BytesPerRow + (x >> 3);
+            UBYTE bit = 0x80 >> (x & 7);
+            ULONG pen = foreground ? GC_FG(gc) : GC_BG(gc);
+
+            for (UBYTE p = 0; p < bitmap->Depth; ++p)
+            {
+                UBYTE *plane = bitmap->Planes[p];
+                ULONG mask = 1UL << p;
+                if (!plane || plane == (PLANEPTR)-1 || !(GC_COLMASK(gc) & mask))
+                    continue;
+                if (mode == vHidd_GC_DrawMode_Invert)
+                    plane[offset] ^= bit;
+                else if (pen & mask)
+                    plane[offset] |= bit;
+                else
+                    plane[offset] &= ~bit;
+            }
+        }
+
+        /* Use the same tie rule and phase as BitMap::DrawLine. */
+        if (error >= 0)
+        {
+            x += stepx;
+            y += stepy;
+            error -= 2 * major;
+        }
+        else if (horizontal)
+            x += stepx;
+        else
+            y += stepy;
+        error += 2 * minor;
+        patternbit = patternbit == 1 ? 0x8000 : patternbit >> 1;
+    }
+
+    return TRUE;
 }
 
 /*****************************************************************************
@@ -89,6 +162,7 @@ static ULONG draw_render(APTR draw_rd, WORD srcx, WORD srcy,
     INTERNALS
 
     HISTORY
+        14-Dec-26 Render planar lines without a software bitmap wrapper.
         20-Oct-26 Use the rectangle renderer for solid axis-aligned lines.
         29-10-95    digulla automatically created from
                             graphics_lib.fd and clib/graphics_protos.h
@@ -135,6 +209,7 @@ static ULONG draw_render(APTR draw_rd, WORD srcx, WORD srcy,
     drd.y1 = y1 - rr.MinY;
     drd.x2 = x  - rr.MinX;
     drd.y2 = y  - rr.MinY;
+    drd.GfxBase = GfxBase;
 
     D(bug("[Draw] (%d, %d) to (%d, %d)\n", rp->cp_x, rp->cp_y, x, y));
     D(bug("[Draw] RastPort 0x%p, Flags 0x%04X, GC 0x%p, FG 0x%08lX, BG 0x%08lX\n", rp, rp->Flags, gc, GC_FG(gc),
@@ -147,7 +222,8 @@ static ULONG draw_render(APTR draw_rd, WORD srcx, WORD srcy,
     if (GC_LINEPAT(gc) == 0xffff && (x1 == x || y1 == y))
         do_render_with_gc(rp, NULL, &rr, fillrect_render, NULL, gc, TRUE, FALSE, GfxBase);
     else
-        do_render_with_gc(rp, NULL, &rr, draw_render, &drd, gc, TRUE, FALSE, GfxBase);
+        do_render_planar(rp, NULL, &rr, draw_render, draw_render_planar,
+                         &drd, gc, TRUE, FALSE, GfxBase);
 
     /*
      * FRST_DOT clear means the starting point belongs to the segment before

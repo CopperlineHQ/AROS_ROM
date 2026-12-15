@@ -201,6 +201,8 @@ void display_Expunge(struct monitor_displaydata *mdd, struct GfxBase *GfxBase)
         }
     }
     mdd->mdisplay.display_next = NULL;
+    if (mdd->mdisplay.display_cfg && CDD(GfxBase)->planar == mdd->mdisplay.display_cfg->drv_planar)
+        CDD(GfxBase)->planar = NULL;
 
     /* Notify Intuition */
     if (CDD(GfxBase)->DriverNotify)
@@ -295,6 +297,9 @@ void display_Queue(struct gfxdisplay_data *mdd, struct gfxdisplay_data *last, st
 
 void display_Enable(struct gfxdisplay_data *mdd, struct GfxBase *GfxBase)
 {
+    if (mdd->display_cfg->drv_planar)
+        CDD(GfxBase)->planar = mdd->display_cfg->drv_planar;
+
     if (CDD(GfxBase)->DriverNotify)
     {
         D(bug("[graphics.library/display] %s: Calling Notify Hook (TRUE, 0x%p)\n", __func__, CDD(GfxBase)->mdisplay.display_userdata));
@@ -545,7 +550,7 @@ ULONG display_LoadViewPorts(struct monitor_displaydata *mdd, struct HIDD_ViewPor
  * the compositor shows any HIDD bitmap it can read. Classic planar bitmaps in
  * Chip RAM are wrapped by MakeVPort() on displays that scan them out directly.
  */
-static BOOL display_CanDisplayExternalPlanar(struct BitMap *bitmap, struct gfxdisplay_data *display, struct GfxBase *GfxBase)
+BOOL display_CanDisplayExternalPlanar(struct BitMap *bitmap, struct gfxdisplay_data *display, struct GfxBase *GfxBase)
 {
     UBYTE plane;
 

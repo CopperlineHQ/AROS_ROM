@@ -39,6 +39,7 @@
 #include "inputhandler_actions.h"
 #include "inputhandler_support.h"
 #include "menus.h"
+#include "menutask.h"
 #include "monitorclass_private.h"
 
 #ifdef SKINS
@@ -1724,6 +1725,13 @@ BOOL FireMenuMessage(WORD code, struct Window *win,
 {
     struct MenuMessage *msg;
     BOOL                      result = FALSE;
+
+    /* Attaching a menu strip only stores its layout. The renderer is needed
+     * when the user actually opens the menu. */
+    if (code == MMCODE_START && !EnsureDefaultMenuHandler(IntuitionBase))
+        return FALSE;
+    if (!GetPrivIBase(IntuitionBase)->MenuHandlerPort)
+        return FALSE;
 
     if ((msg = AllocMenuMessage(IntuitionBase)))
     {

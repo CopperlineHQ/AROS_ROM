@@ -29,6 +29,7 @@
 /* The ViewPortData bitmap is a temporary display-driver object wrapping a
  * caller-owned, classic planar struct BitMap. */
 #define VPXF_WRAPPED_BITMAP 0x8000
+#define VPXF_NATIVE_PLANAR  0x4000
 
 /* !!!! ONLY USE THE BELOW MACROS IF YOU ARE 100% SURE
    THAT IT IS A HIDD BITMAP AND NOT ONE THE USER
@@ -83,6 +84,7 @@ do                                                                             \
 #define HIDD_BMF_CLEAR_ALPHA           4	/* has alpha and a friend: Clear writes transparent 0 */
 #define HIDD_BMF_SCREEN_BITMAP         512
 #define HIDD_BMF_LAYERSURFACES         1024	/* has a LayerSurfaceNode (composited layers) */
+#define HIDD_BMF_IDENTITY_PIXTAB        2048	/* pen indices for native bitplanes, stored in ROM */
 
 /* Minterms and GC drawmodes are in opposite order */
 #define MINTERM_TO_GCDRMD(minterm) 	\
@@ -178,6 +180,8 @@ static inline struct gfx_driverdata *ObtainDriverData(struct RastPort *rp)
 }
 
 typedef ULONG(*RENDERFUNC)(APTR, WORD, WORD, OOP_Object *, OOP_Object *, struct Rectangle *, struct GfxBase *);
+typedef BOOL(*PLANARRENDERFUNC)(APTR, WORD, WORD, struct BitMap *, OOP_Object *,
+                                const struct Rectangle *, const struct NativePlanarOps *);
 typedef LONG(*PIXELFUNC)(APTR, OOP_Object *, OOP_Object *, WORD, WORD, struct GfxBase *);
 
 /****************************************************************************************/
@@ -192,6 +196,14 @@ ULONG do_render_func(struct RastPort *rp, Point *src, struct Rectangle *rr,
 ULONG do_render_with_gc(struct RastPort *rp, Point *src, struct Rectangle *rr,
                         RENDERFUNC render_func, APTR funcdata, OOP_Object *gc,
                         BOOL do_update, BOOL get_special_info, struct GfxBase *GfxBase);
+
+ULONG do_render_planar(struct RastPort *rp, Point *src, struct Rectangle *rr,
+                       RENDERFUNC render_func, PLANARRENDERFUNC planar_render,
+                       APTR funcdata, OOP_Object *gc, BOOL do_update, BOOL get_special_info,
+                       struct GfxBase *GfxBase);
+BOOL copy_render_planar(APTR data, WORD x, WORD y, struct BitMap *bitmap,
+                        OOP_Object *gc, const struct Rectangle *rect,
+                        const struct NativePlanarOps *planar);
 
 ULONG do_pixel_func(struct RastPort *rp, WORD x, WORD y,
                     LONG(*render_func)(APTR, OOP_Object *, OOP_Object *, WORD, WORD, struct GfxBase *),
@@ -208,6 +220,10 @@ BOOL int_bltbitmap(struct BitMap *srcBitMap, OOP_Object *srcbm_obj, WORD xSrc, W
                    struct BitMap *dstBitMap, OOP_Object *dstbm_obj, WORD xDest, WORD yDest,
                    WORD xSize, WORD ySize, ULONG minterm, UBYTE mask, OOP_Object *gfxhidd,
                    OOP_Object *gc, struct GfxBase *GfxBase);
+
+OOP_Object *gfx_AttachPlanarPalette(struct BitMap *bitmap, OOP_Object *bm_obj,
+                                   struct GfxBase *GfxBase);
+void gfx_DetachPlanarPalette(OOP_Object *bm_obj, OOP_Object *palette, struct GfxBase *GfxBase);
 
 
 HIDDT_PixelLUT *alpha_pixtab_lut(OOP_Object *dstbm_obj, struct RastPort *rp, HIDDT_PixelLUT *lut,

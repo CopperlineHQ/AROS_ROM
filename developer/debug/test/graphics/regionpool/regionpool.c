@@ -11,7 +11,8 @@
 #define HOLES 8
 #define HOLE_SIZE 16384
 #define FRAGMENTED_REGIONS 32
-#define REGIONS 64
+/* Enough live regions to exhaust the holes with small native chunks. */
+#define REGIONS 256
 #define RESERVATIONS 256
 
 struct Reservation
@@ -135,7 +136,7 @@ int main(void)
           "all reduced pools are released when their regions become empty");
 
     /* One region also crosses a rectangle-chunk boundary. Check its actual
-     * geometry after repeated list replacement, then release both chunks. */
+     * geometry after repeated list replacement, then release all chunks. */
     if (!failures)
     {
         for (i = 0; i < 140; i++)
@@ -146,10 +147,48 @@ int main(void)
         for (i = 0; i < 280; i++)
             check(contains(regions[0], 0, i) == !(i & 1),
                   "multi-chunk region retains every requested row");
+        {
+            struct Rectangle clip = {0, 20, 0, 200};
+            struct Rectangle row = {0, 202, 0, 202};
+
+            AndRectRegion(regions[0], &clip);
+            for (i = 0; i < 280; i++)
+                check(contains(regions[0], 0, i) == (!(i & 1) && i >= 20 && i <= 200),
+                      "clipping across chunks retains only intersecting rows");
+            check(OrRectRegion(regions[0], &row) && contains(regions[0], 0, 202),
+                  "the clipped region can grow again");
+        }
+        ClearRegion(regions[0]);
+        for (i = 0; i < 70; i++)
+        {
+            WORD x = i == 0 || i == 69 ? 0 : 2;
+            struct Rectangle point_rect = {x, i * 2, x, i * 2};
+            check(OrRectRegion(regions[0], &point_rect), "build a region with an interior chunk");
+        }
+        {
+            struct Rectangle clip = {0, 0, 0, 138};
+
+            AndRectRegion(regions[0], &clip);
+            check(contains(regions[0], 0, 0) && contains(regions[0], 0, 138) &&
+                  !contains(regions[0], 2, 2),
+                  "clipping an interior chunk preserves both ends");
+        }
         ClearRegion(regions[0]);
         check(AvailMem(MEMF_CHIP) == fragmented_free,
-              "multi-chunk region returns all pool memory");
+              "multi-chunk regions return all pool memory");
         check(reclaim_calls == 0, "multi-chunk region needs no cache reclamation");
+    }
+
+    /* Reserve the remaining holes explicitly so exhaustion does not depend
+     * on how many rectangles the current pool can fit into them. */
+    while ((largest = AvailMem(MEMF_CHIP | MEMF_LARGEST)) != 0)
+    {
+        if (n == RESERVATIONS)
+            goto setup_failed;
+        reserved[n].memory = AllocMem(largest, MEMF_CHIP | MEMF_NO_EXPUNGE);
+        if (!reserved[n].memory)
+            goto setup_failed;
+        reserved[n++].size = largest;
     }
 
     /* A genuinely exhausted allocator must still use normal reclamation

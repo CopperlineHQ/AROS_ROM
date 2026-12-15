@@ -7,6 +7,7 @@ AFS_INLINE_REQUESTERS ?= 1
 
 FILES := main \
 	bitmap \
+	bulkbuffer \
 	cache \
 	checksums \
 	error \
@@ -33,6 +34,9 @@ USER_CPPFLAGS := \
 	       -DAFS_INLINE_REQUESTERS=$(AFS_INLINE_REQUESTERS) \
 	       -D__INTUITION_NOLIBBASE__ \
 	       -DADATE="\"$(shell date '+%d.%m.%Y')\""
+ifdef AFS_MAX_RAM_WITHOUT_BULK_BUFFER
+USER_CPPFLAGS += -DAFS_MAX_RAM_WITHOUT_BULK_BUFFER=$(AFS_MAX_RAM_WITHOUT_BULK_BUFFER)
+endif
 USER_LDFLAGS := -static
 
 ifneq ($(ROM_OPTIMIZATION_CFLAGS),)

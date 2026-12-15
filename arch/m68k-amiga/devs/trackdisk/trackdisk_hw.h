@@ -2,7 +2,7 @@
 #define  TRACKDISK_HW_H
 
 /*
-    Copyright © 1995-2001, The AROS Development Team. All rights reserved.
+    Copyright © 1995-2026, The AROS Development Team. All rights reserved.
     $Id$
 
     Desc: Hardware defs for trackdisk
@@ -28,6 +28,9 @@ void td_select(struct TDU *tdu, struct TrackDiskBase *tdb);
 void td_deselect(struct TDU *tdu, struct TrackDiskBase *tdb);
 UBYTE td_flush(struct TDU *tdu, struct TrackDiskBase *tdb);
 void td_clear(struct TrackDiskBase *tdb);
+void td_release_scratch(struct TrackDiskBase *tdb);
+void td_reserve_buffers(struct TrackDiskBase *tdb);
+void td_add_cache_handler(struct TrackDiskBase *tdb);
 void td_detectformat(struct TDU*, struct TrackDiskBase *);
 
 #endif /* TRACKDISK_HW_H */

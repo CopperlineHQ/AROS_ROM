@@ -10,6 +10,7 @@
 
 #include "graphics_intern.h"
 #include "gfxfuncsupport.h"
+#include "gfxplanar.h"
 
 /****************************************************************************************/
 
@@ -19,6 +20,22 @@ struct bt_render_data {
     WORD   srcx;
     UBYTE  inverttemplate;
 };
+
+static BOOL blttemplate_planar(APTR data, WORD srcx, WORD srcy, struct BitMap *bitmap,
+                               OOP_Object *gc, const struct Rectangle *rect,
+                               const struct NativePlanarOps *planar)
+{
+    const struct bt_render_data *btrd = data;
+    struct pHidd_BitMap_PutTemplate request = {
+        .gc = gc, .masktemplate = btrd->template + btrd->modulo * srcy,
+        .modulo = btrd->modulo, .srcx = srcx + btrd->srcx,
+        .x = rect->MinX, .y = rect->MinY,
+        .width = rect->MaxX - rect->MinX + 1, .height = rect->MaxY - rect->MinY + 1,
+        .inverttemplate = btrd->inverttemplate
+    };
+
+    return planar->template(planar->context, bitmap, &request);
+}
 
 static ULONG blttemplate_render(APTR btr_data, WORD srcx, WORD srcy,
                                 OOP_Object *dstbm_obj, OOP_Object *dst_gc,
@@ -109,7 +126,8 @@ static ULONG blttemplate_render(APTR btr_data, WORD srcx, WORD srcy,
     rr.MaxX = xDest + xSize  - 1;
     rr.MaxY = yDest + ySize - 1;
 
-    do_render_func(destRP, NULL, &rr, blttemplate_render, &btrd, TRUE, FALSE, GfxBase);
+    do_render_planar(destRP, NULL, &rr, blttemplate_render, blttemplate_planar,
+                      &btrd, GetDriverData(destRP, GfxBase), TRUE, FALSE, GfxBase);
     ReturnVoid("driver_BltTemplate");
 
     AROS_LIBFUNC_EXIT

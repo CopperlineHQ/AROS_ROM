@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2014, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc: Internal definitions for the input.device
 */
@@ -69,6 +69,10 @@ struct inputbase
     UBYTE Prev2DownCode;
     UBYTE Prev2DownQual;
     BOOL Stopped;
+#ifdef AMIGA_BOOT_CONSOLE
+    void (*BootConsolePump)(APTR, struct ExecBase *);
+    APTR BootConsoleState;
+#endif
 };
 
 /* Prototypes */

@@ -24,8 +24,6 @@
 #include LC_LIBDEFS_FILE
 #include <string.h>
 
-#define SEGARRAY_LENGTH 6       /* Minimum needed for HUNK overlays */
-
 static void DosEntry(void);
 static void freeLocalVars(struct Process *process, struct DosLibrary *DOSBase);
 static BPTR OpenNIL(struct DosLibrary *DOSBase);

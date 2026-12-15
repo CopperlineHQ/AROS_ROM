@@ -309,13 +309,6 @@ static int GFX_ClassInit(LIBBASETYPEPTR LIBBASE)
     D(bug("[HiddGfx] %s: Creating std pixelfmts\n", __func__));
     create_std_pixfmts(csd);
 
-    D(bug("[HiddGfx] %s: Creating CursorFB wrapper class\n", __func__));
-    if (!init_cursorfbclass(csd))
-    {
-        D(bug("[HiddGfx] %s: Failed to create CursorFB class\n", __func__));
-        ReturnInt("init_gfxhiddclass", BOOL, FALSE);
-    }
-
     D(bug("[HiddGfx] %s: Prepairing Gfx HW Root\n", __func__));
     hwroot = OOP_NewObject(NULL, CLID_HW_Root, NULL);
     if ((hwroot) && (HW_AddDriver(hwroot, csd->gfxhwclass, NULL)))

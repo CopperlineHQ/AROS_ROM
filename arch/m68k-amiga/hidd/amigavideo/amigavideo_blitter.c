@@ -270,6 +270,16 @@ BOOL blit_copybox(struct amigavideo_staticdata *data, struct BitMap *srcbm, stru
     return TRUE;
 }
 
+/* blit_copybox_mask() is a cookie cut through a mask the blitter reads by
+ * DMA. It implements CopyBoxMasked's Copy and Or (0xc0 and 0xe0 in
+ * BltMaskBitMapRastPort()) and needs the mask word-aligned in Chip RAM.
+ * Callers leave every other case to the generic code. */
+BOOL blit_mask_supported(HIDDT_DrawMode mode, APTR mask)
+{
+    return (mode == vHidd_GC_DrawMode_Copy || mode == vHidd_GC_DrawMode_Or) &&
+        mask && !((IPTR)mask & 1) && (TypeOfMem(mask) & MEMF_CHIP);
+}
+
 BOOL blit_copybox_mask(struct amigavideo_staticdata *data, struct BitMap *srcbm, struct BitMap *dstbm,
     WORD srcx, WORD srcy, UWORD w, UWORD h, WORD dstx, WORD dsty, HIDDT_DrawMode mode, APTR maskplane)
 {

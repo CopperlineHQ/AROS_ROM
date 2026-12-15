@@ -856,3 +856,7 @@ void Completion(struct filehandle *fh, BOOL withinfo)
 }
 
 /****************************************************************************************/
+
+#ifdef AMIGA_BOOT_CONSOLE
+#include <bootcompletion_impl.h>
+#endif

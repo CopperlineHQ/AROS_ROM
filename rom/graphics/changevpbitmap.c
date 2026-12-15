@@ -41,6 +41,9 @@
     RESULT
 
     NOTES
+        If the ViewPort cannot be rebuilt with the new BitMap, it keeps the
+        old one and no messages are sent: neither BitMap changed state.
+        Intuition's ChangeScreenBuffer() then reports failure.
 
     EXAMPLE
 
@@ -51,6 +54,8 @@
     INTERNALS
 
     HISTORY
+        14-Dec-26 Restore the previous bitmap if MakeVPort fails.
+        14-Dec-26 Send no messages if MakeVPort fails.
 
 
 ******************************************************************************/
@@ -58,6 +63,7 @@
     AROS_LIBFUNC_INIT
 
     struct ViewPort *vp2;
+    struct BitMap *oldbm = vp->RasInfo->BitMap;
     BOOL displayed = FALSE;
 
     /* This is a very basic implementation. Screen refresh is completely not in sync with VBlank.
@@ -65,7 +71,15 @@
 
     /* Insert a new bitmap and rebuild the viewport */
     vp->RasInfo->BitMap = bm;
-    MakeVPort(GfxBase->ActiView, vp);
+    if (MakeVPort(GfxBase->ActiView, vp) != MVP_OK)
+    {
+        /* Nothing was flipped, so nothing became safe or displayed. A reply
+         * would also queue messages that the caller of a failed
+         * ChangeScreenBuffer() does not wait for, and a retry would queue
+         * them again. */
+        vp->RasInfo->BitMap = oldbm;
+        return;
+    }
 
     ObtainSemaphore(GfxBase->ActiViewCprSemaphore);
 
@@ -97,9 +111,9 @@
 
     ReleaseSemaphore(GfxBase->ActiViewCprSemaphore);
 
-    if (displayed)
+    if (displayed && db)
         internal_QueueDBufInfo(db, GfxBase);
-    else
+    else if (db)
     {
         ReplyMsg(&db->dbi_SafeMessage);
         ReplyMsg(&db->dbi_DispMessage);

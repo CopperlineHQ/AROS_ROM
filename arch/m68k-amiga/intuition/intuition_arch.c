@@ -11,8 +11,17 @@
 #include <hidd/gfx.h>
 #include <proto/exec.h>
 #include <proto/graphics.h>
+#include <string.h>
 
 #include "intuition_intern.h"
+#include "resident_policy.h"
+
+struct ClassicPointerSprite
+{
+    struct ExtSprite sprite;
+    HIDDT_Color colors[4];
+    UWORD data[];
+};
 
 void InitDefaultPreferences(struct Preferences *prefs)
 {
@@ -52,13 +61,38 @@ void PreparePointerSprite(struct ExtSprite *sprite, struct BitMap *bitmap,
         sprite->es_SimpleSprite.posctldata = (UWORD *)bitmap;
 }
 
+struct ExtSprite *AllocNativePointerSprite(const UWORD *data, IPTR width,
+    IPTR height, struct IntuitionBase *IntuitionBase)
+{
+    struct ClassicPointerSprite *pointer;
+
+    /* Keep caller-owned Chip RAM sprites on the established live-data path. */
+    if (width != 16 || height <= 0 || height > 32 ||
+        !OpenResource(DEFERRED_RESIDENT_RESOURCE) || (TypeOfMem(data) & MEMF_CHIP))
+        return NULL;
+
+    pointer = AllocVec(sizeof(*pointer) + (height + 2) * 2 * sizeof(UWORD),
+                       MEMF_PUBLIC | MEMF_CLEAR);
+    if (!pointer)
+        return NULL;
+
+    pointer->sprite.es_wordwidth = 1;
+    pointer->sprite.es_SimpleSprite.height = height;
+    pointer->sprite.es_SimpleSprite.posctldata = pointer->data;
+    memcpy(pointer->data + 2, data + 2, height * 2 * sizeof(UWORD));
+    GetClassicPointerColors(pointer->colors, IntuitionBase);
+    return &pointer->sprite;
+}
+
 BOOL SetDisplayPointerShape(OOP_Object *display,
     struct SharedPointer *pointer, struct BitMap *bitmap,
     struct IntuitionBase *IntuitionBase)
 {
     struct Library *OOPBase = GetPrivIBase(IntuitionBase)->OOPBase;
+    struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
     OOP_AttrBase HiddDisplayAttrBase = GetPrivIBase(IntuitionBase)->HiddDisplayAttrBase;
     OOP_MethodID HiddDisplayBase = GetPrivIBase(IntuitionBase)->ib_HiddDisplayBase;
+    OOP_MethodID HiddBitMapBase = GetPrivIBase(IntuitionBase)->ib_HiddBitMapBase;
 
     if (pointer->sprite->es_SimpleSprite.posctldata)
     {
@@ -69,12 +103,42 @@ BOOL SetDisplayPointerShape(OOP_Object *display,
         {
             OOP_MethodID HiddAmigaGfxBase = OOP_GetMethodID(IID_Hidd_AmigaGfx, 0);
 
-            if (HIDD_AMIGAGFX_SetClassicCursorData(gfx,
-                pointer->sprite->es_SimpleSprite.posctldata,
-                pointer->sprite->es_SimpleSprite.height,
-                pointer->xoffset, pointer->yoffset))
+            if (!bitmap)
+            {
+                if (HIDD_AMIGAGFX_SetClassicCursorImage(gfx,
+                    pointer->sprite->es_SimpleSprite.posctldata + 2,
+                    pointer->sprite->es_SimpleSprite.height,
+                    pointer->xoffset, pointer->yoffset))
+                    return TRUE;
+            }
+            else if (HIDD_AMIGAGFX_SetClassicCursorData(gfx,
+                     pointer->sprite->es_SimpleSprite.posctldata,
+                     pointer->sprite->es_SimpleSprite.height,
+                     pointer->xoffset, pointer->yoffset))
                 return TRUE;
         }
+    }
+
+    if (!bitmap)
+    {
+        struct ClassicPointerSprite *classic = (struct ClassicPointerSprite *)pointer->sprite;
+        struct TagItem tags[] =
+        {
+            { SPRITEA_OldDataFormat, TRUE },
+            { SPRITEA_Width, 16 },
+            { SPRITEA_OutputHeight, classic->sprite.es_SimpleSprite.height },
+            { TAG_DONE, 0 }
+        };
+        struct ExtSprite *converted = AllocSpriteDataA((struct BitMap *)classic->data, tags);
+
+        if (!converted)
+            return FALSE;
+        bitmap = converted->es_BitMap;
+        converted->es_BitMap = NULL;
+        FreeSpriteData(converted);
+        HIDD_BM_SetColors(HIDD_BM_OBJ(bitmap), classic->colors, 0, 4);
+        classic->sprite.es_BitMap = bitmap;
+        classic->sprite.es_SimpleSprite.posctldata = NULL;
     }
 
     return HIDD_Display_SetCursorShape(display,

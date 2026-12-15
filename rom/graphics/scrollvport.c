@@ -10,6 +10,7 @@
 #include "graphics_intern.h"
 #include "graphics_display.h"
 #include "gfxfuncsupport.h"
+#include "gfxplanar.h"
 
 /*****************************************************************************
 
@@ -48,6 +49,7 @@
     INTERNALS
 
     HISTORY
+        14-Dec-26 Delegate native planar scrolling to the display driver.
 
 ******************************************************************************/
 {
@@ -60,7 +62,10 @@
      */
     struct ViewPortExtra *vpe = (struct ViewPortExtra *)GfxLookUp(vp);
 
-    if(vpe) {
+    if(vpe && VPE_DATA(vpe) && (vpe->Flags & VPXF_NATIVE_PLANAR)) {
+        const struct NativePlanarOps *planar = VPE_DRIVER(vpe)->display_cfg->drv_planar;
+        planar->scroll(planar->context, VPE_DATA(vpe), vp);
+    } else if(vpe && VPE_DATA(vpe)) {
         OOP_Object *bm = VPE_DATA(vpe)->Bitmap;
         struct monitor_displaydata *mdd = (struct monitor_displaydata *)VPE_DRIVER(vpe);
         IPTR x = vp->DxOffset;

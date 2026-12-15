@@ -3,3 +3,6 @@
 # Share requester wrappers to keep the Amiga filesystem handler within its
 # ROM budget. Other targets use the generic inline default.
 AFS_INLINE_REQUESTERS := 0
+
+# Keep the block cache and use ordinary one-block reads on 1 MiB machines.
+AFS_MAX_RAM_WITHOUT_BULK_BUFFER := 1048576

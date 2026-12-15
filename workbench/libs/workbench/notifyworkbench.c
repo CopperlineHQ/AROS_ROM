@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 2011, The AROS Development Team. All rights reserved.
+    Copyright (C) 2011-2026, The AROS Development Team. All rights reserved.
 */
 
 #include <workbench/workbench.h>
@@ -17,7 +17,9 @@ BOOL NotifyWorkbench(enum WBNOTIFY_Action action, enum WBNOTIFY_Target target,
     struct WBCommandMessage *wbcm     = NULL;
     struct WBHandlerMessage *wbhm     = NULL;
 
-    if ((target == WBNOTIFY_AppIcon) && ((action == WBNOTIFY_Create) || (action == WBNOTIFY_Delete)))
+    if (target == WBNOTIFY_AppIcon &&
+        (action == WBNOTIFY_Create || action == WBNOTIFY_Delete) &&
+        EnsureWorkbenchHandler(WorkbenchBase))
     {
         if ((wbcm = CreateWBCM(WBCM_TYPE_RELAY)) != NULL
                 && (wbhm = CreateWBHM(WBHM_TYPE_UPDATE)) != NULL)

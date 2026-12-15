@@ -10,6 +10,7 @@
 
 #include "graphics_intern.h"
 #include "gfxfuncsupport.h"
+#include "gfxplanar.h"
 
 void internal_SetRGB32Colors(struct ViewPort *vp, HIDDT_Color *colors,
                              ULONG first, ULONG count,
@@ -24,13 +25,20 @@ void internal_SetRGB32Colors(struct ViewPort *vp, HIDDT_Color *colors,
     if (vp->ColorMap)
         vpe = vp->ColorMap->cm_vpe;
 
+    if (!vpe)
+        vpe = (struct ViewPortExtra *)GfxLookUp(vp);
+
+    if (vpe && (vpe->Flags & VPXF_NATIVE_PLANAR) && VPE_DATA(vpe))
+    {
+        const struct NativePlanarOps *planar = VPE_DRIVER(vpe)->display_cfg->drv_planar;
+        planar->colors(planar->context, VPE_DATA(vpe), colors, first, count);
+        return;
+    }
+
     if (IS_HIDD_BM(vp->RasInfo->BitMap))
         bm = HIDD_BM_OBJ(vp->RasInfo->BitMap);
     else
     {
-        if (!vpe)
-            vpe = (struct ViewPortExtra *)GfxLookUp(vp);
-
         if ((!vpe) || (!VPE_DATA(vpe)))
             return;
 
@@ -47,9 +55,11 @@ void internal_SetRGB32Colors(struct ViewPort *vp, HIDDT_Color *colors,
 
         if (IS_HIDD_BM(vp->RasInfo->BitMap))
         {
-            for (i = 0; i < count; i++)
-                HIDD_BM_PIXTAB(vp->RasInfo->BitMap)[first + i] =
-                    colors[i].pixval;
+            if (!(HIDD_BM_FLAGS(vp->RasInfo->BitMap) & HIDD_BMF_IDENTITY_PIXTAB))
+            {
+                for (i = 0; i < count; i++)
+                    HIDD_BM_PIXTAB(vp->RasInfo->BitMap)[first + i] = colors[i].pixval;
+            }
 
             /* bitmaps in another pixel layout that derive their colours from this one */
             gfx_UpdateAlphaPixTabs(HIDD_BM_COLMAP(vp->RasInfo->BitMap), colors, first, count, GfxBase);
@@ -108,6 +118,7 @@ void internal_SetRGB32Colors(struct ViewPort *vp, HIDDT_Color *colors,
     INTERNALS
 
     HISTORY
+        14-Dec-26 Update native planar colors without writing an identity table.
 
 *****************************************************************************/
 {

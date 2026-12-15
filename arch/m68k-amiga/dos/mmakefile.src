@@ -2,8 +2,8 @@
 
 include $(SRCDIR)/config/aros.cfg
 
-#MM- test-dos-amiga-m68k : test-dos-cdbootconsole test-dos-hunkplacement test-dos-packetplacement
-#MM- test-dos-amiga-m68k-quick : test-dos-cdbootconsole-quick test-dos-hunkplacement-quick test-dos-packetplacement-quick
+#MM- test-dos-amiga-m68k : test-dos-cdbootconsole test-dos-hunkplacement test-dos-packetplacement test-dos-streamfootprint test-dos-bootreuse
+#MM- test-dos-amiga-m68k-quick : test-dos-cdbootconsole-quick test-dos-hunkplacement-quick test-dos-packetplacement-quick test-dos-streamfootprint-quick test-dos-bootreuse-quick
 #MM- test-dos-common-amiga-m68k : test-dos-amiga-m68k
 #MM- test-dos-common-amiga-m68k-quick : test-dos-amiga-m68k-quick
 
@@ -11,7 +11,7 @@ include $(SRCDIR)/config/aros.cfg
   modname=dos pri=0 arch=amiga-m68k \
   includes="-I$(SRCDIR)/$(CURDIR)"
 
-USER_INCLUDES := -I$(SRCDIR)/$(CURDIR) -I$(SRCDIR)/rom/dos
+USER_INCLUDES := -I$(SRCDIR)/$(CURDIR) -I$(SRCDIR)/rom/dos -I$(SRCDIR)/rom/exec
 USER_CPPFLAGS := -DUSE_EXEC_DEBUG -D__DOS_NOLIBBASE__ -D__DOS_NOLIBINLINE__
 # SysBase is the absolute address 4 in the ROM link (see rom/dos/mmakefile.src)
 USER_CFLAGS := -Wa,--defsym,SysBase=4

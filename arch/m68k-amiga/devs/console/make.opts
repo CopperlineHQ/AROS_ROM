@@ -1,0 +1,4 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+USER_CPPFLAGS += -DAMIGA_BOOT_CONSOLE
+USER_INCLUDES += -I$(SRCDIR)/arch/m68k-amiga/devs/console -I$(SRCDIR)/rom/exec

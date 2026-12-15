@@ -11,6 +11,12 @@ BPTR internal_OpenBootConsole(BOOL quiet, struct BootConsole *state,
     return Open(BOOT_CONSOLE_NAME, MODE_OLDFILE);
 }
 
+BOOL internal_DeferBootBanner(struct BootConsole *state, BPTR input,
+    STRPTR banner, struct DosLibrary *DOSBase)
+{
+    return FALSE;
+}
+
 void internal_CloseBootConsole(struct BootConsole *state,
     struct DosLibrary *DOSBase)
 {

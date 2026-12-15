@@ -2,7 +2,9 @@
     Copyright (C) 2026, The AROS Development Team. All rights reserved.
 
     Masked copies of ordinary planar bitmaps must preserve surrounding pixels
-    and finish within a small fraction of a second on a stock CD32.
+    and finish within a small fraction of a second on a stock CD32. The
+    inverting minterm and masks outside Chip RAM must give the same pixels
+    as the generic code.
 */
 #include <aros/debug.h>
 #include <devices/timer.h>
@@ -64,8 +66,9 @@ static void exercise(struct BitMap *src, struct BitMap *dst, PLANEPTR mask,
                     ULONG source = bit(src->Planes[p], src->BytesPerRow,
                                        sx + x - dx, sy + y - dy);
                     /* Both 0xc0 and 0xe0 replace through the supplied mask.
-                       A set destination bit must clear when source is zero. */
-                    expected = source;
+                       A set destination bit must clear when source is zero.
+                       0x20 (ANBC) writes the inverted source instead. */
+                    expected = minterm == 0x20 ? !source : source;
                 }
                 if (bit(dst->Planes[p], dst->BytesPerRow, x, y) != expected)
                     mismatches++;
@@ -81,7 +84,7 @@ int main(void)
     struct Screen *screen = NULL;
     struct MsgPort *port = NULL;
     struct timerequest *request = NULL;
-    PLANEPTR allocation = NULL, mask;
+    PLANEPTR allocation = NULL, mask, othermask;
     ULONG p, i, frequency;
     const ULONG size = 24 * 80;
     struct EClockVal start, end;
@@ -117,6 +120,21 @@ int main(void)
     exercise(&src, &dst, mask, 0, 2, 16, 4, 85, 23, 0xe0);
     exercise(&src, &dst, mask, 2, 2, 7, 4, 85, 23, 0xe0);
     exercise(&src, &dst, mask, 7, 2, 2, 4, 85, 23, 0xe0);
+    /* The blitter's cookie cut does not invert the source. */
+    exercise(&src, &dst, mask, 2, 2, 7, 4, 85, 23, 0x20);
+    exercise(&src, &dst, mask, 0, 2, 16, 4, 85, 23, 0x20);
+    /* The blitter cannot read a mask outside Chip RAM. */
+    othermask = AllocMem(size, MEMF_ANY | MEMF_REVERSE);
+    if (othermask && !(TypeOfMem(othermask) & MEMF_CHIP))
+    {
+        CopyMem(mask, othermask, size);
+        exercise(&src, &dst, othermask, 2, 2, 7, 4, 85, 23, 0xc0);
+        exercise(&src, &dst, othermask, 0, 2, 16, 4, 85, 23, 0xe0);
+    }
+    else
+        bug("PLANAR MASK CASE: no memory outside Chip RAM, mask placement not tested\n");
+    if (othermask)
+        FreeMem(othermask, size);
     /* Simon draws 16-pixel-wide, three-row strips at positions which span
        two destination words. Exercise that source stride, not just a
        subrectangle of a wide bitmap. */

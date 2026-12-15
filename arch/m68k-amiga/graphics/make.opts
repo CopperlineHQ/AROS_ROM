@@ -1,0 +1,7 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+# Keep small regions compact on 1 MiB machines. Larger regions still
+# grow using the normal native chunk size.
+GRAPHICS_RECTS_PER_CHUNK := 32
+GRAPHICS_INITIAL_RECTS_PER_CHUNK := 8
+GRAPHICS_PLATFORM_INCLUDES := -I$(SRCDIR)/arch/m68k-amiga/graphics -I$(SRCDIR)/rom/exec

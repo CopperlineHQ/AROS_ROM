@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2020, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     The Workbench Handler process and associated functions.
 */
@@ -70,14 +70,22 @@ AROS_UFH3
 {
     AROS_USERFUNC_INIT
     
-    struct WorkbenchBase  *WorkbenchBase = FindTask(NULL)->tc_UserData;
+    struct Task *task = FindTask(NULL);
+    struct WorkbenchHandlerStartup *startup = task->tc_UserData;
+    struct WorkbenchBase *WorkbenchBase = startup->base;
+    BOOL ready;
     struct HandlerContext  context       = { 0 };
     struct HandlerContext *hc            = &context;
     BOOL                   running       = TRUE;
     
     SetConsoleTask(NULL);
     /*-- Initialization ----------------------------------------------------*/
-    if (!Initialize()) return 20; // FIXME: report error to user somehow. displaybeep? alert?
+    task->tc_UserData = WorkbenchBase;
+    ready = Initialize();
+    startup->ready = ready;
+    Signal(startup->caller, startup->signal);
+    if (!ready)
+        return 20;
     
     /*-- Event loop --------------------------------------------------------*/
     D(bug("[WBLIB] WorkbenchHandler: entering event loop\n"));
@@ -251,7 +259,8 @@ static VOID __Deinitialize_WB
 )
 {
     /* Unregister ourselves with Intuition ---------------------------------*/
-    AlohaWorkbench(NULL);
+    if (hc->hc_CommandPort)
+        AlohaWorkbench(NULL);
     
     /* We no longer accept messages ----------------------------------------*/
     WorkbenchBase->wb_HandlerPort.mp_Flags   = PA_IGNORE;

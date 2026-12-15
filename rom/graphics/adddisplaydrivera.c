@@ -14,6 +14,7 @@
 
 #include "graphics_intern.h"
 #include "graphics_driver.h"
+#include "gfxplanar.h"
 #include "dispinfo.h"
 
 #define CL(x) ((OOP_Class *)x)
@@ -187,6 +188,7 @@
     cfg->drv_idmask = AROS_MONITOR_ID_MASK;
     cfg->drv_flags = 0;
     cfg->drv_ranges = NULL;
+    cfg->drv_planar = NULL;
 
     /* First parse parameters */
     while ((tag = NextTagItem(&tstate)))
@@ -229,6 +231,10 @@
 	    else
 	        cfg->drv_flags &= ~DF_ExternalPlanar;
 	    break;
+
+        case DDRV_NativePlanarOps:
+            cfg->drv_planar = (const struct NativePlanarOps *)tag->ti_Data;
+            break;
 
 	case DDRV_ResultID:
 	    cfg->drv_idstore = (ULONG *)tag->ti_Data;

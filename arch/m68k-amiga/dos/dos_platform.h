@@ -7,13 +7,23 @@
 #define PROC_STACKSIZE     8192
 #define PROC_MINSTACKSIZE  PROC_STACKSIZE
 
-/* Save Chip RAM on unexpanded machines. Keep the normal packet size when
- * Fast RAM can hold a 4 KiB buffer; the smaller buffer increases the number
- * of filesystem packets needed for buffered I/O.
+/* A 512 KiB Chip + 512 KiB Slow machine reports its Slow bank as FAST.
+ * Keep stream buffers small on the whole 1 MiB class of machines, while
+ * retaining the 4 KiB default when more RAM and space in FAST are available.
  */
-#define IOBUFSIZE          ((AvailMem(MEMF_FAST | MEMF_LARGEST) >= 4096) ? 4096 : 1024)
+#define IOBUFSIZE          ((AvailMem(MEMF_PUBLIC | MEMF_TOTAL) > 1024 * 1024 && \
+                             AvailMem(MEMF_FAST | MEMF_LARGEST) >= 4096) ? 4096 : 1024)
 
-/* Only this platform reuses the boot process for a requester-free boot. */
+/* The native ROM can reuse its boot process for the Initial CLI. */
 #define DOS_REUSE_BOOT_PROCESS
+
+struct MsgPort;
+struct DosPacket;
+struct ExecBase;
+/* Weak: resolved against the ROM's con-handler, NULL in a standalone link. */
+BOOL NativeBootConReadPacket(struct MsgPort *, struct DosPacket *, struct MsgPort *, struct ExecBase *)
+    __attribute__((weak));
+#define DOS_BOOT_CONSOLE_READ(port, dp, reply, sysbase) \
+    (NativeBootConReadPacket && NativeBootConReadPacket(port, dp, reply, sysbase))
 
 #endif

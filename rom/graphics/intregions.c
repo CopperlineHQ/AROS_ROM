@@ -26,16 +26,16 @@ void dumplist(struct GfxBase *GfxBase)
     Pool = (struct ChunkPool *)GetHead(&PrivGBase(GfxBase)->ChunkPoolList);
 
     while(Pool) {
-        struct ChunkExt  *ChunkE;
+        struct RegionRectangleExt *rect;
         int m = 0;
 
         kprintf("Pool N.%d - %ld Chunk Free\n", n++, Pool->NumChunkFree);
 
-        ChunkE = (struct ChunkExt *)GetHead(&Pool->ChunkList);
+        rect = (struct RegionRectangleExt *)GetHead(&Pool->ChunkList);
 
-        while(ChunkE) {
+        while(rect) {
             kprintf("    Chunk N.%d\n", m++);
-            ChunkE = (struct ChunkExt *)GetSucc(ChunkE);
+            rect = (struct RegionRectangleExt *)GetSucc(rect);
         }
 
         Pool = (struct ChunkPool *)GetSucc(Pool);
@@ -43,85 +43,98 @@ void dumplist(struct GfxBase *GfxBase)
 }
 #endif
 
-static inline struct RegionRectangleExtChunk *__NewRegionRectangleExtChunk
-(
-    struct GfxBase *GfxBase
-)
+static struct MinList *RegionChunkPoolList(struct GfxBase *GfxBase, UWORD numrects)
 {
-    struct ChunkPool *Pool;
-    struct ChunkExt  *ChunkE;
+    if (numrects == SIZERECTBUF)
+        return &PrivGBase(GfxBase)->ChunkPoolList;
+
+    return &PrivGBase(GfxBase)->SmallChunkPoolList;
+}
+
+static ULONG RegionChunkSize(UWORD numrects)
+{
+    return offsetof(struct RegionRectangleExtChunk, Rects) +
+        numrects * sizeof(struct RegionRectangleExt);
+}
+
+static struct RegionRectangleExtChunk *__NewRegionRectangleExtChunk(
+    UWORD numrects, struct GfxBase *GfxBase)
+{
+    struct MinList *list = RegionChunkPoolList(GfxBase, numrects);
+    struct ChunkPool *pool;
+    struct RegionRectangleExt *first;
 
     ObtainSemaphore(&PrivGBase(GfxBase)->regionsem);
+    pool = (struct ChunkPool *)GetHead(list);
 
-    Pool = (struct ChunkPool *)GetHead(&PrivGBase(GfxBase)->ChunkPoolList);
+    if (!pool || !pool->NumChunkFree)
+    {
+        ULONG chunk_size = RegionChunkSize(numrects);
+        ULONG count = AvailMem(MEMF_PUBLIC | MEMF_TOTAL) <= 1024 * 1024
+            ? 4 : SIZECHUNKBUF;
+        ULONG i;
 
-    if(!Pool || !Pool->NumChunkFree) {
-        int i;
-        ULONG numchunks = SIZECHUNKBUF;
-
-        /* Reserving a whole pool is optional. Do not expunge unrelated
-         * caches merely because that large block does not fit fragmented
-         * free memory. Only the minimum, one-chunk allocation may reclaim. */
-        do {
-            Pool = AllocMem(sizeof(*Pool) + numchunks * sizeof(struct ChunkExt),
-                MEMF_ANY | (numchunks > 1 ? MEMF_NO_EXPUNGE : 0));
-            if (Pool)
+        /* Only the minimum, one-chunk allocation may reclaim. */
+        do
+        {
+            pool = AllocMem(sizeof(*pool) + count * chunk_size,
+                MEMF_ANY | (count > 1 ? MEMF_NO_EXPUNGE : 0));
+            if (pool)
                 break;
-            numchunks /= 2;
-        } while (numchunks);
+            count /= 2;
+        } while (count);
 
-        if(!Pool) {
+        if (!pool)
+        {
             ReleaseSemaphore(&PrivGBase(GfxBase)->regionsem);
-
             return NULL;
         }
 
-        NEWLIST(&Pool->ChunkList);
+        NEWLIST(&pool->ChunkList);
+        pool->NumChunks = count;
+        pool->NumChunkFree = count;
+        pool->NumRects = numrects;
 
-        Pool->NumChunks = numchunks;
-        Pool->NumChunkFree = numchunks;
+        for (i = 0; i < count; i++)
+        {
+            struct RegionRectangleExtChunk *chunk =
+                (struct RegionRectangleExtChunk *)((UBYTE *)pool->Chunks + i * chunk_size);
 
-        for(i = 0; i < numchunks; i++) {
-            ADDTAIL(&Pool->ChunkList, &Pool->Chunks[i]);
+            chunk->Owner = pool;
+            ADDTAIL(&pool->ChunkList, chunk->Rects);
         }
-
-        ADDHEAD(&PrivGBase(GfxBase)->ChunkPoolList, Pool);
+        ADDHEAD(list, pool);
     }
 
-    ChunkE = (struct ChunkExt *)GetHead(&Pool->ChunkList);
+    first = (struct RegionRectangleExt *)GetHead(&pool->ChunkList);
+    REMOVE(first);
 
-    REMOVE(ChunkE);
-
-    if(!--Pool->NumChunkFree) {
-        REMOVE(Pool);
-        ADDTAIL(&PrivGBase(GfxBase)->ChunkPoolList, Pool);
+    if (!--pool->NumChunkFree)
+    {
+        REMOVE(pool);
+        ADDTAIL(list, pool);
     }
-
-    ChunkE->Owner = Pool;
 
     ReleaseSemaphore(&PrivGBase(GfxBase)->regionsem);
-
-    return &ChunkE->Chunk;
+    return ChunkFromRects(first);
 }
 
-
-void __DisposeRegionRectangleExtChunk
-(
-    struct RegionRectangleExtChunk *Chunk,
-    struct GfxBase *GfxBase
-)
+void __DisposeRegionRectangleExtChunk(
+    struct RegionRectangleExtChunk *chunk, struct GfxBase *GfxBase)
 {
-    struct ChunkPool *Pool = ((struct ChunkExt *)Chunk)->Owner;
+    struct ChunkPool *pool = chunk->Owner;
 
     ObtainSemaphore(&PrivGBase(GfxBase)->regionsem);
+    REMOVE(pool);
 
-    REMOVE(Pool);
-
-    if(++Pool->NumChunkFree == Pool->NumChunks) {
-        FreeMem(Pool, sizeof(*Pool) + Pool->NumChunks * sizeof(struct ChunkExt));
-    } else {
-        ADDHEAD(&PrivGBase(GfxBase)->ChunkPoolList, Pool);
-        ADDTAIL(&Pool->ChunkList, Chunk);
+    if (++pool->NumChunkFree == pool->NumChunks)
+    {
+        FreeMem(pool, sizeof(*pool) + pool->NumChunks * RegionChunkSize(pool->NumRects));
+    }
+    else
+    {
+        ADDHEAD(RegionChunkPoolList(GfxBase, pool->NumRects), pool);
+        ADDTAIL(&pool->ChunkList, chunk->Rects);
     }
 
     ReleaseSemaphore(&PrivGBase(GfxBase)->regionsem);
@@ -139,7 +152,7 @@ struct RegionRectangle *_NewRegionRectangle
     if(!RRE) {
         struct RegionRectangleExtChunk *Chunk;
 
-        Chunk = _NewRegionRectangleExtChunk();
+        Chunk = _NewRegionRectangleExtChunk(PrivGBase(GfxBase)->InitialRegionRects);
 
         if(Chunk) {
             RRE = Chunk->Rects;
@@ -147,17 +160,18 @@ struct RegionRectangle *_NewRegionRectangle
 
         if(RRE) {
             RRE->Counter = 0;
+            RRE->Capacity = Chunk->Owner->NumRects;
             RRE->RR.Prev = NULL;
             RRE->RR.Next = NULL;
 
-            RRE[SIZERECTBUF - 1].RR.Next = NULL; /* IMPORTANT !!! */
+            ChunkLastRect(Chunk)->Next = NULL;
 
             Chunk->FirstChunk = Chunk;
         }
-    } else if(RRE->Counter == SIZERECTBUF - 1) {
+    } else if(RRE->Counter == RRE->Capacity - 1) {
         struct RegionRectangleExtChunk *Chunk;
 
-        Chunk = _NewRegionRectangleExtChunk();
+        Chunk = _NewRegionRectangleExtChunk(SIZERECTBUF);
 
         if(Chunk) {
             Chunk->FirstChunk = Chunk(RRE)->FirstChunk;
@@ -168,11 +182,12 @@ struct RegionRectangle *_NewRegionRectangle
 
         if(RRE) {
             RRE->Counter = 0;
+            RRE->Capacity = Chunk->Owner->NumRects;
             RRE->RR.Prev = *LastRectPtr;
             RRE->RR.Next = NULL;
             (*LastRectPtr)->Next = &RRE->RR;
 
-            RRE[SIZERECTBUF - 1].RR.Next = NULL; /* IMPORTANT !!! */
+            ChunkLastRect(Chunk)->Next = NULL;
         }
     } else {
         struct RegionRectangleExt *Prev = RRE++;
@@ -182,6 +197,7 @@ struct RegionRectangle *_NewRegionRectangle
         Prev->RR.Next   = &RRE->RR;
 
         RRE->Counter    = Prev->Counter + 1;
+        RRE->Capacity   = Prev->Capacity;
     }
 
     return *LastRectPtr = (struct RegionRectangle *)RRE;
@@ -207,7 +223,7 @@ void _DisposeRegionRectangleList
     /*
      * First slot of its chunk, or head of the whole list (AndRectRegion may
      * have unlinked the slots before it): the chunk goes too. The chunk
-     * chain runs through Rects[SIZERECTBUF-1].RR.Next, which is not
+     * chain runs through its last slot's Next, which is not
      * RR->Prev when AndRectRegion unlinked the previous chunk's last
      * slot(s): cut it there as well, or it keeps naming freed chunks and
      * the next ClearRegion frees them again, disposing chunks whose pool
@@ -215,11 +231,11 @@ void _DisposeRegionRectangleList
      */
     if(!Counter(RR) || !RR->Prev) {
         if(RR->Prev)
-            Chunk(RR->Prev)->Rects[SIZERECTBUF - 1].RR.Next = NULL;
+            ChunkLastRect(Chunk(RR->Prev))->Next = NULL;
         NextChunk = Chunk(RR);
     } else {
         /* otherwise dispose all the chunks starting from the one after this one */
-        RR = &Chunk(RR)->Rects[SIZERECTBUF - 1].RR;
+        RR = ChunkLastRect(Chunk(RR));
         NextChunk = Chunk(RR->Next);
         RR->Next = NULL;
     }
@@ -227,7 +243,7 @@ void _DisposeRegionRectangleList
     while(NextChunk) {
         struct RegionRectangleExtChunk *OldChunk = NextChunk;
 
-        NextChunk = Chunk(NextChunk->Rects[SIZERECTBUF - 1].RR.Next);
+        NextChunk = Chunk(ChunkLastRect(NextChunk)->Next);
 
         _DisposeRegionRectangleExtChunk(OldChunk);
     }

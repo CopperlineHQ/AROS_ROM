@@ -18,6 +18,8 @@ USER_INCLUDES += -I $(SRCDIR)/rom/devs/console
 
 USER_LDFLAGS := -static
 
+-include $(SRCDIR)/arch/$(AROS_TARGET_CPU)-$(AROS_TARGET_ARCH)/filesys/console_handler/make.opts
+
 #MM- kernel-fs-con : includes linklibs kernel-fs-con-linklib
 
 ifneq ($(ROM_OPTIMIZATION_CFLAGS),)

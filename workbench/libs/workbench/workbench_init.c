@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2020, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Initialization of workbench.library.
 */
@@ -62,64 +62,64 @@ static BOOL openall(LIBBASETYPEPTR LIBBASE)
     return FALSE;
 }
 
-static void closeall(LIBBASETYPEPTR LIBBASE)
-{
-    CloseLibrary(IconBase);
-    CloseLibrary(IntuitionBase);
-    CloseLibrary(DOSBase);
-    CloseLibrary(UtilityBase);
-}
-
 static int WBOpen(LIBBASETYPEPTR LIBBASE)
 {
-    D(bug("[WBLIB] Open\n"));
-    ObtainSemaphore(&(WorkbenchBase->wb_InitializationSemaphore));
+    ObtainSemaphore(&WorkbenchBase->wb_InitializationSemaphore);
 
-    while (!(WorkbenchBase->wb_Initialized))
+    if (!WorkbenchBase->wb_Initialized && openall(LIBBASE))
     {
-        struct CommandLineInterface *cli;
+        struct CommandLineInterface *cli = Cli();
 
-        /* Initialize the libraries */
-        if (!openall(LIBBASE))
-            break;
-        
-        /* Duplicate the search path ---------------------------------------*/
-        if ((cli = Cli()) != NULL)
-        {
-            WorkbenchBase->wb_SearchPath = DuplicateSearchPath
-            (
-                cli->cli_CommandDir
-            );
-        }
-    
-        const struct TagItem         tags[]=
-        {
-            {NP_Entry    , (IPTR)WorkbenchHandler      },
-            {NP_Name     , (IPTR)"Workbench Handler"   },
-                        {NP_UserData , (IPTR)WorkbenchBase      },
-                        {NP_StackSize, 8129                                },
-            {TAG_DONE    , 0                               }
-        };
-        
-        /* Start workbench handler -----------------------------------------*/
-        if ((CreateNewProc(tags)) != NULL)
-        {
-            /* Prevent expunging while the handler is running */
-            AROS_ATOMIC_INC(WorkbenchBase->LibNode.lib_OpenCnt);
-        }
-        else
-        {
-            closeall(LIBBASE);
-            break;
-        }
-        
+        if (cli)
+            WorkbenchBase->wb_SearchPath = DuplicateSearchPath(cli->cli_CommandDir);
         WorkbenchBase->wb_Initialized = TRUE;
     }
 
-    ReleaseSemaphore(&(WorkbenchBase->wb_InitializationSemaphore));
-
+    ReleaseSemaphore(&WorkbenchBase->wb_InitializationSemaphore);
     return WorkbenchBase->wb_Initialized;
-} /* L_OpenLib */
+}
+
+/* AppWindow registration only needs the library's lists. Start the task
+ * when a desktop registers or when there is a command for it to process. */
+BOOL EnsureWorkbenchHandler(struct WorkbenchBase *WorkbenchBase)
+{
+    ObtainSemaphore(&WorkbenchBase->wb_InitializationSemaphore);
+
+    if (!WorkbenchBase->wb_HandlerStarted)
+    {
+        BYTE signal = AllocSignal(-1);
+
+        if (signal >= 0)
+        {
+            struct WorkbenchHandlerStartup startup = {
+                WorkbenchBase, FindTask(NULL), 1UL << signal, FALSE
+            };
+            const struct TagItem tags[] = {
+                {NP_Entry, (IPTR)WorkbenchHandler},
+                {NP_Name, (IPTR)"Workbench Handler"},
+                {NP_UserData, (IPTR)&startup},
+                {NP_StackSize, 8129},
+                {TAG_DONE, 0}
+            };
+
+            if (CreateNewProc(tags))
+            {
+                Wait(startup.signal);
+                if (startup.ready)
+                {
+                    /* Keep the library open for the task's lifetime. */
+                    AROS_ATOMIC_INC(WorkbenchBase->LibNode.lib_OpenCnt);
+                    WorkbenchBase->wb_HandlerStarted = TRUE;
+                }
+            }
+
+            FreeSignal(signal);
+        }
+    }
+
+    ReleaseSemaphore(&WorkbenchBase->wb_InitializationSemaphore);
+    return WorkbenchBase->wb_HandlerStarted;
+}
 
 ADD2INITLIB(WBInit, 0);
 ADD2OPENLIB(WBOpen, 0);

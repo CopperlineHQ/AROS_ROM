@@ -46,6 +46,7 @@
 #include "dispinfo.h"
 #include "gfxfuncsupport.h"
 #include "fontsupport.h"
+#include <graphics_platform.h>
 
 #define DEBUG_INIT(x)
 #define DEBUG_LOADVIEW(x)
@@ -172,79 +173,86 @@ void driver_GetMethodBases(struct GfxBase *GfxBase)
                        FALSE, GfxBase);
 }
 
-int driver_init(struct GfxBase * GfxBase)
+BOOL driver_EnsureSoftwareDisplay(struct GfxBase *GfxBase)
 {
-    D(bug("[graphics.library/driver] %s()\n", __func__));
+    struct gfxsoftrast_data *cdd = CDD(GfxBase);
+    struct gfxdisplay_data *memory = &cdd->mdisplay;
+    BOOL ready;
 
-    /* Our underlying RTG subsystem core must be already up and running */
-    if (!OpenLibrary("gfx.hidd", 0))
-        return FALSE;
-
-    /* Initialize the semaphores */
-    InitSemaphore(&(PrivGBase(GfxBase)->blit_sema));
-
-    /* Init the needed attrbases */
-    if (driver_ObtainBases(gfx_attrbases, sizeof(gfx_attrbases) / sizeof(gfx_attrbases[0]), TRUE, GfxBase))
+    ObtainSemaphore(&PrivGBase(GfxBase)->blit_sema);
+    if (!memory->display_obj)
     {
-        OOP_Class *baseGfx;
+        OOP_Class *gfxclass = OOP_FindClass(CLID_Hidd_Gfx);
+        OOP_Object *gfx = gfxclass ?
+            HW_AddDriver(PrivGBase(GfxBase)->GfxRoot, gfxclass, NULL) : NULL;
 
-        CDD(GfxBase)->gcClass = OOP_FindClass(CLID_Hidd_GC);
-        if (!CDD(GfxBase)->gcClass)
-            return FALSE;
-
-        /* Init display mode database */
-        InitSemaphore(&CDD(GfxBase)->displaydb_sem);
-        CDD(GfxBase)->mdisplay.display_idbase    = INVALID_ID;
-        CDD(GfxBase)->mdisplay.display_mask      = AROS_RTG_MONITOR_ID;
-        CDD(GfxBase)->mdisplay.display_dmenum     = NULL;
-
-        /* Init software driver, added as a driver of the gfx HW object */
-        baseGfx = OOP_FindClass(CLID_Hidd_Gfx);
-        if (!baseGfx)
-            return FALSE;
-        CDD(GfxBase)->mdisplay.display_gfxhidd = HW_AddDriver(PrivGBase(GfxBase)->GfxRoot, baseGfx, NULL);
-
-        if (CDD(GfxBase)->mdisplay.display_gfxhidd)
+        if (gfx)
         {
             struct TagItem display_tags[] =
             {
-                { aHidd_Display_GfxHidd, (IPTR)CDD(GfxBase)->mdisplay.display_gfxhidd },
-                { TAG_DONE,              0                                            }
+                { aHidd_Display_GfxHidd, (IPTR)gfx },
+                { TAG_DONE, 0 }
             };
-            CDD(GfxBase)->mdisplay.display_obj = OOP_NewObject(NULL, CLID_Hidd_Display, display_tags);
+            OOP_Object *display = OOP_NewObject(NULL, CLID_Hidd_Display, display_tags);
 
-            if (CDD(GfxBase)->mdisplay.display_obj)
+            if (display)
             {
-                /* Damage on bitmaps of the software display (never shown): resolved once like the others */
-                CDD(GfxBase)->mdisplay.display_UpdateRect = OOP_GetMethod(CDD(GfxBase)->mdisplay.display_obj,
-                                                                          HiddDisplayBase + moHidd_Display_UpdateRect,
-                                                                          &CDD(GfxBase)->mdisplay.display_UpdateRect_cl);
                 struct TagItem bm_create_tags[] =
                 {
-                    { aHidd_BitMap_Display,  (IPTR)CDD(GfxBase)->mdisplay.display_obj },
-                    { aHidd_PlanarBM_BitMap, 0                                        },
-                    { TAG_DONE,              0                                        }
+                    { aHidd_BitMap_Display, (IPTR)display },
+                    { aHidd_PlanarBM_BitMap, 0 },
+                    { TAG_DONE, 0 }
                 };
+                ObjectCache *cache = create_object_cache(NULL, CLID_Hidd_PlanarBM,
+                                                        bm_create_tags, GfxBase);
 
-                CDD(GfxBase)->planarbm_cache = create_object_cache(NULL, CLID_Hidd_PlanarBM, bm_create_tags, GfxBase);
-                if (CDD(GfxBase)->planarbm_cache)
+                if (cache)
                 {
-                    CDD(GfxBase)->gc_cache = create_object_cache(NULL, CLID_Hidd_GC, NULL, GfxBase);
-                    if (CDD(GfxBase)->gc_cache)
-                    {
-                        D(bug("[graphics.library/driver] %s: initialized\n", __func__));
-                        return TRUE;
-                    }
-                    delete_object_cache(CDD(GfxBase)->planarbm_cache, GfxBase);
+                    memory->display_UpdateRect = OOP_GetMethod(display,
+                        HiddDisplayBase + moHidd_Display_UpdateRect,
+                        &memory->display_UpdateRect_cl);
+                    memory->display_gfxhidd = gfx;
+                    memory->display_obj = display;
+                    cdd->planarbm_cache = cache;
                 }
-                OOP_DisposeObject(CDD(GfxBase)->mdisplay.display_obj);
+                else
+                    OOP_DisposeObject(display);
             }
-            OOP_DisposeObject(CDD(GfxBase)->mdisplay.display_gfxhidd);
+            if (!cdd->planarbm_cache)
+                HW_RemoveDriver(PrivGBase(GfxBase)->GfxRoot, gfx);
         }
     }
+    ready = cdd->planarbm_cache != NULL;
+    ReleaseSemaphore(&PrivGBase(GfxBase)->blit_sema);
+    return ready;
+}
 
-    D(bug("[graphics.library/driver] %s: init failed\n", __func__));
-    return FALSE;
+int driver_init(struct GfxBase *GfxBase)
+{
+    struct gfxsoftrast_data *cdd = CDD(GfxBase);
+
+    if (!OpenLibrary("gfx.hidd", 0) ||
+        !driver_ObtainBases(gfx_attrbases, sizeof(gfx_attrbases) / sizeof(gfx_attrbases[0]), TRUE, GfxBase))
+        return FALSE;
+
+    InitSemaphore(&PrivGBase(GfxBase)->blit_sema);
+    InitSemaphore(&cdd->displaydb_sem);
+    cdd->mdisplay.display_idbase = INVALID_ID;
+    cdd->mdisplay.display_mask = AROS_RTG_MONITOR_ID;
+    cdd->gcClass = OOP_FindClass(CLID_Hidd_GC);
+    if (!cdd->gcClass)
+        return FALSE;
+
+    cdd->gc_cache = create_object_cache(NULL, CLID_Hidd_GC, NULL, GfxBase);
+    if (!cdd->gc_cache)
+        return FALSE;
+
+    if (!DeferSoftwareDisplay(GfxBase) && !driver_EnsureSoftwareDisplay(GfxBase))
+    {
+        delete_object_cache(cdd->gc_cache, GfxBase);
+        return FALSE;
+    }
+    return TRUE;
 }
 
 void driver_Queue(struct gfxboot_entry *boote, struct GfxBase * GfxBase)

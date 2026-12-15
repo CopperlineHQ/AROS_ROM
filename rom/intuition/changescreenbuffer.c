@@ -38,7 +38,9 @@
 
     RESULT
         Non-zero if fuction succeeded, or zero if operation could not be
-        performed, e.g. if user selects menus or gadgets.
+        performed, e.g. if user selects menus or gadgets, or if the display
+        cannot show the BitMap. After a failure, the screen keeps its BitMap
+        and no messages are sent.
 
     NOTES
         You need not re-install the original ScreenBuffer before closing
@@ -74,6 +76,14 @@
     lock = LockIBase(0);
 
     ChangeVPBitMap(&screen->ViewPort,screenbuffer->sb_BitMap,screenbuffer->sb_DBufInfo);
+
+    /* ChangeVPBitMap() keeps the old BitMap, and sends no messages, when it
+       cannot rebuild the ViewPort. */
+    if (screen->ViewPort.RasInfo->BitMap != screenbuffer->sb_BitMap)
+    {
+        UnlockIBase(lock);
+        return FALSE;
+    }
 
     screen->RastPort.BitMap = screenbuffer->sb_BitMap;
     UpdateScreenBitMap(screen, IntuitionBase);

@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2020, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
     Copyright (C) 2001-2003, The MorphOS Development Team. All Rights Reserved.
 
     Desc: Intuition function FreeScreenBuffer()
@@ -64,6 +64,8 @@
 
     if (screenbuffer)
     {
+        BOOL displayed = FALSE;
+
         if (((struct IntScreenBuffer *)screenbuffer)->free_bitmap &&
             (screen->RastPort.BitMap == screenbuffer->sb_BitMap))
         {
@@ -87,11 +89,20 @@
                 scb.sb_BitMap = IS(screen)->AllocatedBitMap;
                 scb.sb_DBufInfo = IS(screen)->RestoreDBufInfo;
 
-                ChangeScreenBuffer(screen, &scb);
-
-                while (!GetMsg(&safereply))
+                if (ChangeScreenBuffer(screen, &scb))
                 {
-                    Wait(1L << SIGB_INTUITION);
+                    while (!GetMsg(&safereply))
+                    {
+                        Wait(1L << SIGB_INTUITION);
+                    }
+                }
+                else
+                {
+                    /* No message will come, and the display still shows this
+                       BitMap. Keep it rather than show freed memory. */
+                    dprintf("FreeScreenBuffer: cannot restore the screen's BitMap, keeping 0x%lx\n",
+                            screenbuffer->sb_BitMap);
+                    displayed = TRUE;
                 }
             }
             else
@@ -103,7 +114,7 @@
 
         FreeDBufInfo(screenbuffer->sb_DBufInfo);
 
-        if (((struct IntScreenBuffer *)screenbuffer)->free_bitmap)
+        if (((struct IntScreenBuffer *)screenbuffer)->free_bitmap && !displayed)
         {
             FreeBitMap(screenbuffer->sb_BitMap);
         }

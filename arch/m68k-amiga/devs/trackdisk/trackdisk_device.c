@@ -261,6 +261,7 @@ static BOOL TD_PerformIO(struct IOExtTD *iotd, struct TrackDiskBase *tdb)
             break;
     } /* switch(iotd->iotd_Req.io_Command) */
     td_deselect(tdu, tdb);
+    td_release_scratch(tdb);
     giveunit(tdb);
     return reply;
 }
@@ -447,6 +448,7 @@ static void TD_DevTask(struct Task *parent, struct TrackDiskBase *tdb)
                         break;
                     }
                     td_deselect(tdu, tdb);
+                    td_release_scratch(tdb);
                     giveunit(tdb);
                 }
             }
@@ -604,12 +606,16 @@ static int GM_UNIQUENAME(init)(LIBBASETYPEPTR TDBase)
     if (!ExpansionBase)
         Alert(AT_DeadEnd | AO_TrackDiskDev | AG_OpenLib);
 
-    /* Alloc memory for track buffering, DD buffer only, reallocated
-     * later if HD disk detected to save RAM on unexpanded machines */
-    TDBase->td_DMABuffer = AllocMem(DISK_BUFFERSIZE, MEMF_CHIP);
-    TDBase->td_DataBuffer = AllocMem(11 * 512, MEMF_ANY);
-    if (!TDBase->td_DMABuffer || !TDBase->td_DataBuffer)
-        Alert(AT_DeadEnd | AO_TrackDiskDev | AG_NoMemory);
+    /* On small machines, keep one decoded track and give the DMA workspace
+     * back to Chip RAM after each clean request. Larger machines take the
+     * workspace now, before anything boots, as Kickstart does. */
+    if (AvailMem(MEMF_PUBLIC | MEMF_TOTAL) <= 1024 * 1024)
+        TDBase->td_tcSlotSize = TD_TRACKCACHE_DISABLED;
+    else
+    {
+        td_reserve_buffers(TDBase);
+        td_add_cache_handler(TDBase);
+    }
 
     for (i = 0; i < TD_NUMUNITS; i++) {
         TDBase->td_Units[i] = NULL;

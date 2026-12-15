@@ -95,7 +95,7 @@ struct filehandle
     UBYTE                   consolebuffer[CONSOLEBUFFER_SIZE + 2];
     UBYTE                   inputbuffer[INPUTBUFFER_SIZE + 2];
     UBYTE                   killbuffer[INPUTBUFFER_SIZE + 1];
-    UBYTE                   historybuffer[CMD_HISTORY_SIZE][INPUTBUFFER_SIZE + 1];
+    UBYTE                   *historybuffer[CMD_HISTORY_SIZE];
 
     /* If pastebuffer != 0, this contains data to paste from ConClip */
     WORD                    pastebufferpos;
@@ -106,6 +106,9 @@ struct filehandle
     UBYTE                   devname[64];
     ULONG                   devunit;
     ULONG                   devflags;
+    struct MsgPort          *worker_reply;
+    UBYTE                   worker_edit;
+    UBYTE                   *worker_input;
     struct DeviceNode       *dn;
 
     struct Device           *inputbase;
