@@ -274,6 +274,15 @@ VOID setcoppercolors(struct amigavideo_staticdata *csd, struct amigabm_data *bm,
     D(bug("[AmigaVideo] %s: copper colors set\n", __func__));
 }
 
+static void useblankcopper(struct amigavideo_staticdata *csd, struct GfxBase *GfxBase)
+{
+    /* Copper 1 runs every field, even with no view. Otherwise it undoes
+     * resetcustom() and a program taking over the display inherits the
+     * previous screen's wide AGA fetches. */
+    csd->copper1[15] = 0;
+    GfxBase->LOFlist = GfxBase->SHFlist = csd->copper2_backup;
+}
+
 VOID resetmode(struct amigavideo_staticdata *csd)
 {
     volatile struct Custom *custom = (struct Custom*)0xdff000;
@@ -285,7 +294,7 @@ VOID resetmode(struct amigavideo_staticdata *csd)
     csd->palmode = (GfxBase->DisplayFlags & NTSC) == 0;
     setpalntsc(csd);
 
-    GfxBase->LOFlist = GfxBase->SHFlist = csd->copper2_backup;
+    useblankcopper(csd, GfxBase);
     custom->cop2lc = (ULONG)csd->copper2_backup;
     custom->copjmp2 = 0;
 
@@ -1654,9 +1663,7 @@ static VOID gfx_vblank_detachbm(struct amigavideo_staticdata *csd, struct amigab
         {
             D(bug("[AmigaVideo] %s: Nothing left to display!\n", __func__);)
 
-            /* for our safety load the backup copperlist... */
-            GfxBase->LOFlist = csd->copper2_backup;
-            GfxBase->SHFlist = GfxBase->LOFlist;
+            useblankcopper(csd, GfxBase);
         }
     }
 }
@@ -2117,7 +2124,7 @@ VOID initcustom(struct amigavideo_staticdata *csd)
     COPPEROUT(c, 0x0106, csd->bplcon3)  // Push the display bplcon3 again
     COPPEROUT(c, 0xffff, 0xfffe)
 
-    GfxBase->LOFlist = GfxBase->SHFlist = csd->copper2_backup;
+    useblankcopper(csd, GfxBase);
 
     custom->cop1lc = (ULONG)csd->copper1;
     custom->cop2lc = (ULONG)csd->copper2_backup;

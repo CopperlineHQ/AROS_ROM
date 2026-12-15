@@ -99,7 +99,35 @@ static BOOL screen_test(BOOL lace, BOOL user_list)
     return result;
 }
 
-static BOOL test_aga_palette(void)
+/* FMODE is write-only. Check the actual Copper instructions published by
+ * graphics.library before and after a program blanks the OS display. */
+static BOOL test_aga_blank(const struct CopList *list)
+{
+    struct View *saved = GfxBase->ActiView;
+    WORD active = -1, blank;
+    WORD i;
+
+    if (!saved || !GfxBase->copinit || !list || !list->CopLStart ||
+        list->Count > list->MaxCount)
+        return FALSE;
+    for (i = 0; i < list->Count; ++i)
+        if (list->CopLStart[2 * i] == 0x01fc)
+            active = list->CopLStart[2 * i + 1] & 3;
+
+    LoadView(NULL);
+    WaitTOF();
+    WaitTOF();
+    blank = GfxBase->copinit->fm0[0] == 0x01fc ? GfxBase->copinit->fm0[1] : -1;
+    LoadView(saved);
+    WaitTOF();
+    WaitTOF();
+
+    bug("COPPER STORAGE: AGA bitplane fetch %ld, blank FMODE %ld\n",
+        (LONG)active, (LONG)blank);
+    return active > 0 && blank == 0;
+}
+
+static BOOL test_aga_screen(void)
 {
     struct Screen *screen;
     BOOL result = FALSE;
@@ -126,6 +154,7 @@ static BOOL test_aga_palette(void)
         result = screen->RastPort.BitMap->Depth == 8 && bank_writes >= 2;
         bug("COPPER STORAGE: AGA depth %ld, last palette bank programmed %ld times\n",
             (LONG)screen->RastPort.BitMap->Depth, (LONG)bank_writes);
+        result &= test_aga_blank(list);
         CloseScreen(screen);
     }
     return result;
@@ -137,8 +166,10 @@ int main(int argc, char **argv)
     BOOL user_list = aga || (argc > 1 && strcmp(argv[1], "user") == 0);
     BOOL plain = screen_test(FALSE, user_list);
     BOOL lace = screen_test(TRUE, user_list);
-    BOOL palette = !aga || test_aga_palette();
+    BOOL aga_ok = !aga || test_aga_screen();
 
     bug("COPPER STORAGE TEST: progressive %ld, interlaced %ld\n", (LONG)plain, (LONG)lace);
-    return plain && lace && palette ? RETURN_OK : RETURN_FAIL;
+    if (aga)
+        bug("COPPER STORAGE TEST: AGA palette and blank view %s\n", aga_ok ? "PASS" : "FAIL");
+    return plain && lace && aga_ok ? RETURN_OK : RETURN_FAIL;
 }
