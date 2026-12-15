@@ -6,6 +6,7 @@
 #include <graphics/copper.h>
 #include <graphics/gfxbase.h>
 #include <graphics/modeid.h>
+#include <intuition/pointerclass.h>
 #include <intuition/screens.h>
 #include <proto/exec.h>
 #include <proto/graphics.h>
@@ -14,6 +15,7 @@
 
 #define USER_MOVES 610
 #define COLOR_REGISTER 0x0182
+#define SPRITE_FETCH_MASK 0x000c
 
 static BOOL check_frame_list(struct Screen *screen, BOOL lace)
 {
@@ -99,7 +101,86 @@ static BOOL screen_test(BOOL lace, BOOL user_list)
     return result;
 }
 
-static BOOL test_aga_palette(void)
+/* FMODE is write-only. Check the actual Copper instructions published by
+ * graphics.library before and after a program blanks the OS display. */
+static WORD initial_fmode(void)
+{
+    return GfxBase->copinit->fm0[0] == 0x01fc ? GfxBase->copinit->fm0[1] : -1;
+}
+
+static BOOL test_aga_blank(const struct CopList *list, BOOL wide_pointer)
+{
+    struct View *saved = GfxBase->ActiView;
+    WORD active = -1, before, blank, restored;
+    WORD i;
+
+    if (!saved || !GfxBase->copinit || !list || !list->CopLStart ||
+        list->Count > list->MaxCount)
+        return FALSE;
+    for (i = 0; i < list->Count; ++i)
+        if (list->CopLStart[2 * i] == 0x01fc)
+            active = list->CopLStart[2 * i + 1] & 3;
+
+    before = initial_fmode();
+    LoadView(NULL);
+    WaitTOF();
+    WaitTOF();
+    blank = initial_fmode();
+    LoadView(saved);
+    WaitTOF();
+    WaitTOF();
+
+    restored = initial_fmode();
+    bug("COPPER STORAGE: AGA bitplane fetch %ld, blank FMODE %ld\n",
+        (LONG)active, (LONG)blank);
+    if (!wide_pointer)
+        return active > 0 && blank == 0;
+    bug("COPPER STORAGE: wide pointer FMODE before %ld, restored %ld\n",
+        (LONG)before, (LONG)restored);
+    return active > 0 && blank == 0 && before >= 0 && restored >= 0 &&
+           (before & SPRITE_FETCH_MASK) == SPRITE_FETCH_MASK &&
+           (restored & SPRITE_FETCH_MASK) == SPRITE_FETCH_MASK;
+}
+
+static BOOL test_wide_pointer(struct Screen *screen)
+{
+    struct BitMap *bitmap = AllocBitMap(64, 16, 2, BMF_CLEAR, NULL);
+    struct Window *window;
+    struct RastPort rp;
+    Object *pointer;
+    BOOL result = FALSE;
+
+    if (!bitmap)
+        return FALSE;
+
+    InitRastPort(&rp);
+    rp.BitMap = bitmap;
+    SetRast(&rp, 1);
+    SetAPen(&rp, 2);
+    RectFill(&rp, 32, 0, 63, 15);
+    WaitBlit();
+    pointer = NewObject(NULL, "pointerclass", POINTERA_BitMap, (IPTR)bitmap,
+                        POINTERA_WordWidth, 4, TAG_DONE);
+    if (pointer)
+    {
+        window = OpenWindowTags(NULL, WA_CustomScreen, (IPTR)screen,
+            WA_Width, 320, WA_Height, 256, WA_Borderless, TRUE,
+            WA_Activate, TRUE, TAG_DONE);
+        if (window)
+        {
+            SetWindowPointer(window, WA_Pointer, (IPTR)pointer, TAG_DONE);
+            WaitTOF();
+            WaitTOF();
+            result = test_aga_blank(screen->ViewPort.DspIns, TRUE);
+            CloseWindow(window);
+        }
+        DisposeObject(pointer);
+    }
+    FreeBitMap(bitmap);
+    return result;
+}
+
+static BOOL test_aga_screen(void)
 {
     struct Screen *screen;
     BOOL result = FALSE;
@@ -126,6 +207,8 @@ static BOOL test_aga_palette(void)
         result = screen->RastPort.BitMap->Depth == 8 && bank_writes >= 2;
         bug("COPPER STORAGE: AGA depth %ld, last palette bank programmed %ld times\n",
             (LONG)screen->RastPort.BitMap->Depth, (LONG)bank_writes);
+        result &= test_aga_blank(list, FALSE);
+        result &= test_wide_pointer(screen);
         CloseScreen(screen);
     }
     return result;
@@ -137,8 +220,10 @@ int main(int argc, char **argv)
     BOOL user_list = aga || (argc > 1 && strcmp(argv[1], "user") == 0);
     BOOL plain = screen_test(FALSE, user_list);
     BOOL lace = screen_test(TRUE, user_list);
-    BOOL palette = !aga || test_aga_palette();
+    BOOL aga_ok = !aga || test_aga_screen();
 
     bug("COPPER STORAGE TEST: progressive %ld, interlaced %ld\n", (LONG)plain, (LONG)lace);
-    return plain && lace && palette ? RETURN_OK : RETURN_FAIL;
+    if (aga)
+        bug("COPPER STORAGE TEST: AGA palette and blank view %s\n", aga_ok ? "PASS" : "FAIL");
+    return plain && lace && aga_ok ? RETURN_OK : RETURN_FAIL;
 }
