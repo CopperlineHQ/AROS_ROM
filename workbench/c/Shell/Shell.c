@@ -346,6 +346,29 @@ static void unloadCommand(ShellState *ss, BPTR commandSeg,
     cli->cli_Module = BNULL;
 }
 
+/* Keep the lookup and acquisition together. unloadCommand releases the
+ * use count of a user resident after RunCommand returns. */
+static BPTR findResidentCommand(ShellState *ss, CONST_STRPTR name, BOOL *residentCommand)
+{
+    struct Segment *seg;
+    BPTR result = BNULL;
+
+    Forbid();
+    seg = FindSegment(name, NULL, FALSE);
+    if (!seg)
+        seg = FindSegment(name, NULL, TRUE);
+
+    if (seg && (seg->seg_UC == CMD_INTERNAL || seg->seg_UC >= 0))
+    {
+        if (seg->seg_UC >= 0)
+            seg->seg_UC++;
+        *residentCommand = TRUE;
+        result = MKBADDR(seg);
+    }
+    Permit();
+    return result;
+}
+
 /* Function: loadCommand
  *
  * Action:   Load a command, searching the resident lists, paths and C:
@@ -365,40 +388,15 @@ static BPTR loadCommand(ShellState *ss, STRPTR commandName, BPTR *scriptLock,
     BPTR oldCurDir;
     BPTR commandSeg = BNULL;
     BPTR  *paths;
-    struct Segment *residentSeg;
     BOOL absolutePath = strpbrk(commandName, "/:") != NULL;
     BPTR file;
     LONG err = 0;
 
-    /* We check the resident lists only if we do not have an absolute path */
     if (!absolutePath)
     {
-        Forbid();
-
-        /* Check regular list first... */
-        residentSeg = FindSegment(commandName, NULL, FALSE);
-
-        if (residentSeg == NULL)
-        {
-            /* ... then the system list */
-            residentSeg = FindSegment(commandName, NULL, TRUE);
-        }
-
-        if (residentSeg != NULL)
-        {
-            /* Can we use this command? */
-            if (residentSeg->seg_UC == CMD_INTERNAL || residentSeg->seg_UC >= 0)
-            {
-                if (residentSeg->seg_UC >= 0)
-                    residentSeg->seg_UC++;
-
-                Permit();
-                *residentCommand = TRUE;
-                return MKBADDR(residentSeg);
-            }
-        }
-
-        Permit();
+        commandSeg = findResidentCommand(ss, commandName, residentCommand);
+        if (commandSeg)
+            return commandSeg;
     }
 
     oldCurDir = CurrentDir(BNULL);
@@ -409,12 +407,18 @@ static BPTR loadCommand(ShellState *ss, STRPTR commandName, BPTR *scriptLock,
 
     if (!file)
     {
-        if
-        (
-            absolutePath ||                 /* If this was an absolute path, we don't check the paths set by
-                                               'path' or the C: multiassign */
-            err == ERROR_OBJECT_IN_USE  /* The object might be exclusively locked */
-        )
+        /* An explicit C: path prefers the file on disk. Classic scripts
+         * also use C: for built-ins absent from their boot volume. */
+        if ((err == ERROR_OBJECT_NOT_FOUND || err == ERROR_DIR_NOT_FOUND) &&
+            (commandName[0] == 'C' || commandName[0] == 'c') && commandName[1] == ':')
+        {
+            commandSeg = findResidentCommand(ss, FilePart(commandName), residentCommand);
+            if (!commandSeg)
+                SetIoErr(err);
+            return commandSeg;
+        }
+
+        if (absolutePath || err == ERROR_OBJECT_IN_USE)
             return BNULL;
 
         /* Search the command in the path */
