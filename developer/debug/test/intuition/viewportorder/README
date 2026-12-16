@@ -1,0 +1,18 @@
+Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+Native Intuition viewport ordering
+==================================
+
+Build with test-intuition-viewportorder or test-intuition-viewportorder-quick.
+The native Intuition test group selects both variants. Run viewportorder on
+a native Amiga display with no other program changing screen depth.
+
+PREY reads the first viewport from GfxBase->ActiView after each of two
+SCREENBEHIND opens. The test checks those pointers before the title closes
+and uses them to set separate palettes after the close. It skips those two
+palette checks if a pointer was wrong, since the title may have been freed.
+
+The hardware Copper list should keep displaying the front screen through
+RethinkDisplay, MrgCop, blanking and restoring the view. A separate View
+using the same prepared viewports should follow its own order. The test
+also moves a screen forward and back and closes the screens.

@@ -9,6 +9,31 @@
 #include "intuition_intern.h"
 
 /* Targets may replace these defaults through build_archspecific. */
+void AddScreenViewPort(struct Screen *screen, struct IntuitionBase *IntuitionBase)
+{
+}
+
+void RemoveScreenViewPort(struct Screen *screen, struct IntuitionBase *IntuitionBase)
+{
+}
+
+/* By default the public viewport list follows display depth. */
+void BuildScreenViewPorts(struct IntuitionBase *IntuitionBase)
+{
+    struct ViewPort **tail = &IntuitionBase->ViewLord.ViewPort;
+    struct Screen *screen;
+
+    for (screen = IntuitionBase->FirstScreen; screen; screen = screen->NextScreen)
+    {
+        if (!(screen->ViewPort.Modes & VP_HIDE))
+        {
+            *tail = &screen->ViewPort;
+            tail = &screen->ViewPort.Next;
+        }
+    }
+    *tail = NULL;
+}
+
 void InitDefaultPreferences(struct Preferences *prefs)
 {
 }

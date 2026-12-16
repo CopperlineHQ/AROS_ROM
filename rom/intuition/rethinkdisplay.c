@@ -63,7 +63,6 @@ void int_RethinkDisplay(struct RethinkDisplayActionMsg *msg,struct IntuitionBase
     struct GfxBase   *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
     struct Screen    *screen;
     struct ViewPort  *viewport;
-    struct ViewPort **viewportptr;
     UWORD             modes;
     LONG              failure = 0;
     ULONG             ilock = 0;
@@ -95,21 +94,9 @@ void int_RethinkDisplay(struct RethinkDisplayActionMsg *msg,struct IntuitionBase
                 screen->ViewPort.Modes |= VP_HIDE;
         }
         */
-        /* Build the list of viewports in the view */
-        DEBUG_RETHINKDISPLAY(dprintf("RethinkDisplay: Building viewports list\n"));
-        viewportptr = &IntuitionBase->ViewLord.ViewPort;
         for (screen = IntuitionBase->FirstScreen; screen; screen = screen->NextScreen)
-        {
             GetPrivScreen(screen)->GammaControl.Active = FALSE;
-
-            if ((screen->ViewPort.Modes & VP_HIDE) == 0)
-            {
-                DEBUG_RETHINKDISPLAY(bug("RethinkDisplay: Adding ViewPort 0x%p for screen 0x%p\n", &screen->ViewPort, screen));
-                *viewportptr = &screen->ViewPort;
-                viewportptr = &screen->ViewPort.Next;
-            }
-        }
-        *viewportptr = NULL;
+        BuildScreenViewPorts(IntuitionBase);
 
         /* Find view mode */
         DEBUG_RETHINKDISPLAY(dprintf("RethinkDisplay: Find view mode\n"));
