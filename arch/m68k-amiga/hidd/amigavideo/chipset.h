@@ -18,11 +18,11 @@ struct pHidd_AmigaGfx_SetSpriteShape;
 #define REZ_PAL_LINES           56
 
 /* Use nominal screen height. Overscan is not supported yet. */
-static inline WORD limitheight(struct amigavideo_staticdata *csd, WORD y, BOOL lace, BOOL maxlimit)
+static inline WORD limitheight(BOOL pal, WORD y, BOOL lace, BOOL maxlimit)
 {
     if (lace)
         y /= 2;
-    if (csd->palmode) {
+    if (pal) {
         if (maxlimit && y > 311)
             y = 311;
         else if (!maxlimit && y > 256)
@@ -55,7 +55,7 @@ void AmigaVideo_ParseCopperlist(struct amigavideo_staticdata *csd, struct amigab
 VOID updatecopper1top(struct amigavideo_staticdata *, struct amigabm_data *);
 VOID setdisplayheight(struct amigavideo_staticdata *, struct amigabm_data *, WORD);
 VOID resetmode(struct amigavideo_staticdata *);
-BOOL setmode(struct amigavideo_staticdata *, struct amigabm_data*);
+BOOL setmode(struct amigavideo_staticdata *, struct amigabm_data *, BOOL);
 BOOL setbitmap(struct amigavideo_staticdata *, struct amigabm_data*);
 VOID initcustom(struct amigavideo_staticdata *);
 

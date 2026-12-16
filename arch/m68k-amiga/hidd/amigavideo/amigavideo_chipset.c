@@ -53,11 +53,18 @@ static BYTE bestbplfetchmode(struct amigabm_data *bm)
     return 0;
 }
 
+/* MrgCop can precede the first display, or prepare a PAL View while
+ * the active display is still NTSC. Match the compositor's PAL choice. */
+static BOOL usespal(struct amigavideo_staticdata *csd, const struct amigabm_data *bm)
+{
+    return csd->palmode || (bm->modeid & MONITOR_ID_MASK) == PAL_MONITOR_ID;
+}
+
 /* the visible height of a screen: at most the nominal display height, and
    never more than its ViewPort */
 VOID setdisplayheight(struct amigavideo_staticdata *csd, struct amigabm_data *bm, WORD y)
 {
-    bm->displayheight = limitheight(csd, y, bm->interlace, FALSE);
+    bm->displayheight = limitheight(usespal(csd, bm), y, bm->interlace, FALSE);
     if (bm->displayheight > bm->viewportheight)
         bm->displayheight = bm->viewportheight;
 }
@@ -371,6 +378,17 @@ static BOOL copperchangedanger(struct amigabm_data *bm)
     return distance < 0 && distance >= -COPPER_CHANGE_GUARD_LINES;
 }
 
+/* The merged field has the same layout as the viewport fragment. Direct
+ * late palette and plane changes to its live data words without replaying
+ * any user instructions that the application may have edited. */
+static void offsetField(struct copper2data *field, SIPTR offset)
+{
+    field->copper2_palette = (APTR)((IPTR)field->copper2_palette + offset);
+    if (field->copper2_palette_aga_lo)
+        field->copper2_palette_aga_lo = (APTR)((IPTR)field->copper2_palette_aga_lo + offset);
+    field->copper2_bpl = (APTR)((IPTR)field->copper2_bpl + offset);
+}
+
 VOID commitcopperchanges(struct amigavideo_staticdata *csd,
                          struct amigabm_data *bm, BOOL wait_for_safe)
 {
@@ -388,6 +406,25 @@ VOID commitcopperchanges(struct amigavideo_staticdata *csd,
             Disable();
         if (!wait_for_safe || !copperchangedanger(bm))
         {
+            struct GfxBase *GfxBase = (APTR)csd->cs_GfxBase;
+            struct View *view = GfxBase->ActiView;
+            SIPTR lof = 0, shf = 0;
+
+            if (topmost && view && bm->bmucl && view->ViewPort == bm->viewport &&
+                bm->bmcl && view->LOFCprList && view->LOFCprList->start == GfxBase->LOFlist &&
+                view->LOFCprList->MaxCount >= bm->bmcl->Count)
+            {
+                lof = (IPTR)GfxBase->LOFlist - (IPTR)bm->bmcl->CopLStart;
+                offsetField(&bm->copld, lof);
+                if (bm->interlace && view->SHFCprList &&
+                    view->SHFCprList->start == GfxBase->SHFlist &&
+                    view->SHFCprList->MaxCount >= bm->bmcl->Count)
+                {
+                    shf = (IPTR)GfxBase->SHFlist - (IPTR)bm->bmcl->CopSStart;
+                    offsetField(&bm->copsd, shf);
+                }
+            }
+
             if (bm->palette_changed)
             {
                 setcoppercolors(csd, bm, bm->palette, topmost);
@@ -405,6 +442,10 @@ VOID commitcopperchanges(struct amigavideo_staticdata *csd,
                 bm->bitmap_changed = FALSE;
             }
 
+            if (lof)
+                offsetField(&bm->copld, -lof);
+            if (shf)
+                offsetField(&bm->copsd, -shf);
             if (wait_for_safe)
                 Enable();
             break;
@@ -443,7 +484,7 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
     xscroll = -x;
 
     yend = y + (bm->displayheight >> bm->interlace);
-    yend = limitheight(csd, yend, FALSE, TRUE);
+    yend = limitheight(usespal(csd, bm), yend, FALSE, TRUE);
     ystart = y - c2d->extralines;
     if (y >= (REZ_Y_MIN + REZ_PAL_LINES) &&
         ystart < (REZ_Y_MIN + REZ_PAL_LINES))
@@ -523,7 +564,7 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
     {
         /* adjust the screen end wait's ... */
         yend = y + (bm->displayheight >> bm->interlace) + yscroll;
-        yend = limitheight(csd, yend, FALSE, TRUE);
+        yend = limitheight(usespal(csd, bm), yend, FALSE, TRUE);
         copptr[2] = (yend << 8) | 0x05;
         if (yend < (REZ_Y_MIN + REZ_PAL_LINES) || ystart >= (REZ_Y_MIN + REZ_PAL_LINES)) {
             copptr[0] = 0x00df;
@@ -801,7 +842,7 @@ BOOL setbitmap(struct amigavideo_staticdata *csd, struct amigabm_data *bm)
         return TRUE;
 }
 
-BOOL setmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm)
+BOOL setmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm, BOOL standalone)
 {
     volatile struct Custom *custom = (struct Custom*)0xdff000;
     struct GfxBase *GfxBase = (APTR)csd->cs_GfxBase;
@@ -870,6 +911,13 @@ BOOL setmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm)
      */
     ddfstop = ddfstrt +
         (((viewwidth + fetchpixels - 1) / fetchpixels) - 1) * fetchspan;
+
+    /* An application can supply a full extra fetch unit for scrolling.
+     * Keep it in the DMA window when it fits. Ending early changes the
+     * Copper slots available to a WAIT at the end of line 255. */
+    if (standalone && bm->width >= viewwidth + fetchpixels &&
+        ddfstop + fetchspan <= 0xd8)
+        ddfstop += fetchspan;
 
     /*
      * The fetched span includes the unit beginning at DDFSTOP.  Keep
