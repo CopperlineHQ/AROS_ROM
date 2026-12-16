@@ -58,14 +58,17 @@ int main(void)
     }
 
     /* Keep the four short-read rounds, then cross multiple DMA ring
-     * boundaries with an ordinary read and a streamed read. */
-    for (round = 0; round < 6; round++)
+     * boundaries with an ordinary read and a streamed read.
+     * Then alternate ordinary reads and streams. A full ring of
+     * prefetched data must not supply the first sector of a new stream. */
+    for (round = 0; round < 10; round++)
         for (entry = 0; entry < sizeof(sectors) / sizeof(sectors[0]); entry++)
         {
             LONG error;
             ULONG sector = sectors[entry];
 
-            ULONG length = round < 4 ? 2 * SECTOR_SIZE : LONG_READ_SIZE;
+            BOOL stream = round == 5 || (round >= 6 && (entry & 1));
+            ULONG length = (round == 4 || round == 5) ? LONG_READ_SIZE : 2 * SECTOR_SIZE;
             struct MinList list;
             struct CDXL node = { 0 };
 
@@ -74,7 +77,7 @@ int main(void)
             io->io_Data = buffer;
             io->io_Offset = sector * SECTOR_SIZE;
             io->io_Length = length;
-            if (round == 5)
+            if (stream)
             {
                 NEWLIST(&list);
                 node.Buffer = (BYTE *)buffer;
@@ -86,7 +89,7 @@ int main(void)
             error = DoIO((struct IORequest *)io);
             reads++;
             if (error || io->io_Actual != length ||
-                (round == 5 && node.Actual != length))
+                (stream && node.Actual != length))
             {
                 bug("CD READAHEAD FAIL: sector %lu error %ld actual %lu\n",
                     sector, error, io->io_Actual);
@@ -110,7 +113,7 @@ int main(void)
                     break;
                 }
             /* Leave unread prefetched sectors in the DMA ring, then seek. */
-            Delay(2);
+            Delay(round < 6 ? 2 : round - 3);
             /* Filesystems poll these between requests. They must not make
              * the driver forget a still-running read-ahead transfer. */
             io->io_Command = CD_CHANGENUM;
