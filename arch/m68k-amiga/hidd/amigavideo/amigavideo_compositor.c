@@ -12,6 +12,7 @@
 #include "amigavideo_hidd.h"
 #include "amigavideo_compositor.h"
 #include "amigavideo_bitmap.h"
+#include "../../graphics/viewport_order.h"
 
 static void DisplayServiceTask(struct IntuitionBase *IntuitionBase)
 {
@@ -377,7 +378,7 @@ void AmigaVideo_Compose(struct amigavideo_staticdata *csd, struct amigavideo_vpd
                is (re)composed whenever any screen changes, and claiming the
                pointer then would take it away from the RTG screen the user
                just brought to the front */
-            if (first && GfxBase->ActiView && GfxBase->ActiView->ViewPort == first)
+            if (first && GfxBase->ActiView && GetDisplayOrder(GfxBase->ActiView, GfxBase).first == first)
                 csd->acb(csd->acbdata, NULL);
         }
     }

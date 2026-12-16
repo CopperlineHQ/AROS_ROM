@@ -14,6 +14,7 @@
 #include <proto/oop.h>
 
 #include "graphics_intern.h"
+#include <graphics_platform.h>
 #include "graphics_driver.h"
 #include "graphics_display.h"
 #include "gfxfuncsupport.h"
@@ -57,12 +58,14 @@
     INTERNALS
 
     HISTORY
+        16-Dec-26 Build driver chains in display order independently of public viewport order.
 
 
 ******************************************************************************/
 {
     AROS_LIBFUNC_INIT
 
+    struct DisplayOrder order = GetDisplayOrder(view, GfxBase);
     struct ViewPort *first, *vp;
     struct HIDD_ViewPortData *vpd;
     struct HIDD_ViewPortData *prev_vpd;
@@ -73,7 +76,7 @@
     /* Build lists of displayed bitmaps, one list per display.
        Lists are embedded in ViewPortExtra.DriverData field. Start of
        the list is the first ViewPort for this display. */
-    for(first = view->ViewPort; first; first = first->Next) {
+    for(first = order.first; first; first = NextDisplayViewPort(&order, first)) {
         /* Ignore hidden ViewPorts */
         if(!(first->Modes & VP_HIDE)) {
 
@@ -93,7 +96,7 @@
 
             /* Now we look down the list for ViewPorts with the same display driver as
                current ViewPort and add them to a list */
-            for(vp = first->Next; vp; vp = vp->Next) {
+            for(vp = NextDisplayViewPort(&order, first); vp; vp = NextDisplayViewPort(&order, vp)) {
                 if(!(vp->Modes & VP_HIDE)) {
 
                     if((struct monitor_driverdata *)GET_VP_DRIVERDATA(vp) == mdd) {

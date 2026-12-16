@@ -4,6 +4,7 @@
 #define GRAPHICS_PLATFORM_H
 
 #include "resident_policy.h"
+#include "viewport_order.h"
 
 static inline BOOL DeferSoftwareDisplay(struct GfxBase *GfxBase)
 {
