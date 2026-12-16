@@ -1061,7 +1061,6 @@ static LONG CD32_CmdReadXL(struct CD32Unit *cu, struct IOStdReq *io,
     cmd[10] = 0x04;
     cmd[11] = 0;
 
-    writew(CD32_PBX_MASK, AKIKO_CDPBX);
     CD32_Led(cu, TRUE);
     CD32_Cmd(cu, cmd_unpause, 1, resp, sizeof(resp));
     err = CD32_Cmd(cu, cmd, sizeof(cmd), resp, sizeof(resp));
@@ -1074,6 +1073,10 @@ static LONG CD32_CmdReadXL(struct CD32Unit *cu, struct IOStdReq *io,
 
     CD32_CompleteSupersededPlay(cu);
 
+    /* The preceding ordinary read can still be filling its last slot.
+     * Rearm the ring only after the new command has taken over, while
+     * sector DMA is disabled. A stale completion would shift every frame. */
+    writew(CD32_PBX_MASK, AKIKO_CDPBX);
     cu->cu_XLProgress = 0;
     cu->cu_ReadXLActive = TRUE;
     CD32_IntEnable(cu, AKIKO_CDINT_PBX);
