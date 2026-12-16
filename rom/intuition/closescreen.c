@@ -292,7 +292,11 @@ static VOID int_closescreen(struct CloseScreenActionMsg *msg,
 
     /* AROS: Send notification */
     if (screen != GetPrivIBase(IntuitionBase)->WorkBench)
+    {
         FireScreenNotifyMessage((IPTR) screen, SNOTIFY_AFTER_CLOSESCREEN, IntuitionBase);
+        if (!IntuitionBase->FirstScreen)
+            RestoreDefaultScreen(IntuitionBase);
+    }
 
     DEBUG_CLOSESCREEN(dprintf("CloseScreen: ok\n"));
 

@@ -55,6 +55,8 @@ static void layout(struct BitMap *actual, struct BitMap *expected)
               "screen preserves plane addresses");
 }
 
+enum { FILL_DEFAULT, FILL_NONE, FILL_HOOK, FILL_UNSPECIFIED };
+
 static void planar(BOOL interleaved, ULONG backfill)
 {
     struct BitMap bitmap, original;
@@ -77,15 +79,15 @@ static void planar(BOOL interleaved, ULONG backfill)
     }
     for (p = 0; p < 8; p++)
         bitmap.Planes[p] = pixels + p * (interleaved ? 40 : 40 * 64);
-    if (backfill)
-        memset(pixels, 0x5a, 40 * 64 * 8);
+    memset(pixels, 0x5a, 40 * 64 * 8);
     original = bitmap;
     screen = OpenScreenTags(NULL, SA_Width, 320, SA_Height, 64,
         SA_Depth, 8, SA_Type, CUSTOMSCREEN, SA_Quiet, TRUE,
         SA_DisplayID, PAL_MONITOR_ID | LORES_KEY, SA_ErrorCode, (IPTR)&error,
         SA_ShowTitle, FALSE, SA_BitMap, (IPTR)&bitmap,
-        SA_BackFill, backfill == 2 ? (IPTR)&backfill_hook :
-            (IPTR)(backfill ? LAYERS_NOBACKFILL : LAYERS_BACKFILL), TAG_DONE);
+        backfill == FILL_UNSPECIFIED ? TAG_IGNORE : SA_BackFill,
+        backfill == FILL_HOOK ? (IPTR)&backfill_hook :
+            (IPTR)(backfill == FILL_NONE ? LAYERS_NOBACKFILL : LAYERS_BACKFILL), TAG_DONE);
     check(screen != NULL, "open caller-owned planar screen");
     if (!screen)
         bug("SCREEN BITMAP: OpenScreen error %lu\n", error);
@@ -96,7 +98,7 @@ static void planar(BOOL interleaved, ULONG backfill)
         layout(screen->ViewPort.RasInfo->BitMap, &original);
         check(memcmp(&bitmap, &original, sizeof(bitmap)) == 0,
               "opening a screen preserves the caller's header");
-        if (backfill)
+        WaitBlit();
         {
             ULONG byte;
             BOOL intact = TRUE;
@@ -104,7 +106,7 @@ static void planar(BOOL interleaved, ULONG backfill)
             for (byte = 0; byte < 40 * 64 * 8; byte++)
                 if (pixels[byte] != 0x5a)
                     intact = FALSE;
-            check(intact, "no-backfill screen preserves preloaded pixels");
+            check(intact, "opening a custom screen preserves preloaded pixels");
         }
         if (screen->RastPort.BitMap->BytesPerRow == original.BytesPerRow)
         {
@@ -135,10 +137,11 @@ static void planar(BOOL interleaved, ULONG backfill)
 
 int main(void)
 {
-    planar(FALSE, 0);
-    planar(TRUE, 0);
-    planar(TRUE, 1);
-    planar(TRUE, 2);
+    planar(FALSE, FILL_DEFAULT);
+    planar(TRUE, FILL_DEFAULT);
+    planar(TRUE, FILL_NONE);
+    planar(TRUE, FILL_HOOK);
+    planar(FALSE, FILL_UNSPECIFIED);
     bug("SCREEN BITMAP TEST: %lu/%lu pass, %lu failures\n",
         checks - failures, checks, failures);
     return failures ? 20 : 0;

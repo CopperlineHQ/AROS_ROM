@@ -1094,6 +1094,8 @@ extern void LoadDefaultPreferences(struct IntuitionBase * IntuitionBase);
 struct ExtSprite;
 extern void AddScreenViewPort(struct Screen *screen, struct IntuitionBase *IntuitionBase);
 extern void RemoveScreenViewPort(struct Screen *screen, struct IntuitionBase *IntuitionBase);
+extern BOOL ClearScreenOnOpen(const struct NewScreen *screen);
+extern void RestoreDefaultScreen(struct IntuitionBase *IntuitionBase);
 extern void BuildScreenViewPorts(struct IntuitionBase *IntuitionBase);
 extern void InitDefaultPreferences(struct Preferences *prefs);
 extern ULONG FindLegacyScreenMode(const struct NewScreen *screen,
