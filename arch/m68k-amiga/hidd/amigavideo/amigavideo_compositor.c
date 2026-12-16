@@ -337,20 +337,30 @@ void AmigaVideo_Compose(struct amigavideo_staticdata *csd, struct amigavideo_vpd
         struct copper2data *clfirst = (struct copper2data *)GetHead(&csd->c2fragments);
         bmdatprev = BMDATFROMCOPLD(clfirst);
 
-        /* make sure GfxBase points to the first copperlist in the chain ...*/
-        GfxBase->LOFlist = bmdatprev->bmcl->CopLStart;
+        struct View *view = GfxBase->ActiView;
 
-        /* set GfxBase Modes to its bcplcon0 value */
-        GfxBase->Modes = clfirst->copper2_scroll[3];
-        D(bug("[AmigaVideo:Compositor] %s: Gfxbase->Modes = %04x\n", __func__, GfxBase->Modes);)
-
-        if (IsListEmpty(&csd->c2ifragments))
-            GfxBase->SHFlist = bmdatprev->bmcl->CopLStart;
+        /* An application may have edited the merged fields since MrgCop.
+         * Select those directly, without overwriting the caller's moves. */
+        if (view && first && view->ViewPort == first && !first->Next &&
+            first->UCopIns && view->LOFCprList && view->LOFCprList->start)
+        {
+            GfxBase->LOFlist = view->LOFCprList->start;
+            GfxBase->SHFlist = view->SHFCprList ? view->SHFCprList->start : GfxBase->LOFlist;
+        }
         else
         {
-            bmdatprev = BMDATFROMCOPSD(GetHead(&csd->c2ifragments));
-            GfxBase->SHFlist = bmdatprev->bmcl->CopSStart;
+            GfxBase->LOFlist = bmdatprev->bmcl->CopLStart;
+            if (IsListEmpty(&csd->c2ifragments))
+                GfxBase->SHFlist = GfxBase->LOFlist;
+            else
+            {
+                bmdatprev = BMDATFROMCOPSD(GetHead(&csd->c2ifragments));
+                GfxBase->SHFlist = bmdatprev->bmcl->CopSStart;
+            }
         }
+
+        GfxBase->Modes = clfirst->copper2_scroll[3];
+        D(bug("[AmigaVideo:Compositor] %s: Gfxbase->Modes = %04x\n", __func__, GfxBase->Modes);)
 
         custom->dmacon = 0x8100;
 

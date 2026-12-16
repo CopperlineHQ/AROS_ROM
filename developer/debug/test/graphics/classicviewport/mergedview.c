@@ -1,0 +1,182 @@
+/* Copyright (C) 2026, The AROS Development Team. All rights reserved. */
+
+#include <aros/debug.h>
+#include <exec/memory.h>
+#include <graphics/copper.h>
+#include <graphics/gfxbase.h>
+#include <graphics/modeid.h>
+#include <proto/exec.h>
+#include <proto/graphics.h>
+#include <string.h>
+
+static ULONG failures;
+
+static void check(BOOL okay, CONST_STRPTR what)
+{
+    if (!okay)
+    {
+        bug("MERGED VIEW FAIL: %s\n", what);
+        failures++;
+    }
+}
+
+/* Applications can edit the merged Copper program before its first display.
+ * Litil Divil locates its own moves after a late WAIT this way. */
+static UWORD *find_move(struct cprlist *list, UWORD reg, UWORD value)
+{
+    UWORD *p;
+    WORD i;
+
+    if (!list || !list->start || !(TypeOfMem(list->start) & MEMF_CHIP))
+        return NULL;
+    for (i = 0, p = list->start; i < list->MaxCount; ++i, p += 2)
+    {
+        if (p[0] == 0xffff && p[1] == 0xfffe)
+            break;
+        if (p[0] == reg && p[1] == value)
+            return p;
+    }
+    return NULL;
+}
+
+/* A 352-pixel row leaves one more 32-bit fetch after the 320 visible
+ * pixels. The last fetch must occupy the end of the line before a late
+ * Copper WAIT wraps the vertical counter. */
+static BOOL full_row(struct cprlist *list)
+{
+    UWORD *p = list->start;
+    WORD i;
+    UWORD start = 0, stop = 0, window = 0, modulo = 0xffff;
+
+    for (i = 0; i < list->MaxCount; ++i, p += 2)
+    {
+        if (p[0] == 0xffff && p[1] == 0xfffe)
+            break;
+        switch (p[0])
+        {
+            case 0x008e: window = p[1]; break;
+            case 0x0092: start = p[1]; break;
+            case 0x0094: stop = p[1]; break;
+            case 0x0108: modulo = p[1]; break;
+        }
+    }
+    bug("MERGED VIEW: window %lx, fetch %lx..%lx, modulo %ld\n",
+        (ULONG)window, (ULONG)start, (ULONG)stop, (LONG)modulo);
+    return window == 0x2c81 && start == 0x38 && stop == 0xd8 && modulo == 0;
+}
+
+static void merged_view(BOOL lace)
+{
+    struct View view, *saved = GfxBase->ActiView;
+    struct ViewPort vp;
+    struct RasInfo ri = {0};
+    struct BitMap bitmap;
+    struct UCopList *user;
+    UWORD *marker, *shortMarker;
+    BOOL wide = !lace && (GfxBase->ChipRevBits0 & GFXF_AA_LISA);
+    WORD width = wide ? 352 : 320;
+    WORD height = 256;
+
+    InitView(&view);
+    InitVPort(&vp);
+    view.ViewPort = &vp;
+    view.Modes = vp.Modes = lace ? LACE : 0;
+    vp.DWidth = 320;
+    vp.DHeight = lace ? 2 * height : height;
+    vp.RasInfo = &ri;
+    ri.BitMap = &bitmap;
+    InitBitMap(&bitmap, 1, width, vp.DHeight);
+    bitmap.Planes[0] = AllocRaster(width, vp.DHeight);
+    vp.ColorMap = GetColorMap(32);
+    user = AllocMem(sizeof(*user), MEMF_PUBLIC | MEMF_CLEAR);
+    if (!bitmap.Planes[0] || !vp.ColorMap || !user || !UCopperListInit(user, 4))
+    {
+        check(FALSE, "allocate classic view");
+        goto done;
+    }
+    vp.ColorMap->VPModeID = PAL_MONITOR_ID | vp.Modes;
+    vp.ColorMap->NormalDisplayInfo = FindDisplayInfo(vp.ColorMap->VPModeID);
+    memset(bitmap.Planes[0], 0, RASSIZE(width, vp.DHeight));
+    CWait(user, height - 2, 0x32);
+    CBump(user);
+    CMove(user, (APTR)0xdff1fe, 0x1234);
+    CBump(user);
+    CWait(user, 10000, 0xff);
+    CBump(user);
+    vp.UCopIns = user;
+    if (MakeVPort(&view, &vp) || MrgCop(&view))
+    {
+        check(FALSE, "prepare classic view");
+        goto done;
+    }
+    /* Merging the same source twice must not lose the old buffers. */
+    if (view.LOFCprList)
+    {
+        ULONG before;
+        BOOL stable;
+
+        Forbid();
+        before = AvailMem(MEMF_CHIP);
+        stable = !MrgCop(&view) && AvailMem(MEMF_CHIP) >= before;
+        Permit();
+        check(stable, "repeated merge retains available Chip RAM");
+    }
+    marker = find_move(view.LOFCprList, 0x01fe, 0x1234);
+    shortMarker = find_move(view.SHFCprList, 0x01fe, 0x1234);
+    check(marker != NULL, "merged long field contains user move before LoadView");
+    check(lace ? shortMarker != NULL : !view.SHFCprList, "merged short field matches interlace");
+    if (marker && (!lace || shortMarker))
+    {
+        if (wide)
+            check(full_row(view.LOFCprList), "wide AGA row fetches through the last slot");
+        marker[1] = 0x4321;
+        if (shortMarker)
+            shortMarker[1] = 0x5678;
+        LoadView(&view);
+        WaitTOF();
+        WaitTOF();
+        check(GfxBase->LOFlist == view.LOFCprList->start && marker[1] == 0x4321,
+              "long field displays the caller's edit");
+        check(lace ? GfxBase->SHFlist == view.SHFCprList->start && shortMarker[1] == 0x5678
+                   : GfxBase->SHFlist == GfxBase->LOFlist, "short field preserves edits");
+        SetRGB4(&vp, 1, 0x0a, 0x05, 0x0f);
+        WaitTOF();
+        WaitTOF();
+        check(find_move(view.LOFCprList, 0x0182, 0x0a5f) &&
+              (!lace || find_move(view.SHFCprList, 0x0182, 0x0a5f)),
+              "palette changes reach the displayed fields");
+        check(marker[1] == 0x4321, "palette change leaves the user move intact");
+        check(!MrgCop(&view) && find_move(view.LOFCprList, 0x0182, 0x0a5f),
+              "merging the displayed view preserves its current palette");
+        LoadView(saved);
+        WaitTOF();
+        WaitTOF();
+    }
+done:
+    if (vp.DspIns)
+        FreeVPortCopLists(&vp);
+    else if (user)
+    {
+        FreeCopList(user->FirstCopList);
+        FreeMem(user, sizeof(*user));
+    }
+    /* FreeVPortCopLists owns the source, FreeCprList owns the result. */
+    if (view.LOFCprList)
+        check(find_move(view.LOFCprList, 0x01fe, 0x1234) != NULL,
+              "merged program survives freeing the viewport");
+    FreeCprList(view.LOFCprList);
+    FreeCprList(view.SHFCprList);
+    if (vp.ColorMap)
+        FreeColorMap(vp.ColorMap);
+    if (bitmap.Planes[0])
+        FreeRaster(bitmap.Planes[0], width, vp.DHeight);
+}
+
+int main(void)
+{
+    SetChipRev(SETCHIPREV_AA);
+    merged_view(FALSE);
+    merged_view(TRUE);
+    bug("MERGED VIEW TEST: %lu failures\n", failures);
+    return failures ? 20 : 0;
+}

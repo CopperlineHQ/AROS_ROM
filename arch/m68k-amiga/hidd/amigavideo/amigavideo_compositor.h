@@ -28,6 +28,8 @@ void AmigaVideo_PositionBitmap(struct amigavideo_staticdata *csd, struct amigabm
                                 LONG x, LONG y);
 
 void AmigaVideo_FlushRetiredDspIns(struct amigavideo_staticdata *csd);
+ULONG AmigaVideo_MergeView(struct amigavideo_staticdata *csd, struct View *view,
+                          struct amigavideo_vpdata *avpd);
 ULONG AmigaVideo_PrepareViewPort(struct amigavideo_staticdata *csd,
     struct amigavideo_vpdata *avpd, struct amigabm_data *bmdata,
     struct ViewPort *vp, const struct View *view, BOOL classic);

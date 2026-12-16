@@ -7,6 +7,6 @@ USER_LDFLAGS := -static
 #MM test-graphics-classicviewport : includes linklibs
 
 %build_progs mmake=test-graphics-classicviewport \
-    files=classicviewport targetdir=$(AROS_TESTS)/graphics/classicviewport
+    files="classicviewport mergedview" targetdir=$(AROS_TESTS)/graphics/classicviewport
 
 %common
