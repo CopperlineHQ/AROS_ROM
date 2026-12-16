@@ -79,6 +79,7 @@ int main(void)
     struct ViewPort *first, *second;
     struct View *view;
     ULONG rgb[3];
+    BOOL startedEmpty = IntuitionBase->FirstScreen == NULL;
 
     title = open_screen(FALSE);
     check(title && displayed(title), "display title");
@@ -134,6 +135,23 @@ int main(void)
     check(CloseScreen(two), "close second screen");
     two = NULL;
     check(view->ViewPort == &one->ViewPort && displayed(one), "remaining viewport");
+
+    if (startedEmpty)
+    {
+        struct Screen *wb;
+
+        /* Quiet CD boot starts without a desktop. The last CloseScreen
+         * must restore one before the next command walks FirstScreen. */
+        check(one->NextScreen == NULL, "no desktop while a custom screen remains");
+        check(CloseScreen(one), "close last custom screen");
+        one = NULL;
+        wb = IntuitionBase->FirstScreen;
+        check(wb && (wb->Flags & SCREENTYPE) == WBENCHSCREEN && displayed(wb),
+              "last custom screen restores Workbench");
+        if (wb && (wb->Flags & SCREENTYPE) == WBENCHSCREEN)
+            check(CloseWorkBench() && !IntuitionBase->FirstScreen,
+                  "explicit Workbench close leaves the screen list empty");
+    }
 
 done:
     if (two) CloseScreen(two);

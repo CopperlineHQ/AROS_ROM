@@ -127,6 +127,68 @@ static BOOL test_aga_blank(const struct CopList *list)
     return active > 0 && blank == 0;
 }
 
+/* A wide, left-shifted six-plane selector like Emerald Mines. Check the
+ * actual DMA window and the distance between successive bitmap rows. */
+static BOOL test_aga_scroll(void)
+{
+    struct NewScreen ns = {0};
+    struct Screen *screen;
+    struct CopList *list;
+    WORD i, modulo = -1, evenModulo = -1, fmode = -1;
+    UWORD start = 0, stop = 0;
+    BOOL ok;
+    struct BitMap bitmap;
+    UBYTE *planes;
+    ULONG planeSize;
+
+    InitBitMap(&bitmap, 6, 384, 240);
+    planeSize = bitmap.BytesPerRow * bitmap.Rows;
+    planes = AllocMem(bitmap.Depth * planeSize, MEMF_CHIP | MEMF_CLEAR);
+    if (!planes)
+        return FALSE;
+    for (i = 0; i < bitmap.Depth; ++i)
+        bitmap.Planes[i] = planes + i * planeSize;
+    ns.CustomBitMap = &bitmap;
+    ns.Type = CUSTOMSCREEN | CUSTOMBITMAP | SCREENQUIET;
+    ns.LeftEdge = -9;
+    ns.TopEdge = 21;
+    ns.Width = 384;
+    ns.Height = 240;
+    ns.Depth = 6;
+    ns.ViewModes = EXTRA_HALFBRITE;
+    screen = OpenScreen(&ns);
+    if (!screen)
+    {
+        FreeMem(planes, bitmap.Depth * planeSize);
+        return FALSE;
+    }
+    ok = !MakeScreen(screen) && !RethinkDisplay();
+    WaitTOF();
+    WaitTOF();
+    list = screen->ViewPort.DspIns;
+    if (list && list->CopLStart && list->Count <= list->MaxCount)
+        for (i = 0; i < list->Count; ++i)
+        {
+            UWORD *move = &list->CopLStart[2 * i];
+            switch (move[0])
+            {
+                case 0x0092: start = move[1]; break;
+                case 0x0094: stop = move[1]; break;
+                case 0x0108: modulo = (WORD)move[1]; break;
+                case 0x010a: evenModulo = (WORD)move[1]; break;
+                case 0x01fc: fmode = move[1] & 3; break;
+            }
+        }
+    bug("COPPER STORAGE: scrolled AGA fetch %lx..%lx, modulo %ld, FMODE %ld\n",
+        (ULONG)start, (ULONG)stop, (LONG)modulo, (LONG)fmode);
+    ok = ok && screen->LeftEdge == -9 && fmode == 3 && start >= 0x18 &&
+         stop <= 0xd8 && stop >= start + 5 * 32 && modulo == evenModulo &&
+         (stop - start + 32) / 4 + modulo == screen->RastPort.BitMap->BytesPerRow;
+    CloseScreen(screen);
+    FreeMem(planes, bitmap.Depth * planeSize);
+    return ok;
+}
+
 static BOOL test_aga_screen(void)
 {
     struct Screen *screen;
@@ -167,9 +229,13 @@ int main(int argc, char **argv)
     BOOL plain = screen_test(FALSE, user_list);
     BOOL lace = screen_test(TRUE, user_list);
     BOOL aga_ok = !aga || test_aga_screen();
+    BOOL scroll_ok = !aga || test_aga_scroll();
 
     bug("COPPER STORAGE TEST: progressive %ld, interlaced %ld\n", (LONG)plain, (LONG)lace);
     if (aga)
+    {
         bug("COPPER STORAGE TEST: AGA palette and blank view %s\n", aga_ok ? "PASS" : "FAIL");
-    return plain && lace && aga_ok ? RETURN_OK : RETURN_FAIL;
+        bug("COPPER STORAGE TEST: AGA scrolling %s\n", scroll_ok ? "PASS" : "FAIL");
+    }
+    return plain && lace && aga_ok && scroll_ok ? RETURN_OK : RETURN_FAIL;
 }

@@ -2327,7 +2327,7 @@ static const char THIS_FILE[] = __FILE__;
             /* An installed backfill hook owns the background, including a
              * no-op hook used to retain a preloaded custom bitmap. SetRast
              * bypasses that hook and would erase the caller's picture. */
-            if (layer_info_hook == LAYERS_BACKFILL)
+            if (layer_info_hook == LAYERS_BACKFILL && ClearScreenOnOpen(&ns))
                 SetRast(&screen->Screen.RastPort, screen->Pens[BACKGROUNDPEN]);
 
             D(bug("SetRast() called\n"));

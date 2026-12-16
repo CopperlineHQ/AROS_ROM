@@ -14,6 +14,7 @@ the complete layout when refreshing Screen.BitMap_OBSOLETE. In particular,
 an interleaved bitmap advances by 320 bytes per row, not the 40 bytes derived
 from its 320-pixel width.
 
-Preloaded pixels must also survive opening a screen with LAYERS_NOBACKFILL
-or a custom no-op SA_BackFill hook, as used by PicBoot. The normal default
-background clearing path is exercised separately.
+Check that opening a screen preserves the supplied pixels with the default
+layer backfill, with SA_BackFill omitted, with LAYERS_NOBACKFILL and with a
+custom no-op hook. Emerald Mines supplies the first selector background in
+the bitmap itself. PicBoot installs a no-op hook.
