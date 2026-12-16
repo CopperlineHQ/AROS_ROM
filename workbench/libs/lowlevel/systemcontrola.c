@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2025, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc:
 */
@@ -87,29 +87,23 @@ static BOOL SetInputState(BOOL stop, struct LowLevelBase *LowLevelBase)
         Each tag corresponds to a particular system feature or behaviour
         that may be disabled, enabled, or queried.
 
-        This call is advisory and may not be implemented fully on all
-        systems.  Unsupported tags are ignored.
+        Recognized tags include:
 
-        Recognized tags (as defined in <libraries/lowlevel.h>):
+            SCON_TakeOverSys (BOOL)
+                Forbid task switching or permit it again.
 
-            SCON_AllowIRQ (ULONG)
-                If set to FALSE, prevents lowlevel.library from generating
-                certain input interrupts.  Default is TRUE.
+            SCON_KillReq (BOOL)
+                Suppress or restore requesters for the current process.
 
-            SCON_StopTaskSwitch (ULONG)
-                When set to TRUE, temporarily halts task switching,
-                effectively freezing multitasking.  This should be used
-                with great caution and released as soon as possible.
+            SCON_StopInput (BOOL)
+                Stop or restart input processing.
 
-            SCON_StopKeyRepeat (ULONG)
-                If set to TRUE, disables key auto-repeat from the input.device.
+            SCON_AddCreateKeys (ULONG)
+                Request RAWKEY events for controller changes on the
+                specified port. Support depends on the platform.
 
-            SCON_EnableECSKeys (ULONG)
-                Enables extended keyboard keys on some hardware (e.g., F11/F12).
-
-            SCON_RequestExclusive (ULONG)
-                Requests exclusive access to input devices such as keyboard
-                and mouse, preventing other applications from receiving events.
+            SCON_RemCreateKeys (ULONG)
+                Remove a matching request for that port.
 
     INPUTS
         tags - Pointer to a TagItem list specifying the system control
@@ -117,10 +111,7 @@ static BOOL SetInputState(BOOL stop, struct LowLevelBase *LowLevelBase)
                does nothing and returns 0.
 
     RESULT
-        Returns a bitmask of results depending on the requested operations.
-        The exact meaning of returned bits is implementation-dependent.
-        Typically, a non-zero value indicates success or the current state
-        of queried controls.
+        Zero on success, otherwise the last tag that failed.
 
     BUGS
         This function's implementation is incomplete and not all control
@@ -139,7 +130,7 @@ static BOOL SetInputState(BOOL stop, struct LowLevelBase *LowLevelBase)
 {
     AROS_LIBFUNC_INIT
 
-    struct TagItem *tag, *tagp = tags;;
+    struct TagItem *tag, *tagp = tags;
     Tag failtag = 0;
 
     D(bug("[lowlevel] %s()\n", __func__);)
@@ -171,8 +162,13 @@ static BOOL SetInputState(BOOL stop, struct LowLevelBase *LowLevelBase)
                     failtag = tag->ti_Tag;
                 break;
 
-        case SCON_CDReboot:
+        case SCON_AddCreateKeys:
         case SCON_RemCreateKeys:
+                if (!llCreateKeys(LowLevelBase, tag->ti_Data, tag->ti_Tag == SCON_AddCreateKeys))
+                    failtag = tag->ti_Tag;
+                break;
+
+        case SCON_CDReboot:
         default:
                 D(bug("%s: Tag SCON_Dummy+%d, Data %p\n", __func__, tag->ti_Tag - SCON_Dummy, (APTR)tag->ti_Data));
                 failtag = tag->ti_Tag;

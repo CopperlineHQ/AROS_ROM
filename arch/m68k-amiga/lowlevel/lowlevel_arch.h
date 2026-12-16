@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 2020, The AROS Development Team. All rights reserved.
+    Copyright (C) 2020-2026, The AROS Development Team. All rights reserved.
 
     Desc: m68k arch specific private data for lowlevel library
 */
@@ -20,4 +20,5 @@ struct llArchData
     struct Library              *llad_PotgoBase;
     struct llCIATimer           llad_CIA;
     WORD                        llad_EClockMult;
+    struct CreateKeys          *llad_Keys;
 };
