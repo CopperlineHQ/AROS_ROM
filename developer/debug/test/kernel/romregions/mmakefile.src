@@ -1,0 +1,12 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+USER_LDFLAGS := -static
+USER_INCLUDES := -I$(SRCDIR)/arch/$(AROS_TARGET_CPU)-$(AROS_TARGET_ARCH)/boot
+
+#MM test-kernel-romregions : includes linklibs
+
+%build_progs mmake=test-kernel-romregions \
+    files=romregions targetdir=$(AROS_TESTS)/kernel
+
+%common
