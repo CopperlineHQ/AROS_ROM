@@ -1,0 +1,30 @@
+Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+Native CD32 loader workspace regressions
+========================================
+
+Build with test-dos-commandguard or test-dos-commandguard-quick. The native
+DOS component group selects both variants.
+
+Run guardtest on a freshly booted 2 MiB Amiga. Optional arguments identify
+the original Kingpin loader and Total Carnage CD.AM. A dash as the first
+argument skips the Kingpin fixture. No game code is executed.
+
+    guardtest CD0:KingpinLoader CD0:CD.AM
+    guardtest - CD0:CD.AM
+
+Use local copies from the original discs. The tested files have these
+SHA-256 hashes.
+
+    807084ccddf8b47718a8979e2f062ad10ea38d2bc1d3eb181fc46a50ba699a2f  KingpinLoader
+    14676fac4ace575b7cb10e4f9914e6128dac547901dca8c45977dd5906814cb1  CD.AM
+
+The tests exercise adjacent Kingpin reservations, allocation conflicts,
+retries, stack isolation and cleanup. The Total Carnage fixture checks
+recognition after relocation, a changed executable, allocation failure,
+the enlarged Chip RAM buffer and preservation of its contents on retry.
+Without the second argument, guardtest skips the Total Carnage checks.
+
+For an end-to-end check, boot the unmodified Total Carnage CD32 disc, start
+a game and let it reach Game Over. Verify the high scores give way to the
+title screen, then start a second game and repeat the transition.

@@ -1,9 +1,9 @@
 /*
     Copyright (C) 2026, The AROS Development Team. All rights reserved.
 
-    Kingpin CD32 (European release) uses undeclared storage beyond its
-    loader and packed data. Claim those bytes before the respective writes.
-    Never change the executable, the caller's stack size or Exec's allocator.
+    Native compatibility for CD32 loaders with undeclared workspace.
+    Kingpin claims adjacent scratch storage. Total Carnage needs a larger
+    sample buffer and one relocated reference to its replacement segment.
 */
 
 #include <exec/memory.h>
@@ -113,8 +113,89 @@ static APTR guardedStack(UBYTE *code, ULONG stacksize)
     return ml->ml_ME[STACK].me_Addr;
 }
 
+/* Total Carnage's CD.AM places its level samples past its final BSS.
+ * Its first level needs 477060 bytes including decoded samples. */
+#define CARNAGE_BUFFER 480000
+
+static BOOL prepareCarnageSamples(BPTR seg)
+{
+    static const ULONG sizes[] = { 2824, 112, 437400, 512, 460000 };
+    /* CD.AM's RELOC32 entries in code order, with target hunk indices.
+     * Undo relocation only for the FNV-1a hash of the whole code hunk. */
+    static const struct { UWORD offset, target; } relocations[] = {
+        { 0x000e, 2 }, { 0x0014, 2 }, { 0x001a, 2 }, { 0x001e, 2 },
+        { 0x0024, 4 }, { 0x0028, 2 }, { 0x0032, 1 }, { 0x0044, 2 },
+        { 0x004a, 1 }, { 0x006c, 2 }, { 0x0074, 2 }, { 0x0082, 0 },
+        { 0x0094, 1 }, { 0x009a, 2 }, { 0x00a4, 0 }, { 0x00b0, 2 },
+        { 0x00ba, 0 }, { 0x00c8, 2 }, { 0x00ce, 2 }, { 0x00e0, 2 },
+        { 0x00ee, 2 }, { 0x00f4, 2 }, { 0x00fa, 2 }, { 0x0100, 2 },
+        { 0x0106, 0 }, { 0x010c, 1 }, { 0x0112, 1 }, { 0x011c, 2 },
+        { 0x0122, 1 }, { 0x0136, 2 }, { 0x0140, 2 }, { 0x014a, 2 },
+        { 0x0158, 2 }, { 0x0162, 2 }, { 0x016c, 2 }, { 0x017a, 2 },
+        { 0x018a, 2 }, { 0x019e, 2 }, { 0x01b4, 2 }, { 0x01c4, 2 },
+        { 0x01d8, 2 }, { 0x01ee, 2 }, { 0x0202, 2 }, { 0x0252, 2 },
+        { 0x025e, 2 }, { 0x0272, 2 }, { 0x0286, 2 }, { 0x029a, 2 },
+        { 0x02ae, 1 }, { 0x02f2, 0 }, { 0x0398, 0 }, { 0x039e, 0 },
+        { 0x0a32, 2 }, { 0x0a38, 2 }, { 0x0a3e, 2 }, { 0x0a44, 2 },
+        { 0x0a4a, 2 }, { 0x0a50, 2 }, { 0x0a5a, 2 }, { 0x0a68, 2 },
+        { 0x0a72, 2 }, { 0x0a7c, 2 }, { 0x0a88, 2 }, { 0x0a98, 2 },
+        { 0x0aa6, 2 }, { 0x0aac, 2 }, { 0x0ab2, 2 }, { 0x0abc, 2 },
+        { 0x0ac6, 2 }, { 0x0acc, 2 }, { 0x0ad6, 2 }, { 0x0ade, 2 },
+        { 0x0aee, 2 }
+    };
+    BPTR hunks[sizeof(sizes) / sizeof(sizes[0])], current = seg;
+    UBYTE *code = AROS_SEG_DATA(seg);
+    ULONG i, offset = 0, hash = 2166136261UL;
+
+    /* Resident entry stubs need not have an allocation prefix. */
+    if (!AROS_SEG_NEXT(seg) || *(const UWORD *)code != 0x48e7)
+        return TRUE;
+    for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++)
+    {
+        if (!current || AROS_SEG_DATALEN(current) != sizes[i])
+            return TRUE;
+        hunks[i] = current;
+        current = AROS_SEG_NEXT(current);
+    }
+    if (current || *(const ULONG *)(code + 0x24) != (IPTR)AROS_SEG_DATA(hunks[4]))
+        return TRUE;
+
+    for (i = 0; i < sizeof(relocations) / sizeof(relocations[0]); i++)
+    {
+        ULONG value;
+        int shift;
+        while (offset < relocations[i].offset)
+            hash = (hash ^ code[offset++]) * 16777619UL;
+        value = *(const ULONG *)(code + offset) -
+            (IPTR)AROS_SEG_DATA(hunks[relocations[i].target]);
+        for (shift = 24; shift >= 0; shift -= 8)
+            hash = (hash ^ (UBYTE)(value >> shift)) * 16777619UL;
+        offset += 4;
+    }
+    while (offset < sizes[0])
+        hash = (hash ^ code[offset++]) * 16777619UL;
+    if (hash == 0x14b36f1d)
+    {
+        struct AROSSegment *replacement = AllocMem(
+            AROS_SEG_MEMSIZE4LEN(CARNAGE_BUFFER), MEMF_CHIP | MEMF_CLEAR);
+        if (!replacement)
+            return FALSE;
+        replacement->seg_Size = AROS_SEG_MEMSIZE4LEN(CARNAGE_BUFFER);
+        CopyMem(AROS_SEG_DATA(hunks[4]), replacement->seg_Data, sizes[4]);
+        /* Update the only reference to the final hunk. UnLoadSeg owns
+         * the replacement and its new size prevents repeat resizing. */
+        *(ULONG *)(code + 0x24) = (IPTR)replacement->seg_Data;
+        AROS_SEG_NEXT(hunks[3]) = AROS_SEG_TOBPTR(replacement);
+        CacheClearU();
+        FreeMem(AROS_SEG_BASE(hunks[4]), AROS_SEG_SIZE(hunks[4]));
+    }
+    return TRUE;
+}
+
 APTR dos_AllocCommandStack(BPTR segList, ULONG stacksize)
 {
+    if (!prepareCarnageSamples(segList))
+        return NULL;
     if (!isKingpin(segList))
         return AllocMem(stacksize, MEMF_ANY);
 
