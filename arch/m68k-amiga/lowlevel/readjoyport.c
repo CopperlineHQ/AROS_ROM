@@ -203,9 +203,16 @@ ULONG llPortOpen(struct LowLevelBase *LowLevelBase, int port, UWORD *bits)
         if (potres != potbits) {
             D(bug("%s: Can't allocate PotGo bits 0x%04x\n", __func__));
 
-            FreePotBits(potres);
-            type = JP_TYPE_NOTAVAIL;
-            PotgoBase = NULL;
+            if (potres)
+                FreePotBits(potres);
+            /* Native mouse input reserves all of port 0 even with a
+             * pad connected. Keep autosensing it, but never release the
+             * mouse driver's reservation when the sample is complete. */
+            if (port != 0 || potres) {
+                *bits = 0;
+                return JP_TYPE_UNKNOWN;
+            }
+            potbits = 0;
         } else {
             /* Mouse buttons require both potentiometer lines as inputs;
              * pads need Pin 5 driven high to load their serial state. */
@@ -232,7 +239,8 @@ ULONG llPortOpen(struct LowLevelBase *LowLevelBase, int port, UWORD *bits)
         type = llPollGameCtrl(port);
         if (type == 0)
             type = JP_TYPE_JOYSTK;
-        LowLevelBase->ll_Arch.llad_PortType[port] = type & JP_TYPE_MASK;
+        type &= JP_TYPE_MASK;
+        LowLevelBase->ll_Arch.llad_PortType[port] = type;
         D(bug("%s: Autosense: 0x%08x\n", __func__, LowLevelBase->ll_Arch.llad_PortType[port]));
     }
 
@@ -246,6 +254,9 @@ static VOID llPortClose(struct LowLevelBase *LowLevelBase, int port, UWORD potbi
 
     if (potbits) {
         FreePotBits(potbits);
+    } else if (port == 0) {
+        /* Restore the resource's output latch after a shared pad read. */
+        WritePotgo(0, 0);
     }
 }
 
@@ -262,6 +273,10 @@ AROS_LH1(ULONG, ReadJoyPort,
       ULONG state, type;
       UWORD potbits;
 
+      /* Do not interleave application reads with the VBlank pad clock. */
+      BOOL polling = LowLevelBase->ll_Arch.llad_Keys != NULL;
+      if (polling)
+          Disable();
       type = llPortOpen(LowLevelBase, port, &potbits);
       switch (type) {
       case JP_TYPE_GAMECTLR:
@@ -278,6 +293,8 @@ AROS_LH1(ULONG, ReadJoyPort,
           break;
       }
       llPortClose(LowLevelBase, port, potbits);
+      if (polling)
+          Enable();
 
       return state;
   }

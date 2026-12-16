@@ -109,12 +109,9 @@ BOOL LowLevelInputInit(LIBBASETYPEPTR LowLevelBase)
                      * waits on this port and needs the signal to get back out
                      * of WaitIO() again.
                      *
-                     * That reply is the last thing the port ever sees: the
-                     * handler stays registered for as long as we are here and
-                     * CloseDevice() does not go through the port. So give the
-                     * signal back now, and say the port no longer wants one -
-                     * left asking, it would name a bit that is gone and a task
-                     * that only happened to be the one to open us.
+                     * No further synchronous requests use this port.
+                     * Return the opening task's signal before any platform
+                     * reuses the request for asynchronous input events.
                      */
                     FreeSignal(LowLevelBase->ll_InputMP->mp_SigBit);
                     LowLevelBase->ll_InputMP->mp_SigBit = -1;
