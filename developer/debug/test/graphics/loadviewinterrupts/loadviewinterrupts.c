@@ -3,6 +3,7 @@
 #include <aros/debug.h>
 #include <graphics/gfxbase.h>
 #include <hardware/custom.h>
+#include <hardware/dmabits.h>
 #include <hardware/intbits.h>
 #include <proto/exec.h>
 #include <proto/graphics.h>
@@ -18,6 +19,23 @@ static void check(BOOL okay, CONST_STRPTR text)
         failures++;
         bug("LOADVIEW INTERRUPTS FAIL: %s\n", text);
     }
+}
+
+/* Hardware takeover programs can load a zeroed View before installing
+ * their own Copper list. Check the return state and the next two fields. */
+static void blank_dma(struct View *view, UWORD raster)
+{
+    volatile struct Custom *custom = (APTR)0xdff000;
+
+    custom->dmacon = raster ? DMAF_SETCLR | DMAF_RASTER : DMAF_RASTER;
+    LoadView(view);
+    check((custom->dmaconr & DMAF_RASTER) == raster,
+          view ? "empty view preserves raster DMA" : "NULL preserves raster DMA");
+    WaitTOF();
+    WaitTOF();
+    check((custom->dmaconr & DMAF_RASTER) == raster,
+          view ? "empty view keeps raster DMA across fields" :
+                 "NULL keeps raster DMA across fields");
 }
 
 static void repeated_null(BOOL clear_all, BOOL disabled)
@@ -60,15 +78,21 @@ static void repeated_null(BOOL clear_all, BOOL disabled)
 
 int main(void)
 {
-    struct View *saved;
+    struct View *saved, empty = {0};
+    volatile struct Custom *custom = (APTR)0xdff000;
+    UWORD raster;
 
     GfxBase = (APTR)OpenLibrary("graphics.library", 0);
     if (!GfxBase)
         return 20;
     saved = GfxBase->ActiView;
-    LoadView(NULL);
-    WaitTOF();
-    WaitTOF();
+    raster = custom->dmaconr & DMAF_RASTER;
+    blank_dma(&empty, DMAF_RASTER);
+    blank_dma(NULL, DMAF_RASTER);
+    blank_dma(&empty, 0);
+    blank_dma(NULL, 0);
+    if (raster)
+        custom->dmacon = DMAF_SETCLR | DMAF_RASTER;
 
     repeated_null(FALSE, FALSE);
     repeated_null(TRUE, FALSE);
