@@ -242,12 +242,26 @@ BOOL Amiga_Level_3(VOID)
      */
     PAULA_IRQ_CHECK(INTF_COPER | INTF_VERTB | INTF_BLIT);
 
-    PAULA_IRQ_HANDLE(INTB_COPER);
-    PAULA_IRQ_HANDLE(INTB_VERTB);
-    
-    PAULA_IRQ_ACK(INTF_COPER | INTF_VERTB | INTF_BLIT);
-
-    PAULA_IRQ_HANDLE(INTB_BLIT);
+    /* Dispatch one source per exception in descending priority. A program
+     * chaining vertical blank to Exec can handle a pending Copper request
+     * itself when the CPU re-enters its level 3 vector. */
+    if (mask & INTF_BLIT)
+    {
+        /* Direct blitter vectors acknowledge the request themselves. */
+        if (SysBase->IntVects[INTB_BLIT].iv_Code == (VOID_FUNC)IntServer)
+            custom_w(INTREQ, INTF_BLIT);
+        core_Cause(INTB_BLIT, mask);
+    }
+    else if (mask & INTF_VERTB)
+    {
+        core_Cause(INTB_VERTB, mask);
+        custom_w(INTREQ, INTF_VERTB);
+    }
+    else if (mask & INTF_COPER)
+    {
+        core_Cause(INTB_COPER, mask);
+        custom_w(INTREQ, INTF_COPER);
+    }
 
     PAULA_IRQ_EXIT();
 }
