@@ -325,6 +325,7 @@ static VOID __HandleLaunch_WB
     const struct TagItem tags[]=
     {
         {NP_Seglist,    (IPTR)startup->sm_Segment       },
+        {NP_FreeSeglist, TRUE                          },
         {NP_Name,       (IPTR)name                      },
         {NP_HomeDir,    (IPTR)home                      },
         {NP_StackSize,  stacksize                       },
@@ -335,7 +336,7 @@ static VOID __HandleLaunch_WB
         {TAG_DONE,      0                               }
     };
 
-    D(bug("[WBLIB] __HandleLaunch_WB: Starting '%s' with %d stack\n", tags[1].ti_Data, tags[3].ti_Data));
+    D(bug("[WBLIB] __HandleLaunch_WB: Starting '%s' with %d stack\n", name, stacksize));
     
     /* Launch the program */
     process = CreateNewProc(tags);
