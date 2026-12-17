@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2010, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc: Change some internal options of cybergraphics.library.
 */
@@ -144,7 +144,8 @@ __startup static AROS_PROCH(Start, argstr, argsize, SysBase)
             if (port)
                 PutStr("Direct bitmap access already disabled\n");
             else {
-                if (CreateNewProcTags(NP_Seglist, cli->cli_Module, NP_Entry, PatchTask, NP_Name, "GfxControl patch", TAG_DONE))
+                if (CreateNewProcTags(NP_Seglist, cli->cli_Module, NP_FreeSeglist, TRUE,
+                                      NP_Entry, PatchTask, NP_Name, "GfxControl patch", TAG_DONE))
                     cli->cli_Module = BNULL;
                 else {
                     PrintFault(IoErr(), "GfxControl");

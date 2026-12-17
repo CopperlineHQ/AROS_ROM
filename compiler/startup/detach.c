@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2020, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc: Common startup code
 
@@ -91,6 +91,7 @@ static void __startup_detach(struct ExecBase *SysBase)
             struct TagItem tags[] =
             {
                 { NP_Seglist,   (IPTR)mysegment            },
+                { NP_FreeSeglist, TRUE                    },
                 { NP_Entry,     (IPTR)&__detach_trampoline },
                 { NP_Name,      (IPTR)detached_name        },
                 { NP_Arguments, (IPTR)__argstr             },

@@ -26,7 +26,7 @@
 /* Exactly one of NP_Seglist or NP_Entry must be specified. */
   /* (BPTR) Seglist of code for process. */
 #define NP_Seglist	(NP_Dummy + 1)
-  /* (BOOL) Free seglist on exit? (Default: TRUE) */
+  /* (BOOL) Free supplied seglist on exit? (Default: FALSE on native Amiga, TRUE elsewhere) */
 #define NP_FreeSeglist	(NP_Dummy + 2)
   /* (APTR) Entry point for process code. */
 #define NP_Entry	(NP_Dummy + 3)

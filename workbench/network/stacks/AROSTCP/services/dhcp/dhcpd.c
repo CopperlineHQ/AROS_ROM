@@ -169,6 +169,7 @@ static BOOL launch(struct dhcp_client *c, const char *args, const char *procname
     /* the lock holds the client in its exit hook until we have its ID */
     ObtainSemaphore(&client_lock);
     c->proc = CreateNewProcTags(NP_Seglist,    (IPTR)seg,
+                                NP_FreeSeglist, TRUE,
                                 NP_Arguments,  (IPTR)args,
                                 NP_Cli,        TRUE,
                                 NP_Name,       (IPTR)procname,
