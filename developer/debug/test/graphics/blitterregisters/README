@@ -14,6 +14,10 @@ When the registers are preserved, it copies 17 one-word rows between Chip RAM
 buffers and checks all copied bytes and the surrounding guards. This exercises
 the dimensions/pointers as hardware inputs, rather than checking wrapper code.
 
+The interrupt checks run both calls inside Disable() with individual sources
+masked. They check the master enable both clear and set, restoring the input
+state between calls so a failure in OwnBlitter cannot hide one in DisownBlitter.
+
 Expected result: BLITTER REGISTERS TEST: 0 failures.
 
 Copyright (C) 2026, The AROS Development Team. All rights reserved.

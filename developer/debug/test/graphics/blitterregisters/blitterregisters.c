@@ -4,6 +4,7 @@
 #include <exec/memory.h>
 #include <graphics/gfxbase.h>
 #include <hardware/custom.h>
+#include <hardware/intbits.h>
 #include <proto/exec.h>
 #include <proto/graphics.h>
 #include <proto/dos.h>
@@ -35,6 +36,34 @@ static BOOL preserved(ULONG *r, APTR source, APTR target)
 {
     return r[0] == 0x441 && r[1] == 0x12345678 &&
            r[2] == (IPTR)source && r[3] == (IPTR)target;
+}
+
+/* The Lost Vikings enables hardware interrupts inside a Disable() pair.
+ * Mask the individual sources so no OS handler runs during the probe. */
+static unsigned check_interrupts(volatile struct Custom *custom, UWORD master)
+{
+    UWORD saved, own, disown;
+
+    Forbid();
+    saved = custom->intenar;
+    Disable();
+    custom->intena = 0x7fff;
+    custom->intena = INTF_SETCLR | master;
+    OwnBlitter();
+    own = custom->intenar;
+    /* Exercise release independently even if acquisition lost the bit. */
+    custom->intena = 0x7fff;
+    custom->intena = INTF_SETCLR | master;
+    DisownBlitter();
+    disown = custom->intenar;
+    custom->intena = 0x7fff;
+    custom->intena = INTF_SETCLR | (saved & ~INTF_INTEN);
+    Enable();
+    Permit();
+
+    bug("BLITTER INTENA: expected %04lx, own %04lx, disown %04lx\n",
+        (ULONG)master, (ULONG)own, (ULONG)disown);
+    return (own != master) + (disown != master);
 }
 
 int main(void)
@@ -93,6 +122,9 @@ int main(void)
                 bug("BLITTER REGISTERS: copied data or guard differs at %u\n", i);
                 break;
             }
+
+    failures += check_interrupts(custom, 0);
+    failures += check_interrupts(custom, INTF_INTEN);
 
     FreeMem(source, 128);
     FreeMem(target, 128);
