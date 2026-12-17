@@ -10,6 +10,7 @@
 #include <exec/lists.h>
 #include <exec/types.h>
 #include <hardware/custom.h>
+#include <hardware/dmabits.h>
 #include <hardware/intbits.h>
 #include <hardware/cia.h>
 #include <hidd/gfx.h>
@@ -295,9 +296,11 @@ VOID resetmode(struct amigavideo_staticdata *csd)
     volatile struct Custom *custom = (struct Custom*)0xdff000;
     struct GfxBase *GfxBase = (APTR)csd->cs_GfxBase;
 
+    UWORD raster = custom->dmaconr & DMAF_RASTER;
+
     D(bug("[AmigaVideo] %s()\n", __func__));
 
-    custom->dmacon = 0x0100;
+    custom->dmacon = DMAF_RASTER;
     csd->palmode = (GfxBase->DisplayFlags & NTSC) == 0;
     setpalntsc(csd);
 
@@ -306,6 +309,11 @@ VOID resetmode(struct amigavideo_staticdata *csd)
     custom->copjmp2 = 0;
 
     resetcustom(csd);
+
+    /* With zero bitplanes the display stays blank. Programs installing
+     * their own Copper list after LoadView rely on the previous DMA state. */
+    if (raster)
+        custom->dmacon = DMAF_SETCLR | DMAF_RASTER;
 }
 
 static VOID setcopperplanes(struct amigavideo_staticdata *csd, struct amigabm_data *bm,  struct copper2data *c2d, LONG offset, BOOL odd)
