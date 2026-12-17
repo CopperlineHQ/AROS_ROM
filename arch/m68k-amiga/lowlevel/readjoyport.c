@@ -269,12 +269,16 @@ AROS_LH1(ULONG, ReadJoyPort,
 
 //  D(bug("%s: Port %d\n", __func__, port));
 
-  if (port == 0 || port == 1) {
+  if (port < 4) {
       ULONG state, type;
       UWORD potbits;
+      BOOL polling = LowLevelBase->ll_Arch.llad_Keys != NULL;
+
+      /* In the default CD32 configuration, logical ports 2 and 3
+       * sample the same connectors as 0 and 1 respectively. */
+      port &= 1;
 
       /* Do not interleave application reads with the VBlank pad clock. */
-      BOOL polling = LowLevelBase->ll_Arch.llad_Keys != NULL;
       if (polling)
           Disable();
       type = llPortOpen(LowLevelBase, port, &potbits);
@@ -299,7 +303,7 @@ AROS_LH1(ULONG, ReadJoyPort,
       return state;
   }
 
-  return JP_TYPE_NOTAVAIL; // return failure until implemented
+  return JP_TYPE_NOTAVAIL;
 
   AROS_LIBFUNC_EXIT
 } /* ReadJoyPort */

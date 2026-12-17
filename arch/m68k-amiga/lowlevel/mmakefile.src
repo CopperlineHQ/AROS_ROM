@@ -15,8 +15,8 @@ FILES := \
 
 USER_INCLUDES += -I$(SRCDIR)/workbench/libs/lowlevel -I$(SRCDIR)/$(CURDIR)/../cia
 
-#MM- test-lowlevel-amiga-m68k : test-lowlevel-createkeys
-#MM- test-lowlevel-amiga-m68k-quick : test-lowlevel-createkeys-quick
+#MM- test-lowlevel-amiga-m68k : test-lowlevel-createkeys test-lowlevel-joyports
+#MM- test-lowlevel-amiga-m68k-quick : test-lowlevel-createkeys-quick test-lowlevel-joyports-quick
 
 #MM- workbench-libs-lowlevel-amiga-m68k: kernel-potgo-includes
 
