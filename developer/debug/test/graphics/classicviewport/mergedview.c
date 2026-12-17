@@ -65,7 +65,7 @@ static BOOL full_row(struct cprlist *list)
     return window == 0x2c81 && start == 0x38 && stop == 0xd8 && modulo == 0;
 }
 
-static void merged_view(BOOL lace)
+static void merged_view(BOOL lace, BOOL late)
 {
     struct View view, *saved = GfxBase->ActiView;
     struct ViewPort vp;
@@ -103,10 +103,19 @@ static void merged_view(BOOL lace)
     CBump(user);
     CWait(user, 10000, 0xff);
     CBump(user);
+    /* Fields of Glory attaches its user list between MakeVPort and MrgCop. */
+    vp.UCopIns = late ? NULL : user;
+    ULONG result = MakeVPort(&view, &vp);
     vp.UCopIns = user;
-    if (MakeVPort(&view, &vp) || MrgCop(&view))
+    if (result != MVP_OK)
     {
-        check(FALSE, "prepare classic view");
+        check(FALSE, "prepare classic viewport");
+        goto done;
+    }
+    if (MrgCop(&view))
+    {
+        check(FALSE, late ? "merge user list attached after MakeVPort" :
+                            "merge classic view");
         goto done;
     }
     /* Merging the same source twice must not lose the old buffers. */
@@ -175,8 +184,10 @@ done:
 int main(void)
 {
     SetChipRev(SETCHIPREV_AA);
-    merged_view(FALSE);
-    merged_view(TRUE);
+    merged_view(FALSE, FALSE);
+    merged_view(TRUE, FALSE);
+    merged_view(FALSE, TRUE);
+    merged_view(TRUE, TRUE);
     bug("MERGED VIEW TEST: %lu failures\n", failures);
     return failures ? 20 : 0;
 }
