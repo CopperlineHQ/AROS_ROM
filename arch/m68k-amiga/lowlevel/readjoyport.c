@@ -238,9 +238,20 @@ ULONG llPortOpen(struct LowLevelBase *LowLevelBase, int port, UWORD *bits)
     if (type == 0) {
         type = llPollGameCtrl(port);
         if (type == 0)
-            type = JP_TYPE_JOYSTK;
+        {
+            /* An idle joystick and a stationary mouse cannot be
+             * distinguished. Wait for directional movement before
+             * identifying the port as a joystick. */
+            ULONG state = llPollJoystick(port);
+            if (state & (JPF_JOY_UP | JPF_JOY_DOWN |
+                         JPF_JOY_LEFT | JPF_JOY_RIGHT))
+                type = JP_TYPE_JOYSTK;
+            else
+                type = JP_TYPE_UNKNOWN;
+        }
         type &= JP_TYPE_MASK;
-        LowLevelBase->ll_Arch.llad_PortType[port] = type;
+        if (type != JP_TYPE_UNKNOWN)
+            LowLevelBase->ll_Arch.llad_PortType[port] = type;
         D(bug("%s: Autosense: 0x%08x\n", __func__, LowLevelBase->ll_Arch.llad_PortType[port]));
     }
 

@@ -7,17 +7,19 @@ Build with test-dos-commandguard or test-dos-commandguard-quick. The native
 DOS component group selects both variants.
 
 Run guardtest on a freshly booted 2 MiB Amiga. Optional arguments identify
-the original Kingpin loader and Total Carnage CD.AM. A dash as the first
-argument skips the Kingpin fixture. No game code is executed.
+the original Kingpin loader, Total Carnage CD.AM and Syndicate intro. Use a
+dash to skip either earlier fixture. No game code is executed.
 
     guardtest CD0:KingpinLoader CD0:CD.AM
     guardtest - CD0:CD.AM
+    guardtest - - CD0:intro
 
 Use local copies from the original discs. The tested files have these
 SHA-256 hashes.
 
     807084ccddf8b47718a8979e2f062ad10ea38d2bc1d3eb181fc46a50ba699a2f  KingpinLoader
     14676fac4ace575b7cb10e4f9914e6128dac547901dca8c45977dd5906814cb1  CD.AM
+    18bd75264fd393c82ac2a6d064205a97f6cba18fae60f0aec1b9e977d2403b4b  Syndicate intro
 
 The tests exercise adjacent Kingpin reservations, allocation conflicts,
 retries, stack isolation and cleanup. The Total Carnage fixture checks
@@ -28,3 +30,6 @@ Without the second argument, guardtest skips the Total Carnage checks.
 For an end-to-end check, boot the unmodified Total Carnage CD32 disc, start
 a game and let it reach Game Over. Verify the high scores give way to the
 title screen, then start a second game and repeat the transition.
+
+The Syndicate fixture checks the adjacent sample guard, recognition,
+allocation conflicts and cleanup. An occupied guard prevents launch.
