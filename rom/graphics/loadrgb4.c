@@ -4,7 +4,9 @@
     Desc:
 */
 #include <aros/debug.h>
-#include "graphics_intern.h"
+#include "gfxfuncsupport.h"
+#include "gfxplanar.h"
+#include "color_support.h"
 
 /*****************************************************************************
 
@@ -47,6 +49,7 @@
     INTERNALS
 
     HISTORY
+        18-Dec-26 Forward packed palettes without allocating in VBlank.
 
 *****************************************************************************/
 {
@@ -63,6 +66,27 @@
 
     if (count <= 0)
         return;
+
+    /* Classic applications animate the palette from interrupt servers.
+     * Pass the packed table directly when the display supports it. */
+    struct ViewPortExtra *vpe = vp->ColorMap ? vp->ColorMap->cm_vpe : NULL;
+    if (!vpe)
+        vpe = (struct ViewPortExtra *)GfxLookUp(vp);
+    if (vpe && (vpe->Flags & VPXF_NATIVE_PLANAR) && VPE_DATA(vpe))
+    {
+        const struct NativePlanarOps *planar = VPE_DRIVER(vpe)->display_cfg->drv_planar;
+        if (planar->colors4)
+        {
+            for (t = 0; t < count; t++)
+            {
+                UWORD rgb = colors[t];
+                color_set(vp->ColorMap, t, ((rgb >> 8) & 15) * 17,
+                          ((rgb >> 4) & 15) * 17, (rgb & 15) * 17);
+            }
+            planar->colors4(planar->context, VPE_DATA(vpe), colors, count);
+            return;
+        }
+    }
 
     hidd_colors = AllocMem((ULONG)count * sizeof(*hidd_colors), MEMF_PUBLIC);
     if (!hidd_colors)
