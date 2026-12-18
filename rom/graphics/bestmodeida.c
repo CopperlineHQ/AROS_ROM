@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "graphics_intern.h"
+#include <graphics_platform.h>
 #include "graphics_driver.h"
 #include "gfxfuncsupport.h"
 #include "dispinfo.h"
@@ -218,6 +219,7 @@ static BOOL FindBestModeIDForMonitor(struct monitor_displaydata *monitor, struct
 
     HISTORY
         22-Dec-2026  Exclude scan doubling from unsized mode searches.
+        2026-12-18  Use a platform equivalent for missing source modes.
 
 ******************************************************************************/
 {
@@ -298,16 +300,21 @@ static BOOL FindBestModeIDForMonitor(struct monitor_displaydata *monitor, struct
     /* Then process SourceID, it overrides ViewPort size and mode and specifies current monitor */
     sourceid = GetTagData(BIDTAG_SourceID, sourceid, TagItems);
     if(sourceid != INVALID_ID) {
+        dinfo = FindDisplayInfo(sourceid);
+        if (!dinfo) {
+            sourceid = AlternateSourceMode(sourceid);
+            if (sourceid != INVALID_ID)
+                dinfo = FindDisplayInfo(sourceid);
+        }
+
         /* Patch musthave flags */
-        if(GetDisplayInfoData(NULL, (UBYTE *)&disp, sizeof(disp), DTAG_DISP, sourceid) >= offsetof(struct DisplayInfo,
+        if(dinfo && GetDisplayInfoData(dinfo, (UBYTE *)&disp, sizeof(disp), DTAG_DISP, sourceid) >= offsetof(struct DisplayInfo,
                 Resolution))
             args.dipf_musthave |= (disp.PropertyFlags & SPECIAL_FLAGS);
 
-        if(!vp) {
+        if(!vp && dinfo) {
             /* Override monitor and nominal size from source ID only if there was no ViewPort specified */
-            dinfo = FindDisplayInfo(sourceid);
-            if(dinfo)
-                monitor = (struct monitor_displaydata *)dinfo->drv;
+            monitor = (struct monitor_displaydata *)dinfo->drv;
 
             if(GetDisplayInfoData(dinfo, (UBYTE *)&dims, sizeof(dims), DTAG_DIMS, sourceid) >= offsetof(struct DimensionInfo,
                     MaxOScan)) {
