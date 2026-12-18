@@ -2,8 +2,8 @@
     Copyright (C) 2026, The AROS Development Team. All rights reserved.
 
     Native compatibility for CD32 loaders with undeclared workspace.
-    Kingpin and Syndicate need adjacent storage. Total Carnage needs a larger
-    sample buffer and one relocated reference to its replacement segment.
+    Kingpin, Syndicate and Project-X need adjacent storage. Total Carnage
+    needs a larger sample buffer and one relocated reference to it.
 */
 
 #include <exec/memory.h>
@@ -191,32 +191,59 @@ static BOOL prepareCarnageSamples(BPTR seg)
     return TRUE;
 }
 
-/* Syndicate's intro clears the first longword of each music sample.
+/* Syndicate's intro and Project-X Main clear the first longword of each sample.
  * The final empty samples start just beyond the last Chip RAM hunk.
  * On a 2 MiB CD32 that longword can be the next free chunk's link. */
-static APTR syndicateSampleEnd(BPTR seg)
+static APTR playerSampleEnd(BPTR seg)
 {
-    static const ULONG sizes[] = { 20072, 868, 519452, 420464 };
+    static const ULONG syndicate[] = { 20072, 868, 519452, 420464 };
+    static const ULONG projectX[] = { 0x3900, 0x98, 0x1d2f0 };
+    const ULONG *sizes;
     const UBYTE *code = AROS_SEG_DATA(seg);
+    ULONG count, reference, offset, first, limit, expected;
     ULONG i, hash = 2166136261UL;
 
-    if (!AROS_SEG_NEXT(seg) || *(const UWORD *)code != 0x48e7)
+    if (!AROS_SEG_NEXT(seg))
         return NULL;
-    for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++)
+    switch (*(const UWORD *)code)
+    {
+        case 0x48e7:
+            sizes = syndicate;
+            count = sizeof(syndicate) / sizeof(*syndicate);
+            reference = 0x3a42;
+            offset = 0x43aca;
+            first = 0x3a4c;
+            limit = 0x3aa2;
+            expected = 0x2c0bc1f5UL;
+            break;
+        case 0x4ef9:
+            sizes = projectX;
+            count = sizeof(projectX) / sizeof(*projectX);
+            reference = 0x1744;
+            offset = 0;
+            first = 0x174e;
+            limit = 0x1796;
+            expected = 0xfe61711cUL;
+            break;
+        default:
+            return NULL;
+    }
+
+    for (i = 0; i < count; i++)
     {
         if (!seg || AROS_SEG_DATALEN(seg) != sizes[i])
             return NULL;
-        if (i < 3)
+        if (i + 1 < count)
             seg = AROS_SEG_NEXT(seg);
     }
     /* Check the relocated module address, then fingerprint the
      * position-independent pattern scan and sample initialization loop. */
     if (AROS_SEG_NEXT(seg) ||
-        *(const ULONG *)(code + 0x3a42) != (IPTR)AROS_SEG_DATA(seg) + 0x43aca)
+        *(const ULONG *)(code + reference) != (IPTR)AROS_SEG_DATA(seg) + offset)
         return NULL;
-    for (i = 0x3a4c; i < 0x3aa2; i++)
+    for (i = first; i < limit; i++)
         hash = (hash ^ code[i]) * 16777619UL;
-    if (hash != 0x2c0bc1f5UL)
+    if (hash != expected)
         return NULL;
 
     return (UBYTE *)AROS_SEG_DATA(seg) + AROS_SEG_DATALEN(seg);
@@ -232,7 +259,7 @@ APTR dos_AllocCommandStack(BPTR segList, ULONG stacksize)
         return guardedStack((UBYTE *)AROS_SEG_DATA(segList) + LOADER_SIZE,
                             WORKSPACE_SIZE, stacksize);
 
-    sampleEnd = syndicateSampleEnd(segList);
+    sampleEnd = playerSampleEnd(segList);
     if (sampleEnd)
         return guardedStack(sampleEnd, MEM_BLOCKMASK + 1, stacksize);
 
