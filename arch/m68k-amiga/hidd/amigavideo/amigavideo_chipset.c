@@ -441,7 +441,7 @@ BOOL AmigaVideoDisplay__Hidd_Display__ViewPortPositionChange(OOP_Class *cl,
                 break;
             changed = TRUE;
         }
-        if (i == bm->depth && (changed || bm->legacy_planes))
+        if (i == bm->depth && (changed || bm->legacy_screen))
         {
             /* Publish a pending LoadRGB32 with this frame, before the
              * Copper reads either half of the update. */
@@ -453,7 +453,7 @@ BOOL AmigaVideoDisplay__Hidd_Display__ViewPortPositionChange(OOP_Class *cl,
             setcopperplanes(image, bm, &bm->copld, bm->plane_offset, FALSE);
             if (bm->interlace && bm->copsd.copper2_bpl)
                 setcopperplanes(image, bm, &bm->copsd, bm->plane_offset, TRUE);
-            bm->legacy_planes = changed;
+            bm->legacy_screen = changed ? screen : NULL;
             Enable();
         }
         break;
@@ -672,7 +672,7 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
 
     /* update the bitmaps copper plane-pointers */
     bm->plane_offset = offset;
-    bm->legacy_planes = FALSE;
+    bm->legacy_screen = NULL;
     setcopperplanes(bm->pbm, bm, c2d, offset, odd);
 
     xdelay <<= 2 - bm->res;
@@ -1429,8 +1429,16 @@ BOOL setcolors(struct amigavideo_staticdata *csd, struct amigabm_data *bm, struc
 
     /* A detached viewport can already have an application-owned merge.
      * Defer its update until LoadView selects the live fields. */
-    if (bm->copld.copper2_palette && (bm->vis || bm->bmucl))
+    if (bm->copld.copper2_palette && (bm->vis || bm->bmucl)) {
+        /* On a screen already flipping embedded planes, a complete
+         * palette can finish inside VBlank, before the caller can set
+         * the first plane. Allow one field for that handoff. Do not
+         * renew the delay if a palette animation keeps writing. */
+        if (!bm->palette_changed)
+            bm->defer_palette = bm->vis && bm->legacy_screen && !msg->firstColor &&
+                                msg->numColors >= bm->use_colors;
         bm->palette_changed = TRUE;
+    }
     Enable();
 
     /* A detached bitmap has no live copper reader and can be updated now.
@@ -1814,6 +1822,28 @@ static VOID gfx_vblank_doupdatescroll(struct amigavideo_staticdata *csd)
     D(bug("[AmigaVideo] %s: updatescroll processed\n", __func__);)
 }
 
+/* A legacy player can replace the embedded plane pointers before it
+ * calls ScrollVPort. If it crosses a vertical blank in between, leave
+ * the palette with the old frame. Only ScrollVPort validates and installs
+ * the proposed planes. A palette-only change still takes effect at VBlank. */
+static BOOL legacy_flip_pending(const struct amigabm_data *bm)
+{
+    const struct Screen *screen = bm->legacy_screen;
+    const UWORD *cop = bm->copld.copper2_bpl;
+    UWORD i;
+
+    if (!screen || &screen->ViewPort != bm->viewport || !cop)
+        return FALSE;
+    for (i = 0; i < bm->depth; ++i, cop += 4)
+    {
+        ULONG displayed = ((ULONG)cop[1] << 16) | cop[3];
+        PLANEPTR plane = screen->BitMap_OBSOLETE.Planes[bm->bploffsets[i]];
+        if (displayed != (ULONG)plane + bm->plane_offset)
+            return TRUE;
+    }
+    return FALSE;
+}
+
 static AROS_INTH1(gfx_vblank, struct amigavideo_staticdata*, csd)
 {
     AROS_INTFUNC_INIT
@@ -1831,8 +1861,10 @@ static AROS_INTH1(gfx_vblank, struct amigavideo_staticdata*, csd)
     {
         ForeachNode(&csd->compositedbms, bm)
         {
-            if (bm->palette_changed || bm->bitmap_changed)
+            if (bm->bitmap_changed || (bm->palette_changed &&
+                !bm->defer_palette && !legacy_flip_pending(bm)))
                 commitcopperchanges(csd, bm, FALSE);
+            bm->defer_palette = FALSE;
         }
     }
 

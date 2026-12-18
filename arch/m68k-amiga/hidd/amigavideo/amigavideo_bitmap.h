@@ -54,7 +54,7 @@ struct amigabm_data
     struct BitMap               *pbm;
     struct BitMap               *displayed_pbm;
     LONG                        plane_offset;
-    BOOL                        legacy_planes;
+    const struct Screen         *legacy_screen; /* Validated for this viewport by ScrollVPort. */
     WORD                        width;
     WORD                        height;
     WORD                        viewportheight;
@@ -77,6 +77,7 @@ struct amigabm_data
     BOOL                        rebuilt;            /* copper program not composed yet */
     BOOL                        bitmap_changed;     /* pending copper plane update */
     BOOL                        bitmap_set_in_place;/* MakeVPort rebuild not needed */
+    BOOL                        defer_palette;      /* allow the player to stage its planes */
     BOOL                        palette_changed;    /* pending copper palette update */
 };
 

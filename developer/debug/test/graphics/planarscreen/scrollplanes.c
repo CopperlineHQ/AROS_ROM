@@ -35,6 +35,11 @@ int main(void)
     struct BitMap *legacy;
     PLANEPTR first, second;
     BOOL positioned, flipped, restored, palette, bands = FALSE;
+    BOOL held, paired, standalone, accurate, staged, full_only;
+    static ULONG frame[2 + 3 * 256];
+    ULONG rgb[] = { (2UL << 16) | 1, 0x12000000, 0x34000000, 0x56000000,
+                    0xef000000, 0xcd000000, 0xab000000, 0 };
+    ULONG readback[6];
     ULONG monitor = (GfxBase->DisplayFlags & NTSC) ? NTSC_MONITOR_ID : PAL_MONITOR_ID;
 
     if (!(SetChipRev(SETCHIPREV_AA) & GFXF_AA_LISA))
@@ -74,6 +79,56 @@ int main(void)
     WaitTOF();
     flipped = plane_address(vp, 0) == (IPTR)second &&
               plane_address(vp, 1) == (IPTR)first;
+
+    /* A player can stage the next palette and plane addresses, then
+     * spend a field updating sprites before publishing the frame. */
+    LoadRGB32(vp, rgb);
+    legacy->Planes[0] = first;
+    legacy->Planes[1] = second;
+    WaitTOF();
+    WaitTOF();
+    held = copper_value(vp, 0x182) == 0xabc &&
+           plane_address(vp, 0) == (IPTR)second;
+    ScrollVPort(vp);
+    paired = copper_value(vp, 0x182) == 0x135 &&
+             copper_value(vp, 0x184) == 0xeca &&
+             plane_address(vp, 0) == (IPTR)first;
+    legacy->Planes[0] = second;
+    legacy->Planes[1] = first;
+    ScrollVPort(vp);
+    SetRGB4(vp, 1, 4, 5, 6);
+    WaitTOF();
+    WaitTOF();
+    standalone = copper_value(vp, 0x182) == 0x456 &&
+                 plane_address(vp, 0) == (IPTR)second;
+    GetRGB32(vp->ColorMap, 1, 2, readback);
+    accurate = readback[0] == 0x44444444 && readback[1] == 0x55555555 &&
+               readback[2] == 0x66666666 && readback[3] == 0xefefefef &&
+               readback[4] == 0xcdcdcdcd && readback[5] == 0xabababab;
+    bug("SCROLL COLORS TEST: held %ld, paired %ld, palette only %ld, readback %ld\n",
+        (LONG)held, (LONG)paired, (LONG)standalone, (LONG)accurate);
+
+    /* A whole palette may finish just as the interrupt arrives, before
+     * the player has written even the first plane pointer. */
+    frame[0] = 256UL << 16;
+    frame[4] = 0xff000000;
+    LoadRGB32(vp, frame);
+    WaitTOF();
+    staged = copper_value(vp, 0x182) == 0x456;
+    legacy->Planes[0] = first;
+    legacy->Planes[1] = second;
+    ScrollVPort(vp);
+    staged &= copper_value(vp, 0x182) == 0xf00;
+    legacy->Planes[0] = second;
+    legacy->Planes[1] = first;
+    ScrollVPort(vp);
+    frame[5] = 0xff000000;
+    LoadRGB32(vp, frame);
+    WaitTOF();
+    WaitTOF();
+    full_only = copper_value(vp, 0x182) == 0xff0;
+    bug("FRAME PALETTE TEST: staged %ld, standalone %ld\n",
+        (LONG)staged, (LONG)full_only);
     legacy->Planes[0] = first;
     legacy->Planes[1] = second;
     ScrollVPort(vp);
@@ -101,5 +156,7 @@ int main(void)
     }
     CloseScreen(screen);
     CloseScreen(back);
-    return positioned && flipped && restored && palette && bands ? RETURN_OK : RETURN_FAIL;
+    return positioned && flipped && restored && palette && held && paired &&
+           standalone && accurate && staged && full_only && bands ?
+           RETURN_OK : RETURN_FAIL;
 }

@@ -6,6 +6,7 @@
 
 #include <aros/debug.h>
 #include "graphics_intern.h"
+#include "color_support.h"
 
 /*****************************************************************************
 
@@ -46,6 +47,7 @@
     INTERNALS
 
     HISTORY
+        18-Dec-26 Store palette entries without a library call per pen.
         27-11-96    digulla automatically created from
                             graphics_lib.fd and clib/graphics_protos.h
 
@@ -87,9 +89,8 @@
             D(bug("[LoadRGB32] Setting %u colors starting from %u\n", count, first));
             for(t = 0; t < count; t++) {
                 D(bug("[LoadRGB32] Color %u R 0x%08lX G 0x%08lX B %08lX\n", t + first, table[0], table[1], table[2]));
-                if (vp->ColorMap)
-                    SetRGB32CM(vp->ColorMap, t + first,
-                               table[0], table[1], table[2]);
+                color_set(vp->ColorMap, first + t, table[0] >> 24,
+                          table[1] >> 24, table[2] >> 24);
 
                 colors[t].red = table[0] >> 16;
                 colors[t].green = table[1] >> 16;
