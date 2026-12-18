@@ -407,6 +407,8 @@ static void CalcScreenResolution(Point *res, const struct MonitorSpec *mspc,
         mi->TotalRows         = mi->Mspc->total_rows;
         if(tmpval & vHidd_Sync_Interlaced)
             mi->MinRow = mi->Mspc->total_rows - (maxdheight >> 1);
+        else if(tmpval & vHidd_Sync_DblScan)
+            mi->MinRow = mi->Mspc->total_rows - (maxdheight << 1);
         else
             mi->MinRow = mi->Mspc->total_rows - maxdheight;
         mi->TotalColorClocks  = mi->Mspc->total_colorclocks;

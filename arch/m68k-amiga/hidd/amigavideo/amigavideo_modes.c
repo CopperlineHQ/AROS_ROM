@@ -104,10 +104,11 @@ static void ModeName(ULONG mode, char *name)
     };
     const char *variant = (mode & HAM_KEY) ? " HAM" :
         (mode & EXTRAHALFBRITE_KEY) ? " EHB" : "";
-    const char *lace = !(mode & LORESLACE_KEY) ? "" :
+    const char *suffix = (mode & LORESSDBL_KEY) ? " Scan Doubled" :
+        !(mode & LORESLACE_KEY) ? "" :
         special ? " Interlace" : " Laced";
     IPTR args[] = { (IPTR)standard, (IPTR)resolution[special][Resolution(mode)],
-                    (IPTR)variant, (IPTR)lace };
+                    (IPTR)variant, (IPTR)suffix };
 
     RawDoFmt("%s:%s%s%s", (RAWARG)args, RAWFMTFUNC_STRING, name);
 }
@@ -125,8 +126,13 @@ static void ModeGeometry(struct amigavideo_staticdata *csd, ULONG mode,
     info->width = REZ_X_MIN << res;
     info->height = (REZ_Y_MIN + (pal ? REZ_PAL_LINES : 0)) << lace;
     info->max_display_width = (REZ_X_MIN + 48) << res;
-    info->max_display_height = ((mode & PAL_MONITOR_ID) ?
+    info->max_display_height = (pal ?
         STANDARD_PAL_ROWS - MIN_PAL_ROW : STANDARD_NTSC_ROWS - MIN_NTSC_ROW) << lace;
+    if (mode & LORESSDBL_KEY)
+    {
+        info->height /= 2;
+        info->max_display_height /= 2;
+    }
     info->min_raster_width = 16 << res;
     info->min_raster_height = 1;
     info->max_raster_width = (csd->aga || csd->ecs_agnus) ? 16384 : 1008;
@@ -170,11 +176,13 @@ static OOP_Object *GetSync(struct amigavideo_staticdata *csd, struct NativeChips
             { aHidd_Sync_VMin, info.min_raster_height },
             { aHidd_Sync_HMax, info.max_raster_width },
             { aHidd_Sync_VMax, info.max_raster_height },
-            { aHidd_Sync_Flags, (id & LORESLACE_KEY) ? vHidd_Sync_Interlaced : 0 },
+            { aHidd_Sync_Flags, (id & LORESLACE_KEY) ? vHidd_Sync_Interlaced :
+                                (id & LORESSDBL_KEY) ? vHidd_Sync_DblScan : 0 },
             { aHidd_Sync_PixelClock, info.pixel_clock },
             { aHidd_Sync_VSyncStart, STANDARD_VBSTRT },
             { aHidd_Sync_VSyncEnd, STANDARD_VBSTOP },
-            { aHidd_Sync_VTotal, (id & PAL_MONITOR_ID) ? STANDARD_PAL_ROWS : STANDARD_NTSC_ROWS },
+            { aHidd_Sync_VTotal, (id & MONITOR_ID_MASK) == PAL_MONITOR_ID ?
+                                  STANDARD_PAL_ROWS : STANDARD_NTSC_ROWS },
             { aHidd_Sync_HSyncStart, STANDARD_HBSTRT },
             { aHidd_Sync_HSyncEnd, STANDARD_HBSTOP },
             { aHidd_Sync_HTotal, info.pixel_clock / (100000000 / STANDARD_COLORCLOCKS / 28) },
@@ -202,6 +210,10 @@ BOOL AmigaVideo_InitModes(struct amigavideo_staticdata *csd)
 #endif
     UWORD count = modes_per_timing * timing_count;
     struct NativeChipsetMode *mode;
+
+    /* One AGA low-resolution scan-doubled mode per video standard. */
+    if (csd->aga)
+        count += timing_count / 2;
 
     InitSemaphore(&csd->mode_lock);
     for (UBYTE i = 0; i < (csd->aga ? 2 : 4); ++i)
@@ -236,6 +248,8 @@ BOOL AmigaVideo_InitModes(struct amigavideo_staticdata *csd)
                 (mode++)->modeid = id | HAM_KEY;
             }
         }
+        if (csd->aga && !lace)
+            (mode++)->modeid = standard | LORESSDBL_KEY;
     }
     csd->native_mode_count = count;
     return TRUE;

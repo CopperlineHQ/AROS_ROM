@@ -65,7 +65,17 @@ static BOOL usespal(struct amigavideo_staticdata *csd, const struct amigabm_data
    never more than its ViewPort */
 VOID setdisplayheight(struct amigavideo_staticdata *csd, struct amigabm_data *bm, WORD y)
 {
-    bm->displayheight = limitheight(usespal(csd, bm), y, bm->interlace, FALSE);
+    BOOL pal = usespal(csd, bm);
+
+    if (bm->modeid & LORESSDBL_KEY) {
+        /* The bitmap counts source rows, the display window counts lines. */
+        WORD rows = (REZ_Y_MIN + (pal ? REZ_PAL_LINES : 0)) / 2;
+        if (rows > bm->viewportheight)
+            rows = bm->viewportheight;
+        bm->displayheight = y > 0 ? 2 * (y < rows ? y : rows) : 0;
+        return;
+    }
+    bm->displayheight = limitheight(pal, y, bm->interlace, FALSE);
     if (bm->displayheight > bm->viewportheight)
         bm->displayheight = bm->viewportheight;
 }
@@ -190,6 +200,8 @@ VOID setfmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm)
     UWORD fmode;
     fmode  =  csd->fmode_bpl == 2 ? 3 : csd->fmode_bpl;
     fmode |= (csd->fmode_spr == 2 ? 3 : csd->fmode_spr) << 2;
+    if (bm && (bm->modeid & LORESSDBL_KEY))
+        fmode |= 0x4000; /* BSCAN2 selects the modulo by scan line. */
     if (bm && bm->copld.copper2_fmode) {
         *bm->copld.copper2_fmode = fmode;
         if (bm->interlace)
@@ -542,7 +554,9 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
     // DDFSTOP
     copptr[5] = ddfstop;
     // Modulo (odd)
-    copptr[9] = modulo;
+    /* With BSCAN2 the first line rewinds every plane by the fetch
+     * width. The second advances by one complete bitmap row. */
+    copptr[9] = (bm->modeid & LORESSDBL_KEY) ? modulo - bm->bytesperrow : modulo;
     // Modulo (even)
     copptr[11] = modulo;
 
