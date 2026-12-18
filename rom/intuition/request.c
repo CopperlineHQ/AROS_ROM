@@ -1,8 +1,9 @@
 /*
-    Copyright (C) 1995-2013, The AROS Development Team. All rights reserved.
-    Copyright (C) 2001-2003, The MorphOS Development Team. All Rights Reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
+    Copyright (C) 2001-2026, The MorphOS Development Team. All Rights Reserved.
 */
 
+#include <devices/inputevent.h>
 #include <proto/layers.h>
 #include "intuition_intern.h"
 #include "inputhandler_actions.h"
@@ -43,6 +44,8 @@ static VOID int_request(struct RequestActionMsg *msg,
         TRUE if requester was opened successfully, FALSE else.
 
     NOTES
+        If the window subscribes to IDCMP_REQSET, Intuition sends it
+        once the requester is ready for drawing.
 
     EXAMPLE
 
@@ -171,6 +174,10 @@ static VOID int_request(struct RequestActionMsg *msg,
         AddGList(window, gadgets, 0, -1, requester);
 
         render_requester(requester, IntuitionBase);
+
+        /* Applications may draw directly into the layer on receipt. */
+        ih_fire_intuimessage(window, IDCMP_REQSET, IECODE_REQSET, window,
+                             IntuitionBase);
 
         msg->success = TRUE;
     }

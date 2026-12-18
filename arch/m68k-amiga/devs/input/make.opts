@@ -2,3 +2,7 @@
 
 USER_CPPFLAGS += -DAMIGA_BOOT_CONSOLE
 USER_INCLUDES += -I$(SRCDIR)/arch/m68k-amiga/devs/input
+
+# Classic applications such as Word Construction Set inject relative
+# mouse movement with IND_WRITEEVENT and no explicit qualifier.
+USER_CPPFLAGS += -DINPUT_RAWMOUSE_DEFAULT_QUALIFIER=IEQUALIFIER_RELATIVEMOUSE
