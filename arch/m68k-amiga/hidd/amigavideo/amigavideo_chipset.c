@@ -1052,7 +1052,7 @@ BOOL setmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm, BOOL st
 
     setbitmap(csd, bm);
 
-    setspritepos(csd, csd->spritex, csd->spritey, bm->res, bm->interlace);
+    setspritepos(csd, csd->spritex, csd->spritey, bm->res, bm->interlace, bm->diwstartx);
     
     for(i=1;i<8;i++)
       new_setspritepos(csd, csd->new_spritex[i], csd->new_spritey[i], bm->res, bm->interlace, i);
@@ -1227,7 +1227,7 @@ static BOOL setspriteshape(OOP_Class *cl, OOP_Object *o, WORD width, WORD height
     }
     if (cursor)
     {
-        setspritepos(csd, csd->spritex, csd->spritey, data->res, data->interlace);
+        movesprite(csd, csd->spritex, csd->spritey, -1);
         setspritevisible(csd, csd->cursorvisible);
     }
     else
@@ -1249,7 +1249,7 @@ BOOL new_setsprite(OOP_Class *cl, OOP_Object *o, WORD width, WORD height, struct
     return setspriteshape(cl, o, width, height, msg->shape, msg->xoffset, msg->yoffset, FALSE, spritenum);
 }
 
-VOID setspritepos(struct amigavideo_staticdata *csd, WORD x, WORD y, UBYTE res, BOOL interlace)
+VOID setspritepos(struct amigavideo_staticdata *csd, WORD x, WORD y, UBYTE res, BOOL interlace, WORD origin)
 {
     UWORD ctl, pos;
     WORD height = csd->classic_cursor_data ? csd->classic_cursor_height : csd->sprite_height;
@@ -1263,7 +1263,9 @@ VOID setspritepos(struct amigavideo_staticdata *csd, WORD x, WORD y, UBYTE res, 
 
     x += xoffset << res;
     x <<= (2 - res); // convert x to shres coordinates
-    x += csd->startx << 2; // sprite origin is not the bitplane fetch offset
+    /* Intuition reports display-relative pixels. Classic screens can
+     * have a different DIW origin from the monitor default. */
+    x += origin * 4;
  
     if (interlace)
         y >>= 1; // y is always in nonlaced

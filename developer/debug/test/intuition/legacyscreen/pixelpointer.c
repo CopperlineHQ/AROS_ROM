@@ -7,6 +7,7 @@
 #include <devices/inputevent.h>
 #include <dos/dos.h>
 #include <graphics/view.h>
+#include <graphics/copper.h>
 #include <graphics/modeid.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
@@ -63,6 +64,70 @@ static BOOL raw_motion(struct IOStdReq *io, struct Screen *screen)
     return TRUE;
 }
 
+/* A program using PointerTicks to position a pointer on a low-resolution
+ * screen must reach the requested pixel even with a large relative move. */
+static BOOL calibrated_motion(struct IOStdReq *io, struct Screen *screen)
+{
+    struct Preferences prefs;
+    struct InputEvent event = {0};
+
+    GetPrefs(&prefs, sizeof(prefs));
+    if (!position(io, screen, 0, 0))
+        return FALSE;
+    event.ie_Class = IECLASS_RAWMOUSE;
+    event.ie_Code = IECODE_NOBUTTON;
+    event.ie_Qualifier = IEQUALIFIER_RELATIVEMOUSE;
+    event.ie_X = 184 * 2 * prefs.PointerTicks;
+    event.ie_Y = 70 * 2 * prefs.PointerTicks;
+    io->io_Command = IND_WRITEEVENT;
+    io->io_Data = &event;
+    io->io_Length = sizeof(event);
+    if (DoIO((struct IORequest *)io))
+        return FALSE;
+    Delay(2);
+    bug("CALIBRATED POINTER: requested 184,70 got %ld,%ld\n",
+        (LONG)screen->MouseX, (LONG)screen->MouseY);
+    return screen->MouseX == 184 && screen->MouseY == 70;
+}
+
+/* A caller-owned screen can start to the left of the monitor default.
+ * Compare the actual cursor DMA position with the display window. */
+static BOOL cursor_origin(struct Screen *screen)
+{
+    struct Window *win = OpenWindowTags(NULL, WA_CustomScreen, (IPTR)screen,
+        WA_Borderless, TRUE, WA_Activate, TRUE, WA_Width, 320, WA_Height, 200, TAG_DONE);
+    UWORD *data = AllocMem(36 * sizeof(*data), MEMF_CHIP | MEMF_CLEAR);
+    BOOL passed = FALSE;
+
+    if (win && data)
+    {
+        struct CopList *list = screen->ViewPort.DspIns;
+        data[2] = 0x8000;
+        SetPointer(win, data, 16, 16, -5, -6);
+        Delay(3);
+        for (int i = 0; list && list->CopLStart && i < list->Count; i++)
+        {
+            UWORD *move = &list->CopLStart[2 * i];
+            if (move[0] == 0x8e)
+            {
+                WORD origin = move[1] & 255;
+                WORD cursor = (data[0] & 255) * 2 + (data[1] & 1);
+                passed = cursor == origin + screen->MouseX - 5;
+                bug("CURSOR ORIGIN: window %ld, pointer %ld, sprite %ld\n",
+                    (LONG)origin, (LONG)screen->MouseX, (LONG)cursor);
+                break;
+            }
+        }
+        ClearPointer(win);
+        WaitTOF();
+    }
+    if (win)
+        CloseWindow(win);
+    if (data)
+        FreeMem(data, 36 * sizeof(*data));
+    return passed;
+}
+
 int main(void)
 {
     struct MsgPort *port = CreateMsgPort();
@@ -100,6 +165,10 @@ int main(void)
                 passed += position(io, screen, 160, 100);
                 passed += raw_motion(io, screen);
                 passed += position(io, screen, 73, 41);
+                if (i == 1)
+                    passed += calibrated_motion(io, screen);
+                if (i == 1)
+                    passed += cursor_origin(screen);
                 CloseScreen(screen);
             }
             if (planes)
@@ -111,6 +180,6 @@ int main(void)
         DeleteIORequest((struct IORequest *)io);
     if (port)
         DeleteMsgPort(port);
-    bug("PIXEL POINTER TEST: %lu/9 passed\n", passed);
-    return passed == 9 ? RETURN_OK : RETURN_FAIL;
+    bug("PIXEL POINTER TEST: %lu/11 passed\n", passed);
+    return passed == 11 ? RETURN_OK : RETURN_FAIL;
 }

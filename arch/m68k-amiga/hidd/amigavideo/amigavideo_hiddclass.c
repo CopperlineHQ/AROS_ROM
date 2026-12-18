@@ -469,9 +469,10 @@ BOOL AmigaVideoDisplay__Hidd_Display__GetMaxSpriteSize(OOP_Class *cl, OOP_Object
 
 /* position the pointer (spritenum < 0) or a numbered sprite, using the
    resolution and interlace of the screen it is over */
-static void movesprite(struct amigavideo_staticdata *csd, WORD x, WORD y, int spritenum)
+void movesprite(struct amigavideo_staticdata *csd, WORD x, WORD y, int spritenum)
 {
-    UBYTE res = 0, cursy;
+    UBYTE res = 0;
+    WORD cursy, origin = csd->startx;
     BOOL interlace = FALSE;
     struct amigabm_data *bm;
 
@@ -486,13 +487,14 @@ static void movesprite(struct amigavideo_staticdata *csd, WORD x, WORD y, int sp
         if (cursy < ((bmtop + bm->displayheight) >> bm->interlace))
         {
             res = bm->res;
+            origin = bm->diwstartx;
             interlace = (bm->interlace != 0);
             break;
         }
     }
 
     if (spritenum < 0)
-        setspritepos(csd, x, y, res, interlace);
+        setspritepos(csd, x, y, res, interlace, origin);
     else
         new_setspritepos(csd, x, y, res, interlace, spritenum);
 }

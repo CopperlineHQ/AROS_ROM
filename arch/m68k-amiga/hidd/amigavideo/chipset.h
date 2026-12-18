@@ -60,7 +60,8 @@ BOOL setbitmap(struct amigavideo_staticdata *, struct amigabm_data*);
 VOID initcustom(struct amigavideo_staticdata *);
 
 VOID setfmode(struct amigavideo_staticdata *, struct amigabm_data *);
-VOID setspritepos(struct amigavideo_staticdata *, WORD, WORD, UBYTE, BOOL);
+void movesprite(struct amigavideo_staticdata *, WORD, WORD, int);
+VOID setspritepos(struct amigavideo_staticdata *, WORD, WORD, UBYTE, BOOL, WORD);
 BOOL setsprite(OOP_Class *, OOP_Object *, WORD, WORD, struct pHidd_Display_SetCursorShape *);
 VOID resetsprite(struct amigavideo_staticdata *);
 BOOL PrepareCursorBuffer(struct amigavideo_staticdata *, WORD, WORD, UWORD, WORD, WORD);
