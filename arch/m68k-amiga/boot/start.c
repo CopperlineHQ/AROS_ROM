@@ -153,6 +153,18 @@ extern void __attribute__((interrupt)) Exec_Supervisor_Trap_00 (void);
                 /* Insert into the library's jumptable */ \
                 __AROS_SETVECADDR(lib, funcid, libname##_##funcname##_Wrapper); \
         } while (0)
+/* Keep the documented result in D0 and mirror it in the address
+ * register used by the next call in classic Amiga code. */
+#define RETURN_POINTER(lib, libname, funcname, funcid, reg) \
+        do { \
+                void libname##_##funcname##_Wrapper(void) \
+                { asm volatile ( \
+                        "jsr " AS_STRING(AROS_SLIB_ENTRY(funcname, libname, funcid)) "\n" \
+                        "move.l %d0," reg "\n" \
+                        "rts\n"); } \
+                __AROS_SETVECADDR(lib, funcid, libname##_##funcname##_Wrapper); \
+        } while (0)
+
 /* Inject arbitrary code into the jump table
  * Used for GetCC and nano-stubs
  */
@@ -918,6 +930,11 @@ void exec_boot(ULONG *membanks, ULONG *cpupcr)
     PRESERVE_ALL(SysBase, Exec, ObtainSemaphore, LVOObtainSemaphore);
     PRESERVE_ALL(SysBase, Exec, ReleaseSemaphore, LVOReleaseSemaphore);
     PRESERVE_ALL(SysBase, Exec, ObtainSemaphoreShared, LVOObtainSemaphoreShared);
+
+    /* Super Street Fighter II Turbo chains these calls into OpenDevice
+     * without copying either result out of D0. */
+    RETURN_POINTER(SysBase, Exec, CreateMsgPort, LVOCreateMsgPort, "%a0");
+    RETURN_POINTER(SysBase, Exec, CreateIORequest, LVOCreateIORequest, "%a1");
 
     /* Functions that need sign extension */
     EXT_BYTE(SysBase, Exec, SetTaskPri, LVOSetTaskPri);
