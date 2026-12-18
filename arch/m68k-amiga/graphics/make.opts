@@ -5,3 +5,7 @@
 GRAPHICS_RECTS_PER_CHUNK := 32
 GRAPHICS_INITIAL_RECTS_PER_CHUNK := 8
 GRAPHICS_PLATFORM_INCLUDES := -I$(SRCDIR)/arch/m68k-amiga/graphics -I$(SRCDIR)/rom/exec
+
+# The ROM linker binds SysBase to address 4. Top Gear 2 uses low Chip RAM
+# as scratch space and can overwrite the copy in the public GfxBase.
+GRAPHICS_PLATFORM_CPPFLAGS := -DGRAPHICS_USE_GLOBAL_SYSBASE

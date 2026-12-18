@@ -1,6 +1,7 @@
 /* Copyright (C) 2026, The AROS Development Team. All rights reserved. */
 /* Native Amiga register ABI and guarded blit, selected by target build rules. */
 #include <aros/debug.h>
+#include <defines/exec_LVO.h>
 #include <exec/memory.h>
 #include <graphics/gfxbase.h>
 #include <hardware/custom.h>
@@ -66,6 +67,61 @@ static unsigned check_interrupts(volatile struct Custom *custom, UWORD master)
     return (own != master) + (disown != master);
 }
 
+/* Top Gear 2 writes a word of scratch data over the public Exec pointer.
+ * Give stale calls a safe destination so the old ROM can report failure. */
+static volatile unsigned stale_calls;
+
+static ULONG stale_vector(void)
+{
+    stale_calls++;
+    return 0;
+}
+
+static unsigned check_exec_base(void)
+{
+    APTR vectors[LVOFindTask + 1];
+    struct Library *dummy;
+    struct ExecBase *saved;
+    struct Task *me = FindTask(NULL);
+    unsigned i, own, disown;
+    BOOL acquired, released;
+
+    for (i = 0; i < LVOFindTask; i++)
+        vectors[i] = (APTR)stale_vector;
+    vectors[i] = (APTR)-1;
+    dummy = MakeLibrary(vectors, NULL, NULL, sizeof(struct ExecBase), BNULL);
+    if (!dummy)
+        return 1;
+
+    /* A contended call can sleep and expose the dummy to another task. */
+    Disable();
+    if (GfxBase->BlitOwner || !IsListEmpty(&GfxBase->BlitWaitQ))
+    {
+        Enable();
+        FreeMem((UBYTE *)dummy - dummy->lib_NegSize,
+                dummy->lib_NegSize + dummy->lib_PosSize);
+        bug("BLITTER EXEC: blitter busy\n");
+        return 1;
+    }
+    stale_calls = 0;
+    saved = GfxBase->ExecBase;
+    GfxBase->ExecBase = (struct ExecBase *)dummy;
+    OwnBlitter();
+    acquired = GfxBase->BlitOwner == me;
+    own = stale_calls;
+    DisownBlitter();
+    released = GfxBase->BlitOwner == NULL;
+    disown = stale_calls - own;
+    GfxBase->ExecBase = saved;
+    Enable();
+
+    FreeMem((UBYTE *)dummy - dummy->lib_NegSize,
+            dummy->lib_NegSize + dummy->lib_PosSize);
+    bug("BLITTER EXEC: stale calls own %u, disown %u, acquired %u, released %u\n",
+        own, disown, (unsigned)acquired, (unsigned)released);
+    return (own || !acquired) + (disown || !released);
+}
+
 int main(void)
 {
     volatile struct Custom *custom = (APTR)0xdff000;
@@ -125,6 +181,7 @@ int main(void)
 
     failures += check_interrupts(custom, 0);
     failures += check_interrupts(custom, INTF_INTEN);
+    failures += check_exec_base();
 
     FreeMem(source, 128);
     FreeMem(target, 128);
