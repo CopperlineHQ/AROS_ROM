@@ -1,0 +1,11 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+USER_LDFLAGS := -static
+
+#MM test-lowlevel-joystick : includes linklibs
+
+%build_progs mmake=test-lowlevel-joystick \
+    files=joystick targetdir=$(AROS_TESTS)/lowlevel/joystick
+
+%common

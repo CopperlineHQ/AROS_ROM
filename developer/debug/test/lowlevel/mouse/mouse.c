@@ -1,8 +1,8 @@
 /*
     Copyright (C) 2026, The AROS Development Team. All rights reserved.
 
-    Native test: inject mouse motion and the three buttons on port 1 while
-    it runs. Port 2 remains a CD32 pad. Check the public ReadJoyPort result
+    Start with a stationary mouse on port 1 and a CD32 pad on port 2.
+    After READY, inject motion and all three buttons. Check ReadJoyPort
     against the stable hardware counters after the input sequence finishes.
 */
 #include <aros/debug.h>
@@ -38,6 +38,8 @@ int main(void)
         goto end;
     }
     initial = ReadJoyPort(0);
+    check(initial == JP_TYPE_UNKNOWN && ReadJoyPort(0) == JP_TYPE_UNKNOWN,
+          "an idle port does not identify a joystick before mouse movement");
 
     bug("LOWLEVEL MOUSE READY: initial type %08lx\n", initial & JP_TYPE_MASK);
     for (i = 0; i < 400; i++)
