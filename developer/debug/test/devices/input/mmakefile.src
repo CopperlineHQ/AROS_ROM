@@ -9,4 +9,10 @@ USER_LDFLAGS := -static
 
 %build_progs mmake=test-devices-input-native files=nativeinput targetdir=$(AROS_TESTS)/Devices/Input
 
+#MM- test-devices-input : test-devices-input-relativejoy
+#MM- test-devices-input-quick : test-devices-input-relativejoy-quick
+#MM test-devices-input-relativejoy : includes linklibs
+
+%build_progs mmake=test-devices-input-relativejoy files=relativejoy targetdir=$(AROS_TESTS)/Devices/Input
+
 %common

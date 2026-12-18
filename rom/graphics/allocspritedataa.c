@@ -82,17 +82,18 @@ bug("[AllocSpriteData] Bitmap contents:\n");                    \
         tags   - pointer to a taglist
 
     TAGS
-        SPRITEA_Width (ULONG)        - Width of the sprite. If bitmap is smaller it will
+        SPRITEA_Width (ULONG)        - Width of the sprite. Wider images are cropped
+                                       on the right. If bitmap is smaller it will
                                        be filled on the right side with transparent
                                        pixels. Defaults to 16.
         SPRITEA_XReplication (LONG)  -  0 - perform a 1 to 1 conversion
                                         1 - each pixel from the source is replicated twice
                                         2 - each pixel is replicated 4 times.
-                                       -1 - skip every 2nc pixel in the source bitmap
+                                       -1 - skip every second pixel in the source bitmap
                                        -2 - only include every fourth pixel from the source.
-        SPRITEA_YReplication (LONG)  - like SPRITEA_YReplication, but for vertical direction.
-        SPRITEA_OutputHeight (ULONG) - Output height of the sprite. Must be at least as high
-                                       as the bitmap. Defaults to bitmap height.
+        SPRITEA_YReplication (LONG)  - like SPRITEA_XReplication, but for vertical direction.
+        SPRITEA_OutputHeight (ULONG) - Output height of the sprite. A shorter height
+                                       crops the image. Defaults to bitmap height.
         SPRITEA_Attach               - (Not implemented)
 
     RESULT
@@ -112,6 +113,7 @@ bug("[AllocSpriteData] Bitmap contents:\n");                    \
     INTERNALS
 
     HISTORY
+        18-12-2026  Bound bitmap scaling by the sprite dimensions.
 
 
 ******************************************************************************/
@@ -167,6 +169,9 @@ bug("[AllocSpriteData] Bitmap contents:\n");                    \
                 have_OldDataFormat = TRUE;
             }
         }
+
+        if (xrep < -2 || xrep > 2 || yrep < -2 || yrep > 2)
+            return NULL;
 
         if(have_OldDataFormat) {
             /* A zero-width/height sprite is evidently legal on AOS */
@@ -280,8 +285,37 @@ bug("[AllocSpriteData] Bitmap contents:\n");                    \
                                          vHidd_StdPixFmt_Native);
                     }
                     release_cache_object(CDD(GfxBase)->gc_cache, gc, GfxBase);
-                } else
-                    BitMapScale(&bsa);
+                } else {
+                    /* BitMapScale derives its output size from the source
+                     * rectangle. A padded row can be much wider than the
+                     * sprite. Keep the original stride and limit the number
+                     * of source pixels that fit after replication. */
+                    ULONG columns = width * SCALE_NORMAL / bsa.bsa_XDestFactor;
+                    ULONG rows = height * SCALE_NORMAL / bsa.bsa_YDestFactor;
+                    ULONG sourceRows = bsa.bsa_SrcHeight;
+
+                    if (bsa.bsa_SrcWidth > columns)
+                        bsa.bsa_SrcWidth = columns;
+                    if (bsa.bsa_SrcHeight > rows)
+                        bsa.bsa_SrcHeight = rows;
+                    if (bsa.bsa_SrcWidth && bsa.bsa_SrcHeight)
+                        BitMapScale(&bsa);
+
+                    /* Sprite widths are whole words, but the height can
+                     * end partway through a group of repeated rows. */
+                    if (yrep > 0 && rows < sourceRows && bsa.bsa_SrcWidth)
+                    {
+                        ULONG tail = height - (rows << yrep);
+                        if (tail)
+                        {
+                            bsa.bsa_SrcY = rows;
+                            bsa.bsa_SrcHeight = 1;
+                            bsa.bsa_DestY = height - tail;
+                            bsa.bsa_YDestFactor = tail * SCALE_NORMAL;
+                            BitMapScale(&bsa);
+                        }
+                    }
+                }
 
                 sprite->es_SimpleSprite.height = height;
                 sprite->es_SimpleSprite.x      = 0;

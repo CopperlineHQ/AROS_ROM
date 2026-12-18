@@ -45,6 +45,70 @@ static void check(BOOL okay, CONST_STRPTR what)
     }
 }
 
+static void check_sprite_crop(void)
+{
+    struct BitMap source;
+    struct RastPort rp;
+    struct ExtSprite *sprite;
+    struct TagItem tags[] = {
+        {SPRITEA_XReplication, 1}, {SPRITEA_YReplication, 1},
+        {SPRITEA_OutputHeight, 4}, {TAG_DONE, 0}
+    };
+    UBYTE rows[16][16] = {{0}};
+    ULONG y;
+
+    /* A 16-pixel image can have a much wider row stride. The rest of
+     * each row belongs to the source, not to the sprite. */
+    InitBitMap(&source, 1, 128, 16);
+    source.Planes[0] = &rows[0][0];
+    for (y = 0; y < 16; ++y)
+    {
+        rows[y][0] = y & 1 ? 0x01 : 0x80;
+        rows[y][1] = 0x01;
+        rows[y][2] = 0xff;
+    }
+
+    InitRastPort(&rp);
+    sprite = AllocSpriteDataA(&source, NULL);
+    check(sprite != NULL, "allocate default sprite from wide bitmap");
+    if (sprite)
+    {
+        rp.BitMap = sprite->es_BitMap;
+        check(sprite->es_wordwidth == 1 && sprite->es_SimpleSprite.height == 16,
+              "default sprite keeps its requested dimensions");
+        check(ReadPixel(&rp, 0, 0) == 1 && ReadPixel(&rp, 0, 1) == 0 &&
+              ReadPixel(&rp, 7, 1) == 1 && ReadPixel(&rp, 15, 15) == 1,
+              "wide bitmap uses the first 16 pixels of each source row");
+        FreeSpriteData(sprite);
+    }
+
+    sprite = AllocSpriteDataA(&source, tags);
+    check(sprite != NULL, "allocate cropped replicated sprite");
+    if (sprite)
+    {
+        rp.BitMap = sprite->es_BitMap;
+        check(sprite->es_SimpleSprite.height == 4 &&
+              ReadPixel(&rp, 1, 1) == 1 && ReadPixel(&rp, 2, 1) == 0 &&
+              ReadPixel(&rp, 0, 2) == 0 && ReadPixel(&rp, 14, 3) == 1 &&
+              ReadPixel(&rp, 15, 3) == 1,
+              "replicated pixels stop at sprite width and output height");
+        FreeSpriteData(sprite);
+    }
+
+    /* A partial final repetition still occupies the last output row. */
+    tags[2].ti_Data = 3;
+    sprite = AllocSpriteDataA(&source, tags);
+    check(sprite != NULL, "allocate odd-height replicated sprite");
+    if (sprite)
+    {
+        rp.BitMap = sprite->es_BitMap;
+        check(sprite->es_SimpleSprite.height == 3 &&
+              ReadPixel(&rp, 1, 1) == 1 && ReadPixel(&rp, 14, 2) == 1,
+              "last partial repetition is cropped to the output height");
+        FreeSpriteData(sprite);
+    }
+}
+
 static void position(struct ViewPort *vp, struct SimpleSprite *s)
 {
     struct View *view = GfxBase->ActiView;
@@ -75,6 +139,7 @@ int main(void)
     struct ExtSprite *cursor = NULL;
     struct Window *window = NULL;
 
+    check_sprite_crop();
     GetPrefs(&prefs, sizeof(prefs));
     check(prefs.ViewInitX + prefs.ViewXOffset == STANDARD_VIEW_X &&
           prefs.ViewInitY + prefs.ViewYOffset == STANDARD_VIEW_Y,
