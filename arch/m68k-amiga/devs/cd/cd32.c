@@ -1872,13 +1872,15 @@ static int CD32_InitLib(LIBBASETYPE *cb)
     writeb(readb(AKIKO_CDRESET) | 0x80, AKIKO_CDRESET);
     writeb(readb(AKIKO_CDRESET) & ~0x80, AKIKO_CDRESET);
 
-    /* Disable the CD32 interface for the moment */
-    priv = AllocVec(sizeof(*priv), MEMF_ANY | MEMF_CLEAR);
+    /* Keep the small unit and command buffers high, above the F17 load
+     * range on a stock CD32. This leaves the boot stack below $31200
+     * without moving the filesystem cache or shrinking the DMA ring. */
+    priv = AllocVec(sizeof(*priv), MEMF_ANY | MEMF_CLEAR | MEMF_REVERSE);
     if (priv) {
         priv->cu_CDBase = cb;
         NEWLIST(&priv->cu_FrameInts);
         priv->cu_Misc = LibAllocAligned(sizeof(struct CD32Misc),
-            MEMF_24BITDMA | MEMF_CLEAR, 1024);
+            MEMF_24BITDMA | MEMF_CLEAR | MEMF_REVERSE, 1024);
         if (priv->cu_Misc) {
             priv->cu_Data = LibAllocAligned(sizeof(struct CD32Data) * CD32_DATA_SLOTS,
                 MEMF_24BITDMA | MEMF_CLEAR, 4096);

@@ -1,7 +1,7 @@
 /*
     Copyright (C) 2026, The AROS Development Team. All rights reserved.
 
-    Run as the first command on a CDVDFS boot disc on a stock 2 MiB CD32.
+    Run after FailAt on a CDVDFS boot disc on a stock 2 MiB CD32.
     Avoid startup libraries that would occupy the ranges themselves.
 */
 #include <exec/memory.h>
