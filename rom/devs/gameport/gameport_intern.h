@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2025, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc:
 */
@@ -16,14 +16,33 @@
 #include <oop/oop.h>
 #include <devices/gameport.h>
 
-/* Must always be a multiple of 4 since one event consists of code, x, y and flags */
+/* Keep the existing eight bytes per entry. Mouse button and relative
+ * qualifiers all fit in the upper byte of ie_Qualifier. */
+struct GPEvent
+{
+    WORD x, y;
+    UWORD ticks;
+    UBYTE code, qualifiers;
+};
 
-#define  GP_NUMELEMENTS 	(100 * 4)
-#define  GP_BUFFER_BYTES	(sizeof (WORD) * GP_NUMELEMENTS)
+#define GP_EVENTS 100
+#define GP_BUFFER_BYTES (sizeof(struct GPEvent) * GP_EVENTS)
 
 #define  GP_NUNITS        	2 /* Number of units supported by gameport.device */
 
 #define  GP_MAXUNIT 		1 /* Highest possible gameport unit */
+
+struct GPPort
+{
+    struct GPEvent *events;
+    UWORD writePos;
+    UWORD ticks;
+    UWORD users;
+    UBYTE type;
+    UBYTE buttons;
+    WORD x, y;
+    struct GamePortTrigger trigger;
+};
 
 struct GameportBase
 {
@@ -32,23 +51,14 @@ struct GameportBase
 
     struct MinList          	gp_PendingQueue; 	/* IOrequests (GPD_READEVENT)
 						    	   not done quick */
-    struct SignalSemaphore  	gp_QueueLock;
-    struct SignalSemaphore  	gp_Lock;
+    struct SignalSemaphore gp_Lock;
 
-    struct Interrupt  		gp_Interrupt;     	/* Interrupt to invoke in case of
-					   		   keypress (or releases) and there
-					   		   are pending requests */
     struct Interrupt  		gp_VBlank;        	/* Gameport VBlank server */
 
-    WORD  			*gp_eventBuffer;
-    UWORD   			gp_writePos;
+    struct GPPort gp_ports[GP_NUNITS];
 
-    ULONG   			gp_nTicks;          	/* Bookkeeping of frames */
-    
     OOP_Object	   		*gp_Hidd;		/* Hidd object to use */
     
-    UBYTE   			gp_cTypes[GP_NUNITS];
-
     OOP_AttrBase                HiddInputAB_;
     OOP_AttrBase                HiddMouseAB_;
 };
@@ -64,20 +74,8 @@ struct GameportBase
 
 typedef struct GPUnit
 {
-    UWORD  			gpu_readPos;		/* Position in the key buffer */
-    UWORD  			gpu_Qualifiers;      	/* Known qualifiers at this moment */
-
-    UWORD  			gpu_unitNum;
-    UBYTE  			gpu_flags;           	/* For unit flags definitions, see below */
-
-    WORD  			gpu_lastX;
-    WORD  			gpu_lastY;
-
-    struct GamePortTrigger 	gpu_trigger;
+    UWORD gpu_readPos;
+    UWORD gpu_unitNum;
 } GPUnit;
-
-#define GBUB_PENDING 		0			/* Unit has pending request for gameport
-				   			   events */
-#define GBUF_PENDING 		0x01
 
 #endif /* GAMEPORT_INTERN_H */

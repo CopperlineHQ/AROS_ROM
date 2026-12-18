@@ -8,6 +8,6 @@ USER_LDFLAGS := -static
 #MM test-intuition-legacyscreen : includes linklibs
 
 %build_progs mmake=test-intuition-legacyscreen \
-    files=legacyscreen targetdir=$(AROS_TESTS)/intuition/legacyscreen
+    files="legacyscreen pixelpointer" targetdir=$(AROS_TESTS)/intuition/legacyscreen
 
 %common
