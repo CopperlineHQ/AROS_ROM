@@ -420,7 +420,7 @@ BOOL AmigaVideoDisplay__Hidd_Display__SetCursorShape(OOP_Class *cl, OOP_Object *
     return TRUE;
 }
 
-BOOL AmigaVideoCl__Hidd_AmigaGfx__SetSpriteShape(OOP_Class *cl, OOP_Object *o, struct pHidd_AmigaGfx_SetSpriteShape *msg, int spritenum)
+BOOL AmigaVideoCl__Hidd_AmigaGfx__SetSpriteShape(OOP_Class *cl, OOP_Object *o, struct pHidd_AmigaGfx_SetSpriteShape *msg)
 {
     struct amigavideo_staticdata *csd = CSD(cl);
     struct Library *OOPBase = csd->cs_OOPBase;
@@ -436,10 +436,10 @@ BOOL AmigaVideoCl__Hidd_AmigaGfx__SetSpriteShape(OOP_Class *cl, OOP_Object *o, s
     if (width > maxw || height > maxh)
         return FALSE;
 
-    if (!new_setsprite(cl, o, width, height, msg, spritenum))
+    if (msg->spritenum < 1 || msg->spritenum > 7)
         return FALSE;
 
-    return TRUE;
+    return new_setsprite(cl, o, width, height, msg, msg->spritenum);
 }
 
 BOOL AmigaVideoCl__Hidd_AmigaGfx__SetClassicCursorData(OOP_Class *cl, OOP_Object *o,
@@ -523,10 +523,12 @@ BOOL AmigaVideoDisplay__Hidd_Display__SetCursorPos(OOP_Class *cl, OOP_Object *o,
     return TRUE;
 }
 
-BOOL AmigaVideoCl__Hidd_AmigaGfx__SetSpritePos(OOP_Class *cl, OOP_Object *o, struct pHidd_AmigaGfx_SetSpritePos *msg, int spritenum)
+BOOL AmigaVideoCl__Hidd_AmigaGfx__SetSpritePos(OOP_Class *cl, OOP_Object *o, struct pHidd_AmigaGfx_SetSpritePos *msg)
 {
     struct amigavideo_staticdata *csd = CSD(cl);
-    movesprite(csd, msg->x, msg->y, spritenum);
+    if (msg->spritenum < 1 || msg->spritenum > 7)
+        return FALSE;
+    movesprite(csd, msg->x, msg->y, msg->spritenum);
     return TRUE;
 }
 
@@ -536,10 +538,11 @@ VOID AmigaVideoDisplay__Hidd_Display__SetCursorVisible(OOP_Class *cl, OOP_Object
     setspritevisible(csd, msg->visible);
 }
 
-VOID AmigaVideoCl__Hidd_AmigaGfx__SetSpriteVisible(OOP_Class *cl, OOP_Object *o, struct pHidd_AmigaGfx_SetSpriteVisible *msg, int spritenum)
+VOID AmigaVideoCl__Hidd_AmigaGfx__SetSpriteVisible(OOP_Class *cl, OOP_Object *o, struct pHidd_AmigaGfx_SetSpriteVisible *msg)
 {
     struct amigavideo_staticdata *csd = CSD(cl);
-    new_setspritevisible(csd, msg->visible, spritenum);
+    if (msg->spritenum >= 1 && msg->spritenum <= 7)
+        new_setspritevisible(csd, msg->visible, msg->spritenum);
 }
 
 ULONG AmigaVideoDisplay__Hidd_Display__MakeViewPort(OOP_Class *cl, OOP_Object *o, struct pHidd_Display_MakeViewPort *msg)

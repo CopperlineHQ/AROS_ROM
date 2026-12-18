@@ -16,6 +16,8 @@
 #include <hidd/gfx.h>
 #include <graphics/modeid.h>
 #include <graphics/sprite.h>
+#include <intuition/intuitionbase.h>
+#include <intuition/screens.h>
 
 #include "amigavideo_hidd.h"
 #include "amigavideo_bitmap.h"
@@ -67,17 +69,10 @@ VOID setdisplayheight(struct amigavideo_staticdata *csd, struct amigabm_data *bm
 {
     BOOL pal = usespal(csd, bm);
 
-    if (bm->modeid & LORESSDBL_KEY) {
-        /* The bitmap counts source rows, the display window counts lines. */
-        WORD rows = (REZ_Y_MIN + (pal ? REZ_PAL_LINES : 0)) / 2;
-        if (rows > bm->viewportheight)
-            rows = bm->viewportheight;
-        bm->displayheight = y > 0 ? 2 * (y < rows ? y : rows) : 0;
-        return;
-    }
+    /* The space up to the next screen is already in beam lines. */
     bm->displayheight = limitheight(pal, y, bm->interlace, FALSE);
-    if (bm->displayheight > bm->viewportheight)
-        bm->displayheight = bm->viewportheight;
+    if (bm->displayheight > viewport_lines(bm))
+        bm->displayheight = viewport_lines(bm);
 }
 
 /* give a non-interlaced screen a short frame list: a copy of its long frame one */
@@ -328,13 +323,14 @@ VOID resetmode(struct amigavideo_staticdata *csd)
         custom->dmacon = DMAF_SETCLR | DMAF_RASTER;
 }
 
-static VOID setcopperplanes(struct amigavideo_staticdata *csd, struct amigabm_data *bm,  struct copper2data *c2d, LONG offset, BOOL odd)
+static VOID setcopperplanes(const struct BitMap *source, struct amigabm_data *bm,
+                            struct copper2data *c2d, LONG offset, BOOL odd)
 {
     UWORD *copbpl = c2d->copper2_bpl;
     WORD i;
 
     for (i = 0; i < bm->depth; i++) {
-        ULONG pptr = (ULONG)(bm->pbm->Planes[bm->bploffsets[i]]);
+        ULONG pptr = (ULONG)source->Planes[bm->bploffsets[i]];
         if (bm->interlace && odd)
             pptr += bm->bytesperrow;
         pptr += offset;
@@ -342,6 +338,71 @@ static VOID setcopperplanes(struct amigavideo_staticdata *csd, struct amigabm_da
         copbpl[3] = (UWORD)(pptr >> 0);
         copbpl += 4;
     }
+}
+
+static BOOL copperchangedanger(struct amigabm_data *bm);
+
+/* Classic players flip frames by changing Screen.BitMap.Planes and
+ * calling ScrollVPort without moving the screen. The managed bitmap
+ * still owns its original planes. Only change the live display pointers. */
+BOOL AmigaVideoDisplay__Hidd_Display__ViewPortPositionChange(OOP_Class *cl,
+    OOP_Object *o, struct pHidd_Display_ViewPortPositionChange *msg)
+{
+    struct amigavideo_staticdata *csd = CSD(cl);
+    struct Library *OOPBase = csd->cs_OOPBase;
+    struct amigabm_data *bm;
+    struct IntuitionBase *ibase;
+    struct Screen *screen;
+
+    if (!msg->bitMap || OOP_OCLASS(msg->bitMap) != csd->amigabmclass)
+        return FALSE;
+    bm = OOP_INST_DATA(csd->amigabmclass, msg->bitMap);
+    if (!bm->viewport || !bm->copld.copper2_bpl || !bm->pbm || bm->depth > 8)
+        return FALSE;
+
+    Forbid();
+    ibase = (struct IntuitionBase *)FindName(&SysBase->LibList, "intuition.library");
+    for (screen = ibase ? ibase->FirstScreen : NULL; screen; screen = screen->NextScreen)
+    {
+        struct BitMap *image = &screen->BitMap_OBSOLETE;
+        BOOL changed = FALSE;
+        UWORD i;
+
+        if (&screen->ViewPort != bm->viewport)
+            continue;
+        if (!screen->RastPort.BitMap || !IS_HIDD_BM(screen->RastPort.BitMap) ||
+            HIDD_BM_OBJ(screen->RastPort.BitMap) != msg->bitMap ||
+            !IS_HIDD_BM(image) || image->Depth != bm->depth ||
+            image->BytesPerRow != bm->bytesperrow || image->Rows != bm->height)
+            break;
+        for (i = 0; i < bm->depth; ++i)
+        {
+            if (image->Planes[i] == bm->pbm->Planes[i])
+                continue;
+            if (!image->Planes[i] || ((IPTR)image->Planes[i] & 1) ||
+                !(TypeOfMem(image->Planes[i]) & MEMF_CHIP))
+                break;
+            changed = TRUE;
+        }
+        if (i == bm->depth && (changed || bm->legacy_planes))
+        {
+            /* Publish a pending LoadRGB32 with this frame, before the
+             * Copper reads either half of the update. */
+            while (copperchangedanger(bm))
+                ;
+            Disable();
+            if (bm->palette_changed)
+                commitcopperchanges(csd, bm, FALSE);
+            setcopperplanes(image, bm, &bm->copld, bm->plane_offset, FALSE);
+            if (bm->interlace && bm->copsd.copper2_bpl)
+                setcopperplanes(image, bm, &bm->copsd, bm->plane_offset, TRUE);
+            bm->legacy_planes = changed;
+            Enable();
+        }
+        break;
+    }
+    Permit();
+    return FALSE;
 }
 
 static VOID changecopperplaneslist(struct amigabm_data *bm,
@@ -481,6 +542,8 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
     WORD xscroll, yscroll;
     WORD x, y;
     WORD ystart, yend, xdelay;
+    WORD diwstartx = bm->diwstartx;
+    UWORD horizontal = 0x2000;
     WORD xmaxscroll,  modulo, ddfstrt, ddfstop, fmodewidth, minearly;
     LONG offset;
 
@@ -520,7 +583,21 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
     offset -= bitmap_row_offset(yscroll, bm->bytesperrow) << (bm->interlace ? 1 : 0);
 
     minearly = 1 << fetchunits[csd->fmode_bpl * 4 + bm->res];
-    if (x & (fmodewidth - 1)) {
+    /* Translate a short, fully visible low-resolution screen as a
+     * window. Scrolling its planes backwards would fetch before row 0. */
+    if (csd->ecs_denise && !bm->res && x > 0 && x + bm->displaywidth <= REZ_X_MIN) {
+        WORD shift = (x / 2) & ~(minearly - 1);
+        diwstartx += x;
+        horizontal = ((diwstartx & 0x100) >> 3) |
+                     (((diwstartx + bm->displaywidth) & 0x100) << 5);
+        ddfstrt += shift;
+        ddfstop += shift;
+        offset = -(bitmap_row_offset(yscroll, bm->bytesperrow) << (bm->interlace ? 1 : 0));
+        if (xdelay + bm->displaywidth > (ddfstop - ddfstrt + minearly) * 2) {
+            ddfstop += minearly;
+            modulo -= minearly / 4;
+        }
+    } else if (x & (fmodewidth - 1)) {
         /* An overscan View may already start at the first usable fetch
          * slot ($18). Extend the other end by one unit in that case.
          * Subtracting $20 here would wrap the AGA start to $fff8. */
@@ -533,14 +610,16 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
     }
 
     // DIWSTRT
-    copptr[1] = (y << 8) | bm->diwstartx;
+    copptr[1] = (y << 8) | (diwstartx & 255);
     // DIWSTOP
     copptr = c2d->copper2_diwstop;
     copptr[1] = (yend << 8) |
-                 ((bm->diwstartx + (bm->displaywidth >> bm->res)) & 0xff);
+                 ((diwstartx + (bm->displaywidth >> bm->res)) & 0xff);
 
     /* update the bitmaps copper plane-pointers */
-    setcopperplanes(csd, bm, c2d, offset, odd);
+    bm->plane_offset = offset;
+    bm->legacy_planes = FALSE;
+    setcopperplanes(bm->pbm, bm, c2d, offset, odd);
 
     xdelay <<= 2 - bm->res;
     // BPLCON1
@@ -564,12 +643,12 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
     if (csd->ecs_denise) {
         if ((copptr = c2d->copper2_fmode) != NULL)
         {
-            copptr[-2] = ((y >> 8) & 7) | (((yend >> 8) & 7) << 8) | 0x2000;
+            copptr[-2] = ((y >> 8) & 7) | (((yend >> 8) & 7) << 8) | horizontal;
         }
         else
         {
             copptr = (APTR)((IPTR)c2 + (bm->bmcl->Count << 2));
-            copptr[-1] = ((y >> 8) & 7) | (((yend >> 8) & 7) << 8) | 0x2000;
+            copptr[-1] = ((y >> 8) & 7) | (((yend >> 8) & 7) << 8) | horizontal;
         }
     }
 
@@ -816,7 +895,13 @@ UWORD *populatebmcopperlist(struct amigavideo_staticdata *csd, struct amigabm_da
         c2d->copper2_fmode = &c[-1];
     }
 
-    c2d->extralines = (((IPTR)c - (IPTR)c2) / 112) + 1;
+    /* An AGA 256-color reload has two banks of 256 MOVEs. With
+     * raster DMA outside the window, budget 48 four-byte MOVEs per
+     * line, leaving slots for refresh, audio and sprite DMA. */
+    if (bm->use_colors == 256 && csd->aga_enabled)
+        c2d->extralines = ((c - c2) + 95) / 96;
+    else
+        c2d->extralines = (((IPTR)c - (IPTR)c2) / 112) + 1;
 
     /* store the pointer to the copperlist data tail so it can be adjusted for linking chains */
     c2d->copper2_tail = c;
@@ -1019,6 +1104,7 @@ static BOOL setspriteshape(OOP_Class *cl, OOP_Object *o, WORD width, WORD height
     OOP_Object *bmPFObj = NULL;
     HIDDT_PixelFormat *bmPF;
     IPTR pf, bmcmod, bytesperpixel = 0;
+    struct BitMap *planar = NULL;
     BOOL indexed8 = FALSE;
     UWORD fetchsize;
     UWORD bitmapwidth = width;
@@ -1038,9 +1124,11 @@ static BOOL setspriteshape(OOP_Class *cl, OOP_Object *o, WORD width, WORD height
         OOP_GetAttr(bmPFObj, aHidd_PixFmt_StdPixFmt, (IPTR*)&pf);
         bmPF = (HIDDT_PixelFormat *)HIDD_DMEnum_GetPixFmt(csd->dmenum, pf);
     }
+    else if (width == 16 || width == 32 || width == 64)
+        OOP_GetAttr(shape, aHidd_PlanarBM_BitMap, (IPTR *)&planar);
 
     if (csd->aga && csd->aga_enabled && width > 16)
-        csd->fmode_spr = 2;
+        csd->fmode_spr = width <= 32 ? 1 : 2;
     else
         csd->fmode_spr = 0;
     D(bug("[AmigaVideo] %s: fmode_spr = %x\n", __func__, csd->fmode_spr));
@@ -1069,42 +1157,73 @@ static BOOL setspriteshape(OOP_Class *cl, OOP_Object *o, WORD width, WORD height
         p = csd->new_sprite[spritenum];
     }
     p += fetchsize;
-    for(y = 0; y < height; y++) {
-        UBYTE rowpixels[64];
-        UWORD xx, xxx, x;
+    /* A matching two-plane interleaved bitmap already has DMA order. */
+    if (planar && planar->Depth == 2 && (planar->Flags & BMF_INTERLEAVED) &&
+        planar->BytesPerRow == 2 * fetchsize && bitmapwidth == width &&
+        planar->Planes[0] && planar->Planes[0] != (PLANEPTR)-1 &&
+        planar->Planes[1] == planar->Planes[0] + fetchsize)
+    {
+        CopyMem(planar->Planes[0], p, (ULONG)height * planar->BytesPerRow);
+    }
+    else
+    {
+        for (y = 0; y < height; y++) {
+            UBYTE rowpixels[64];
+            UWORD xx, xxx, x;
 
-        if (indexed8)
-            HIDD_BM_GetImage(shape, rowpixels, sizeof(rowpixels),
-                             0, y, bitmapwidth < width ? bitmapwidth : width,
-                             1, vHidd_StdPixFmt_Native);
+            /* Each DMA row contains the low two planes, padded separately
+             * to the hardware fetch width. Avoid per-pixel method dispatch. */
+            if (planar) {
+                UWORD d, bytes = bitmapwidth < width ? bitmapwidth / 8 : fetchsize;
+                ULONG offset = (ULONG)y * planar->BytesPerRow;
 
-        for (xx = 0, xxx = 0; xx < width; xx += 16, xxx++) {
-            UWORD pix1 = 0, pix2 = 0;
-            for(x = 0; x < 16; x++) {
-                UBYTE c = 0;
-                if (xx + x < bitmapwidth)
-                {
-                    if (bmcmod != vHidd_ColorModel_TrueColor)
-                        c = indexed8 ? rowpixels[xx + x] :
-                            HIDD_BM_GetPixel(shape, xx + x, y);
-                    else
-                    {
-                        HIDDT_Pixel pix = HIDD_BM_GetPixel(shape, xx + x, y);
-                        c = 0;
-                        if ((ALPHA_COMP(pix, bmPF) & 0xFF00) == 0xFF00)
-                            c = av__PickPen(csd, ((RED_COMP(pix, bmPF) & 0xFF00) << 8) | (GREEN_COMP(pix, bmPF) & 0xFF00) | ((BLUE_COMP(pix, bmPF) >> 8) & 0xFF));
-                        else c = 0;
-                    }
+                for (d = 0; d < 2; ++d) {
+                    PLANEPTR plane = d < planar->Depth ? planar->Planes[d] : NULL;
+                    UBYTE *dst = (UBYTE *)p;
+                    UWORD i;
+
+                    for (i = 0; i < bytes; ++i)
+                        dst[i] = !plane ? 0 : plane == (PLANEPTR)-1 ? 0xff : plane[offset + i];
+                    while (i < fetchsize)
+                        dst[i++] = 0;
+                    p += fetchsize / 2;
                 }
-                pix1 <<= 1;
-                pix2 <<= 1;
-                pix1 |= (c & 1) ? 1 : 0;
-                pix2 |= (c & 2) ? 1 : 0;
+                continue;
             }
-            p[xxx] = pix1;
-            p[xxx + fetchsize / 2] = pix2;
+
+            if (indexed8)
+                HIDD_BM_GetImage(shape, rowpixels, sizeof(rowpixels),
+                                 0, y, bitmapwidth < width ? bitmapwidth : width,
+                                 1, vHidd_StdPixFmt_Native);
+
+            for (xx = 0, xxx = 0; xx < width; xx += 16, xxx++) {
+                UWORD pix1 = 0, pix2 = 0;
+                for(x = 0; x < 16; x++) {
+                    UBYTE c = 0;
+                    if (xx + x < bitmapwidth)
+                    {
+                        if (bmcmod != vHidd_ColorModel_TrueColor)
+                            c = indexed8 ? rowpixels[xx + x] :
+                                HIDD_BM_GetPixel(shape, xx + x, y);
+                        else
+                        {
+                            HIDDT_Pixel pix = HIDD_BM_GetPixel(shape, xx + x, y);
+                            c = 0;
+                            if ((ALPHA_COMP(pix, bmPF) & 0xFF00) == 0xFF00)
+                                c = av__PickPen(csd, ((RED_COMP(pix, bmPF) & 0xFF00) << 8) | (GREEN_COMP(pix, bmPF) & 0xFF00) | ((BLUE_COMP(pix, bmPF) >> 8) & 0xFF));
+                            else c = 0;
+                        }
+                    }
+                    pix1 <<= 1;
+                    pix2 <<= 1;
+                    pix1 |= (c & 1) ? 1 : 0;
+                    pix2 |= (c & 2) ? 1 : 0;
+                }
+                p[xxx] = pix1;
+                p[xxx + fetchsize / 2] = pix2;
+            }
+            p += fetchsize;
         }
-        p += fetchsize;
     }
     if (cursor)
     {
@@ -1113,7 +1232,8 @@ static BOOL setspriteshape(OOP_Class *cl, OOP_Object *o, WORD width, WORD height
     }
     else
     {
-        new_setspritepos(csd, csd->spritex, csd->spritey, data->res, data->interlace, spritenum);
+        new_setspritepos(csd, csd->new_spritex[spritenum], csd->new_spritey[spritenum],
+                         data->res, data->interlace, spritenum);
         new_setspritevisible(csd, csd->spritevisible[spritenum], spritenum);
     }
     return TRUE;
@@ -1504,7 +1624,7 @@ static BOOL gfx_vblank_attachbm(struct amigavideo_staticdata *csd, struct amigab
     else
     {
         /* screen_finish is an absolute display coordinate. */
-        screen_finish = bm->topedge + bm->viewportheight - 1;
+        screen_finish = bm->topedge + viewport_lines(bm) - 1;
     }
     setdisplayheight(csd, bm, (screen_finish - screen_start) + 1);
     D(bug("[AmigaVideo] %s: screen range = %d -> %d (%d rows)\n", __func__, screen_start, screen_finish, bm->displayheight);)
@@ -1886,7 +2006,7 @@ static BOOL gfx_vblank_doupdatescroll(struct amigavideo_staticdata *csd)
                 setdisplayheight(csd, bm, (bmend - bm->topedge));
             }
             else
-                setdisplayheight(csd, bm, bm->viewportheight);
+                setdisplayheight(csd, bm, viewport_lines(bm));
             if (bm->displayheight > 1)
             {
                 setcopperscrollbm(csd, csd->updatescroll);

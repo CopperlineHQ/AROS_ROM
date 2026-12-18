@@ -6,6 +6,6 @@ USER_LDFLAGS := -static
 #MM test-graphics-planarscreen : includes linklibs
 
 %build_progs mmake=test-graphics-planarscreen \
-    files=planarscreen targetdir=$(AROS_TESTS)/graphics/planarscreen
+    files="planarscreen scrollplanes" targetdir=$(AROS_TESTS)/graphics/planarscreen
 
 %common

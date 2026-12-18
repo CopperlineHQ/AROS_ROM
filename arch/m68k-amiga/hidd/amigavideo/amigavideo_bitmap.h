@@ -6,6 +6,7 @@
 #define _AMIGABITMAP_H
 
 #include "amigavideo_intern.h"
+#include <graphics/modeid.h>
 
 #define IID_Hidd_BitMap_AmigaVideo "hidd.bitmap.amigavideo"
 
@@ -52,6 +53,8 @@ struct amigabm_data
     /* old stuff.. */
     struct BitMap               *pbm;
     struct BitMap               *displayed_pbm;
+    LONG                        plane_offset;
+    BOOL                        legacy_planes;
     WORD                        width;
     WORD                        height;
     WORD                        viewportheight;
@@ -75,6 +78,14 @@ struct amigabm_data
     BOOL                        bitmap_set_in_place;/* MakeVPort rebuild not needed */
     BOOL                        palette_changed;    /* pending copper palette update */
 };
+
+/* Scan-doubled bitmaps consume two beam lines per source row. */
+static inline WORD viewport_lines(const struct amigabm_data *bm)
+{
+    if (bm->modeid & LORESSDBL_KEY)
+        return bm->viewportheight > 128 ? 256 : bm->viewportheight * 2;
+    return bm->viewportheight;
+}
 
 /* Keep a 16x16 multiply on the 68000 instead of a 32-bit libgcc call.
  * Treating bit 15 of the unsigned stride as a sign subtracts 65536 per
