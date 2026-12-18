@@ -351,10 +351,11 @@ void internal_QueueDBufInfo(struct DBufInfo *db, struct GfxBase *GfxBase);
 #include <proto/utility.h>
 #define CyberGfxBase		(PrivGBase(GfxBase)->CyberGfxBase)
 
-/* For historical reasons, graphics.library has an internal
- * copy of SysBase.
- */
+/* Keep the public copy for ABI compatibility even on targets that
+ * provide a global SysBase for graphics.library calls. */
+#ifndef GRAPHICS_USE_GLOBAL_SYSBASE
 #define SysBase                 (GfxBase->ExecBase)
+#endif
 
 #define WIDTH_TO_BYTES(width) 	((( (width) + 15) & ~15) >> 3)
 #define WIDTH_TO_WORDS(width) 	((( (width) + 15) & ~15) >> 4)

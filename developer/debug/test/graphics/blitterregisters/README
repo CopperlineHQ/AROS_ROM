@@ -18,6 +18,12 @@ The interrupt checks run both calls inside Disable() with individual sources
 masked. They check the master enable both clear and set, restoring the input
 state between calls so a failure in OwnBlitter cannot hide one in DisownBlitter.
 
+The Exec check substitutes a counting vector table for the cached Exec pointer
+while interrupts are disabled. Top Gear 2 overwrites part of this pointer while
+drawing digits. Both ownership calls must ignore the stale copy, acquire the
+blitter for the current task and release it. The test restores the original
+pointer before enabling interrupts.
+
 Expected result: BLITTER REGISTERS TEST: 0 failures.
 
 Copyright (C) 2026, The AROS Development Team. All rights reserved.
