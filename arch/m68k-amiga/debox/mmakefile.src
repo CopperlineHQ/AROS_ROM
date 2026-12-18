@@ -1,0 +1,10 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+
+OPTIMIZATION_CFLAGS := $(ROM_OPTIMIZATION_CFLAGS)
+
+%build_module mmake=kernel-amiga-m68k-debox \
+    modname=debox modtype=library files=debox
+
+%common

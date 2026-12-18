@@ -13,6 +13,8 @@ include $(SRCDIR)/config/aros.cfg
 #MM     kernel-amiga-m68k-audio-kobj \
 #MM     kernel-amiga-m68k-cd-kobj \
 #MM     kernel-amiga-m68k-cd32mpeg-kobj \
+#MM     kernel-amiga-m68k-debox-kobj \
+#MM     kernel-amiga-m68k-playerprefs-kobj \
 #MM     kernel-amiga-m68k-devs \
 #MM     kernel-amiga-m68k-input-kobj \
 #MM     kernel-amiga-m68k-kbd-kobj \
@@ -183,7 +185,7 @@ FILES   :=
 AFILES  := ext_entry
 
 KLIBS   :=  graphics layers intuition gadtools icon workbench \
-            freeanim nonvolatile nvdisk \
+            freeanim nonvolatile nvdisk playerprefs debox \
             mathffp mathieeesingbas \
             setpatch lowlevel
 # Keep gameport with its native input resource in the expansion bank.

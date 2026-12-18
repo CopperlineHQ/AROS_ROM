@@ -782,7 +782,9 @@ static LONG CD32_StartPlay(struct CD32Unit *cu, struct IOStdReq *io,
     sec2bcdmsf(start, &cmd[1]);
     sec2bcdmsf(start + length, &cmd[4]);
     cmd[7] = 0x00;
-    cmd[8] = (cu->cu_CDInfo.ReadSpeed >= 150) ? 0x40 : 0x00;
+    /* CDTV audio commands use single speed regardless of data speed. */
+    cmd[8] = io->io_Device == &cu->cu_CDBase->cb_Device &&
+        cu->cu_CDInfo.ReadSpeed >= 150 ? 0x40 : 0x00;
     cmd[9] = 0x00;
     cmd[10] = 0x04;
     cmd[11] = 0x00;
@@ -1309,8 +1311,11 @@ static VOID CD32_CopyREAD(APTR frame, APTR priv)
 
 /* CDTV command numbers belong to a separate namespace. In particular
  * command 44 means play here but attenuate on cd.device. */
-#define CDTV_PLAYLSN 44
-#define CDTV_TOCLSN  48
+#define CDTV_PLAYTRACK 43
+#define CDTV_PLAYLSN   44
+#define CDTV_TOCLSN    48
+#define CDTV_STOP      53
+#define CDTV_ATTENUATE 57
 
 struct CDTVEntry {
     UBYTE reserved, control, track, last;
@@ -1362,6 +1367,8 @@ static LONG CD32_CDTVTOC(struct CD32Unit *cu, struct IOStdReq *io)
 static LONG CD32_DoIO(struct IOStdReq *io, APTR priv)
 {
     struct CD32Unit *cu = priv;
+    UWORD command = io->io_Command;
+    BOOL cdtv = io->io_Device != &cu->cu_CDBase->cb_Device;
     LONG  err = CDERR_NOCMD;
     UBYTE cmd[16], res[16];
     LONG sect_start, sect_end, origin;
@@ -1369,11 +1376,24 @@ static LONG CD32_DoIO(struct IOStdReq *io, APTR priv)
 
     D(bug("%s:%p io_Command=%d\n", __func__, io, io->io_Command));
 
-    if (io->io_Device != &cu->cu_CDBase->cb_Device) {
-        switch (io->io_Command) {
+    if (cdtv) {
+        switch (command) {
         case CMD_READ:
             /* CDTV uses the native byte offsets and lengths for data reads. */
             break;
+        case CDTV_PLAYTRACK:
+            command = CD_PLAYTRACK;
+            break;
+        case CDTV_ATTENUATE:
+            command = CD_ATTENUATE;
+            break;
+        case CDTV_STOP:
+            /* The unit services the aborted request after this command,
+             * issuing one drive stop and replying to the original caller. */
+            if (cu->cu_PlayRequest)
+                cu->cu_PlayRequest->io_Flags |= IOF_ABORT;
+            io->io_Actual = 0;
+            return 0;
         case CDTV_TOCLSN:
             return CD32_CDTVTOC(cu, io);
         case CDTV_PLAYLSN:
@@ -1389,12 +1409,12 @@ static LONG CD32_DoIO(struct IOStdReq *io, APTR priv)
     /* Cached media queries leave the data stream running. Retain its range
      * so the next seek pauses it before releasing the sector DMA slots.
      * Actual media-change responses invalidate the range themselves. */
-    if (io->io_Command != CD_READ && io->io_Command != CD_INFO &&
-        io->io_Command != CD_CHANGENUM && io->io_Command != CD_CHANGESTATE &&
-        io->io_Command != CD_ADDFRAMEINT && io->io_Command != CD_REMFRAMEINT)
+    if (command != CD_READ && command != CD_INFO &&
+        command != CD_CHANGENUM && command != CD_CHANGESTATE &&
+        command != CD_ADDFRAMEINT && command != CD_REMFRAMEINT)
         cu->cu_ReadEnd = 0;
 
-    switch (io->io_Command) {
+    switch (command) {
     case CD_ADDFRAMEINT:
         {
             struct CD32FrameInt *frame;
@@ -1658,6 +1678,9 @@ static LONG CD32_DoIO(struct IOStdReq *io, APTR priv)
             UWORD track = (UWORD)io->io_Offset;
             UWORD count = (UWORD)io->io_Length;
 
+            if (cdtv && !count)
+                count = 1;
+
             if (count == 0) {
                 err = CDERR_BADLENGTH;
             } else if (track <= cu->cu_CDTOC[0].Summary.LastTrack) {
@@ -1671,6 +1694,10 @@ static LONG CD32_DoIO(struct IOStdReq *io, APTR priv)
                 } else {
                     end = bcdmsf2sec(&cu->cu_CDTOC[last].Entry.Position.MSF);
                 }
+                /* CDTV specifies the final frame of the requested
+                 * track, one frame before the following TOC entry. */
+                if (cdtv && end > start)
+                    end--;
                 err = end > start ?
                     CD32_StartPlay(cu, io, start, end - start) :
                     CDERR_BADLENGTH;
