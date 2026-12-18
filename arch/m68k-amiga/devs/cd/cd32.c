@@ -853,7 +853,11 @@ static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
      * prefetched prefix first so the next command never seeks back to
      * sectors that are already in the ring. */
 next_command:
-    if (!cu->cu_ReadEnd || sect_start != cu->cu_ReadNext) {
+    /* For a short forward gap, consuming the intervening frames takes
+     * less time than a new seek. Never skip beyond the active command. */
+    if (!cu->cu_ReadEnd || sect_start < cu->cu_ReadNext ||
+        sect_start >= cu->cu_ReadEnd ||
+        sect_start - cu->cu_ReadNext > 2 * CD32_DATA_SLOTS) {
         if (cu->cu_ReadEnd != 0)
             CD32_PauseDrive(cu);
 
@@ -864,11 +868,9 @@ next_command:
             cu->cu_ReadEnd = 0;
             return CDERR_SeekError;
         }
-        /* Bulk readers turn the ring over repeatedly. Keep the command
-         * open across the next second of sequential requests. Only the
-         * ten armed slots can fill while the client is busy. */
-        cu->cu_ReadEnd = sect_start + sectors +
-            (sectors >= 2 * CD32_DATA_SLOTS ? cu->cu_CDInfo.ReadSpeed : CD32_DATA_SLOTS);
+        /* Keep the stream open across small filesystem requests too.
+         * Only the armed DMA slots can fill while the client is busy. */
+        cu->cu_ReadEnd = sect_start + sectors + cu->cu_CDInfo.ReadSpeed;
         if (cu->cu_ReadEnd > track_end)
             cu->cu_ReadEnd = track_end;
         cu->cu_ReadNext = sect_start;
@@ -926,8 +928,10 @@ next_command:
             mask = (UWORD)(1U << first);
             pending &= ~mask;
             consumed |= mask;
-            copy_sector(&cu->cu_Data[first], priv);
-            sectors--;
+            if (cu->cu_ReadNext >= sect_start) {
+                copy_sector(&cu->cu_Data[first], priv);
+                sectors--;
+            }
             cu->cu_ReadNext++;
         }
 
