@@ -31,6 +31,7 @@ struct NativePlanarOps
                  UWORD, UWORD, HIDDT_DrawMode, UBYTE, PLANEPTR);
     UWORD alignment;
     BOOL allocate;
+    void (*colors4)(APTR, struct HIDD_ViewPortData *, const UWORD *, ULONG);
 };
 
 static inline ULONG planar_bitmap_width(const struct BitMap *bitmap)

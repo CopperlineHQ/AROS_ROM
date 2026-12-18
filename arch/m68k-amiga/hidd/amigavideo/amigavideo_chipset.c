@@ -1329,6 +1329,53 @@ VOID new_setspritevisible(struct amigavideo_staticdata *csd, BOOL visible, int s
                 csd->new_spritey[spritenum], visible);
 }
 
+/* Called with interrupts disabled after writing the last palette entry. */
+static void publish_palette(struct amigavideo_staticdata *csd, struct amigabm_data *bm,
+                            ULONG first, ULONG count)
+{
+    /*
+     * CopLStart belongs to the preliminary DspIns and may be detached after
+     * MrgCop(), while copld continues to point at the active merged list.
+     * Late SetRGB*() calls must therefore key off the live palette pointer,
+     * not the lifetime of the preliminary list storage.
+     */
+    if (bm->copld.copper2_palette && bm->vis) {
+        /* On a screen already flipping embedded planes, a complete
+         * palette can finish inside VBlank, before the caller can set
+         * the first plane. Allow one field for that handoff. Do not
+         * renew the delay if a palette animation keeps writing. */
+        if (!bm->palette_changed)
+            bm->defer_palette = bm->legacy_screen && !first &&
+                                count >= bm->use_colors;
+        bm->palette_changed = TRUE;
+    }
+    Enable();
+
+    /* A detached bitmap has no live copper reader and can be updated now.
+     * Visible palettes are committed by ChangeVPBitMap(), or by VBlank when
+     * the application performs a palette-only change. */
+    if (bm->copld.copper2_palette && !bm->vis)
+        setcoppercolors(csd, bm, bm->palette, FALSE);
+
+}
+
+void setcolors4(struct amigavideo_staticdata *csd, struct amigabm_data *bm,
+                const UWORD *colors, ULONG count)
+{
+    if (!bm->palette || count > csd->max_colors)
+        return;
+
+    Disable();
+    UBYTE *dst = bm->palette;
+    for (ULONG i = 0; i < count; i++) {
+        UWORD rgb = colors[i];
+        *dst++ = ((rgb >> 8) & 15) * 17;
+        *dst++ = ((rgb >> 4) & 15) * 17;
+        *dst++ = (rgb & 15) * 17;
+    }
+    publish_palette(csd, bm, 0, count);
+}
+
 BOOL setcolors(struct amigavideo_staticdata *csd, struct amigabm_data *bm, struct pHidd_BitMap_SetColors *msg)
 {
     D(bug("[AmigaVideo] %s()\n", __func__));
@@ -1359,30 +1406,7 @@ BOOL setcolors(struct amigavideo_staticdata *csd, struct amigabm_data *bm, struc
         //bug("%d: %02x %02x %02x\n", i, red, green, blue);
     }
 
-    /*
-     * CopLStart belongs to the preliminary DspIns and may be detached after
-     * MrgCop(), while copld continues to point at the active merged list.
-     * Late SetRGB*() calls must therefore key off the live palette pointer,
-     * not the lifetime of the preliminary list storage.
-     */
-    if (bm->copld.copper2_palette && bm->vis) {
-        /* On a screen already flipping embedded planes, a complete
-         * palette can finish inside VBlank, before the caller can set
-         * the first plane. Allow one field for that handoff. Do not
-         * renew the delay if a palette animation keeps writing. */
-        if (!bm->palette_changed)
-            bm->defer_palette = bm->legacy_screen && !msg->firstColor &&
-                                msg->numColors >= bm->use_colors;
-        bm->palette_changed = TRUE;
-    }
-    Enable();
-
-    /* A detached bitmap has no live copper reader and can be updated now.
-     * Visible palettes are committed by ChangeVPBitMap(), or by VBlank when
-     * the application performs a palette-only change. */
-    if (bm->copld.copper2_palette && !bm->vis)
-        setcoppercolors(csd, bm, bm->palette, FALSE);
-
+    publish_palette(csd, bm, msg->firstColor, msg->numColors);
     return TRUE;
 }
 

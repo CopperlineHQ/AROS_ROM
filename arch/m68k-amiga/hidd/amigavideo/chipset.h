@@ -66,6 +66,7 @@ VOID resetsprite(struct amigavideo_staticdata *);
 BOOL PrepareCursorBuffer(struct amigavideo_staticdata *, WORD, WORD, UWORD, WORD, WORD);
 VOID setspritevisible(struct amigavideo_staticdata *, BOOL);
 
+void setcolors4(struct amigavideo_staticdata *, struct amigabm_data *, const UWORD *, ULONG);
 BOOL setcolors(struct amigavideo_staticdata *, struct amigabm_data *, struct pHidd_BitMap_SetColors *);
 VOID setscroll(struct amigavideo_staticdata *, struct amigabm_data*);
 
