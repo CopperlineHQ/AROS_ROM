@@ -1,5 +1,9 @@
 
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
 include $(SRCDIR)/config/aros.cfg
+
+USER_INCLUDES := -I$(SRCDIR)/arch/$(AROS_TARGET_CPU)-$(AROS_TARGET_ARCH)/filesys/cdvdfs \
+                 -I$(SRCDIR)/rom/filesys/CDVDFS/src
 
 #MM- workbench-c: kernel-fs-cdvdfs-cdcontrol kernel-fs-cdvdfs-checkcd
 #MM- test: kernel-fs-cdvdfs-cdrom

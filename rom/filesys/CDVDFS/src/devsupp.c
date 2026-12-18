@@ -6,13 +6,14 @@
  *
  * ----------------------------------------------------------------------
  * This code is (C) Copyright 1993,1994 by Frank Munkert.
- *              (C) Copyright 2002-2011 The AROS Development Team
+ *              (C) Copyright 2002-2026 The AROS Development Team
  * All rights reserved.
  * This software may be freely distributed and redistributed for
  * non-commercial purposes, provided this notice is included.
  * ----------------------------------------------------------------------
  * History:
  *
+ * 18-Dec-26 aros      Honor device transfer limits for direct ISO reads.
  * 18-Dec-11 twilen    - SCANINTERVAL=-1: Use media change interrupt.
  * 11-Aug-10 sonic     - Fixed for 64-bit compatibility
  * 08-Apr-07 sonic     - removed redundant "TRACKDISK" option
@@ -70,6 +71,7 @@
 #include "cdcontrol.h"
 #include "globals.h"
 #include "debug.h"
+#include <cdvdfs_platform.h>
 
 int OpenCDRom(struct CDVDBase *global) {
 
@@ -185,6 +187,12 @@ int Get_Startup(struct CDVDBase *global,struct FileSysStartupMsg *fssm) {
                         global->g_std_buffers = de->de_NumBuffers;
                         global->g_file_buffers = de->de_NumBuffers;
                         global->g_memory_type = de->de_BufMemType;
+                        global->g_direct_sectors = 0;
+                        if (de->de_TableSize >= DE_MASK && CDVDFS_DirectReads(global->g_device))
+                        {
+                            global->g_direct_sectors = de->de_MaxTransfer / SCSI_BUFSIZE;
+                            global->g_direct_mask = de->de_Mask;
+                        }
 //                      global->g_memory_type = MEMF_ANY;
 
                         global->g_maybe_map_to_lowercase = TRUE;
