@@ -64,6 +64,10 @@ void BuildScreenViewPorts(struct IntuitionBase *IntuitionBase)
 
 void InitDefaultPreferences(struct Preferences *prefs)
 {
+    /* Applications scale relative input by the advertised tick count.
+     * Start with the classic linear response, including large movements. */
+    prefs->PointerTicks = 1;
+    prefs->EnableCLI &= ~MOUSE_ACCEL;
     prefs->ViewInitX = STANDARD_VIEW_X;
     prefs->ViewInitY = STANDARD_VIEW_Y;
 }
