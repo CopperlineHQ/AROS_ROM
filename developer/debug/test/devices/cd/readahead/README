@@ -33,3 +33,8 @@ construct the disc. An unrelated disc will fail the data checks.
 
 Expect a CD SEQUENTIAL timing line followed by the summary for the 80
 alternating reads, zero failures and exit status 0.
+
+The CD STRIDED check reads two sectors at a time with twelve sectors
+between requests. Verify seven ranges across DMA ring boundaries in
+under 1.5 seconds at double speed. Incorrect data and excessive seeks
+both count as failures.
