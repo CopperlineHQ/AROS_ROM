@@ -35,7 +35,7 @@ int main(void)
     struct BitMap *legacy;
     PLANEPTR first, second;
     BOOL positioned, flipped, restored, palette, bands = FALSE;
-    BOOL held, paired, standalone, accurate, staged, full_only;
+    BOOL held, paired, standalone, accurate, staged, full_only, short_band = FALSE;
     static ULONG frame[2 + 3 * 256];
     ULONG rgb[] = { (2UL << 16) | 1, 0x12000000, 0x34000000, 0x56000000,
                     0xef000000, 0xcd000000, 0xab000000, 0 };
@@ -154,9 +154,27 @@ int main(void)
             top, end, stop, next, (LONG)bands);
         CloseScreen(front);
     }
+    /* A short foreground strip below a taller screen must not cause
+     * the middle viewport to be hidden. Test the live Copper positions. */
+    WORD requested = monitor == PAL_MONITOR_ID ? 211 : 170;
+    front = OpenScreenTags(NULL, SA_Type, CUSTOMSCREEN, SA_Quiet, TRUE,
+        SA_DisplayID, monitor | HIRES_KEY, SA_ShowTitle, FALSE,
+        SA_Top, requested, SA_Width, 640, SA_Height, 50, SA_Depth, 2, TAG_DONE);
+    if (front)
+    {
+        ULONG top = copper_value(&back->ViewPort, 0x8e) >> 8;
+        ULONG start = (copper_value(&front->ViewPort, 0x8e) >> 8) |
+                      ((copper_value(&front->ViewPort, 0x1e4) & 7) << 8);
+        ULONG stop = (copper_value(vp, 0x90) >> 8) | (copper_value(vp, 0x1e4) & 0x700);
+        short_band = front->TopEdge == requested && start == top + requested &&
+                     stop > top + 100 && stop < start;
+        bug("SHORT BAND TEST: requested %ld, actual %ld, middle stop %lu, start %lu, pass %ld\n",
+            (LONG)requested, (LONG)front->TopEdge, stop, start, (LONG)short_band);
+        CloseScreen(front);
+    }
     CloseScreen(screen);
     CloseScreen(back);
     return positioned && flipped && restored && palette && held && paired &&
-           standalone && accurate && staged && full_only && bands ?
+           standalone && accurate && staged && full_only && bands && short_band ?
            RETURN_OK : RETURN_FAIL;
 }
