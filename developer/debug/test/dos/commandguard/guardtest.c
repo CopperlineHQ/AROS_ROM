@@ -3,8 +3,8 @@
 
     Exercise the native DOS reservations with real Exec memory and stack
     swaps. Run on a 2 MiB Amiga without MungWall. Optionally pass the
-    Kingpin loader, Total Carnage CD.AM and Syndicate intro to check recognition
-    after LoadSeg relocation. No game code is executed.
+    Kingpin loader, Total Carnage CD.AM, Syndicate intro and Project-X Main
+    to check recognition after LoadSeg relocation. No game code is executed.
 */
 
 #include <aros/debug.h>
@@ -161,20 +161,20 @@ static void checkCarnage(CONST_STRPTR path)
     check(UnLoadSeg(seg), "release Total Carnage segments");
 }
 
-static void checkSyndicate(CONST_STRPTR path)
+static void checkSamples(CONST_STRPTR path, ULONG firstSize, ULONG lastSize, ULONG clearOffset)
 {
     BPTR seg = LoadSeg(path), last;
     UBYTE *code, *end, *stack;
     ULONG before;
     APTR hold;
 
-    check(seg != BNULL, "load Syndicate intro");
+    check(seg != BNULL, "load sample player");
     if (!seg)
         return;
     last = lastSegment(seg);
-    if (AROS_SEG_DATALEN(seg) != 20072 || AROS_SEG_DATALEN(last) != 420464)
+    if (AROS_SEG_DATALEN(seg) != firstSize || AROS_SEG_DATALEN(last) != lastSize)
     {
-        check(FALSE, "expected Syndicate intro and Chip RAM buffer");
+        check(FALSE, "expected player code and Chip RAM buffer");
         UnLoadSeg(seg);
         return;
     }
@@ -188,12 +188,12 @@ static void checkSyndicate(CONST_STRPTR path)
     if (hold)
     {
         /* Changing the sample clear instruction must disable recognition. */
-        code[0x3a8c] ^= 1;
+        code[clearOffset] ^= 1;
         stack = dos_AllocCommandStack(seg, STACK_BYTES);
         check(stack != NULL, "different player can run with an occupied tail");
         if (stack)
             dos_FreeCommandStack(stack, STACK_BYTES);
-        code[0x3a8c] ^= 1;
+        code[clearOffset] ^= 1;
 
         stack = dos_AllocCommandStack(seg, STACK_BYTES);
         check(!stack, "refuse to overwrite another allocation after the samples");
@@ -226,8 +226,10 @@ int main(int argc, char **argv)
         checkLoader(argv[1]);
     if (argc > 2 && !(argv[2][0] == '-' && !argv[2][1]))
         checkCarnage(argv[2]);
-    if (argc > 3)
-        checkSyndicate(argv[3]);
+    if (argc > 3 && !(argv[3][0] == '-' && !argv[3][1]))
+        checkSamples(argv[3], 20072, 420464, 0x3a8c);
+    if (argc > 4)
+        checkSamples(argv[4], 0x3900, 0x1d2f0, 0x177e);
 
     seg = AllocMem(segmentBytes + 20736, MEMF_CHIP | MEMF_CLEAR);
     packed = AllocMem(606672 + 8, MEMF_CHIP);
