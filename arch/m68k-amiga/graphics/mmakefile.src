@@ -3,6 +3,8 @@
 include $(SRCDIR)/config/aros.cfg
 include $(SRCDIR)/$(CURDIR)/make.opts
 
+#MM- test-graphics-amiga-m68k : test-graphics-classicsprites
+#MM- test-graphics-amiga-m68k-quick : test-graphics-classicsprites-quick
 #MM- test-graphics-amiga-m68k : test-graphics-spriteviewport
 #MM- test-graphics-amiga-m68k-quick : test-graphics-spriteviewport-quick
 #MM- test-graphics-amiga-m68k : test-graphics-beamalarms

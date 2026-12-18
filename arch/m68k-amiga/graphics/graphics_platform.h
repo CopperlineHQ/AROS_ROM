@@ -18,6 +18,14 @@ static inline ULONG AlternateSourceMode(ULONG mode)
     return INVALID_ID;
 }
 
+static inline BOOL UsePlanarSprite(ULONG width, ULONG height, ULONG depth)
+{
+    /* The chipset can consume these sprite sizes without expanding
+     * every frame of a sprite sheet to a separate LUT8 bitmap. */
+    return (width == 16 || width == 32 || width == 64) &&
+           height > 0 && height <= 0xffff && depth > 0 && depth <= 8;
+}
+
 static inline BOOL DeferSoftwareDisplay(struct GfxBase *GfxBase)
 {
     return OpenResource(DEFERRED_RESIDENT_RESOURCE) != NULL;

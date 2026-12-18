@@ -53,6 +53,8 @@ struct amigabm_data
     /* old stuff.. */
     struct BitMap               *pbm;
     struct BitMap               *displayed_pbm;
+    LONG                        plane_offset;
+    BOOL                        legacy_planes;
     WORD                        width;
     WORD                        height;
     WORD                        viewportheight;
