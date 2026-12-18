@@ -3,6 +3,13 @@
 #ifndef GRAPHICS_PLATFORM_H
 #define GRAPHICS_PLATFORM_H
 
+#include <graphics/modeid.h>
+
+static inline ULONG AlternateSourceMode(ULONG mode)
+{
+    return INVALID_ID;
+}
+
 static inline BOOL DeferSoftwareDisplay(struct GfxBase *GfxBase)
 {
     return FALSE;

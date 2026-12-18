@@ -231,6 +231,36 @@ static BOOL test_aga_screen(void)
     return result;
 }
 
+/* Gunship 2000 supplies the source monitor and colour requirements but
+ * no explicit dimensions. The local equivalent must retain the geometry. */
+static BOOL test_source_mode(void)
+{
+    ULONG local = video_standard();
+    ULONG other = local == PAL_MONITOR_ID ? NTSC_MONITOR_ID : PAL_MONITOR_ID;
+    struct TagItem tags[] =
+    {
+        { BIDTAG_DIPFMustHave, DIPF_IS_DBUFFER | DIPF_IS_SPRITES },
+        { BIDTAG_SourceID, other | LORES_KEY },
+        { BIDTAG_Depth, 8 },
+        { BIDTAG_RedBits, 8 },
+        { BIDTAG_GreenBits, 8 },
+        { BIDTAG_BlueBits, 8 },
+        { TAG_DONE, 0 }
+    };
+    ULONG mode = BestModeIDA(tags);
+    ULONG doubled, hires;
+
+    tags[1].ti_Data = other | LORESSDBL_KEY;
+    doubled = BestModeIDA(tags);
+    tags[1].ti_Data = other | HIRES_KEY | LORESLACE_KEY;
+    hires = BestModeIDA(tags);
+    bug("SOURCE MODE: regular %08lx, doubled %08lx, hires lace %08lx\n",
+        mode, doubled, hires);
+    return mode == (local | LORES_KEY) &&
+           doubled == (local | LORESSDBL_KEY) &&
+           hires == (local | HIRES_KEY | LORESLACE_KEY);
+}
+
 /* Theme Park's CDXL player opens an eight-plane interleaved bitmap.
  * Check both the public geometry and the two successive DMA row steps. */
 static BOOL test_scan_double(void)
@@ -310,14 +340,16 @@ int main(int argc, char **argv)
     BOOL lace = screen_test(TRUE, user_list);
     BOOL aga_ok = !aga || test_aga_screen();
     BOOL scroll_ok = !aga || test_aga_scroll();
+    BOOL source_ok = !aga || test_source_mode();
     BOOL scan_ok = !aga || test_scan_double();
 
     bug("COPPER STORAGE TEST: progressive %ld, interlaced %ld\n", (LONG)plain, (LONG)lace);
     if (aga)
     {
         bug("COPPER STORAGE TEST: AGA palette and blank view %s\n", aga_ok ? "PASS" : "FAIL");
+        bug("COPPER STORAGE TEST: AGA source mode %s\n", source_ok ? "PASS" : "FAIL");
         bug("COPPER STORAGE TEST: AGA scan doubling %s\n", scan_ok ? "PASS" : "FAIL");
         bug("COPPER STORAGE TEST: AGA scrolling %s\n", scroll_ok ? "PASS" : "FAIL");
     }
-    return plain && lace && aga_ok && scroll_ok && scan_ok ? RETURN_OK : RETURN_FAIL;
+    return plain && lace && aga_ok && scroll_ok && source_ok && scan_ok ? RETURN_OK : RETURN_FAIL;
 }
