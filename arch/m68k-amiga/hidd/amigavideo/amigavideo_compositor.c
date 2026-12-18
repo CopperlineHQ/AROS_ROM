@@ -391,12 +391,15 @@ void AmigaVideo_MoveBitmap(struct amigavideo_staticdata *csd, struct amigabm_dat
 void AmigaVideo_PositionBitmap(struct amigavideo_staticdata *csd, struct amigabm_data *data,
                                 LONG newxoffset, LONG newyoffset)
 {
-    /* Negative offsets scroll an oversized screen: the surplus becomes a
-       bitplane offset in setcopperscroll(). Keep at least one line in view. */
+    /* Negative offsets scroll into the bitmap. Positive offsets position
+     * it on the monitor, where a short panel can start below its own
+     * height. Keep at least one line in view in either direction. */
+    BOOL pal = csd->palmode || (data->modeid & MONITOR_ID_MASK) == PAL_MONITOR_ID;
+    LONG rows = (REZ_Y_MIN + (pal ? REZ_PAL_LINES : 0)) << data->interlace;
     if (newyoffset <= -data->height)
         newyoffset = -(data->height - 1);
-    if (newyoffset >= data->height)
-        newyoffset = data->height - 1;
+    if (newyoffset >= rows)
+        newyoffset = rows - 1;
 
     /*
      * An OCS display fragment cannot cross the 8-bit vertical-counter
