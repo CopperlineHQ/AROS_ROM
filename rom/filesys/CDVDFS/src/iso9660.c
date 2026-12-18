@@ -4,13 +4,14 @@
  *
  * ----------------------------------------------------------------------
  * This code is (C) Copyright 1993,1994 by Frank Munkert.
- *              (C) Copyright 2007-2010 The AROS Development Team.
+ *              (C) Copyright 2007-2026 The AROS Development Team.
  * All rights reserved.
  * This software may be freely distributed and redistributed for
  * non-commercial purposes, provided this notice is included.
  * ----------------------------------------------------------------------
  * History:
  *
+ * 18-Dec-26 aros    - Batch large ISO reads into eligible caller buffers.
  * 20-Apr-10 neil    - Added work-around for Rock Ridge discs that have
  *                     version numbers in file names.
  * 10-Feb-10 neil    - Removed error in fetching Rock Ridge names.
@@ -724,6 +725,41 @@ int Iso_Read_From_File(CDROM_OBJ *p_file, char *p_buffer, int p_buffer_length)
     {
         D(bug("[CDVDFS]\tRead: BPos: %6ld; FPos: %6ld; Ofst: %6ld; Blck: %6ld;\n", buf_pos, p_file->pos, offset, loc));
 
+        /* Stream whole sectors directly into the caller's buffer. Keep
+         * partial sectors in the cache so the next read can reuse them. */
+        remain_file = Dir_Data_Length(OBJ(p_file,dir)) - p_file->pos;
+        if (!offset && cd->split_cache && global->g_direct_sectors >= 2 &&
+            p_buffer_length >= 8 * SCSI_BUFSIZE && todo >= 2 * SCSI_BUFSIZE &&
+            remain_file >= 2 * SCSI_BUFSIZE)
+        {
+            UBYTE *dest = (UBYTE *)p_buffer + buf_pos;
+            ULONG sectors = (todo < remain_file ? todo : remain_file) / SCSI_BUFSIZE;
+            if (sectors > global->g_direct_sectors)
+                sectors = global->g_direct_sectors;
+            /* End on a cache boundary to avoid a backwards read for the tail. */
+            sectors -= (loc + sectors) & (cd->buffer_sectors - 1);
+            len = sectors * SCSI_BUFSIZE;
+            if (sectors >= 2 && (uint64_t)loc + sectors <= vol->read_end &&
+                !(((IPTR)dest | (IPTR)(dest + len - 2)) & ~global->g_direct_mask))
+            {
+                cd->cache_io_busy = TRUE;
+                int ok = Read_From_Drive(cd, dest, len, loc, sectors);
+                cd->cache_io_busy = FALSE;
+                if (!ok)
+                {
+                    global->iso_errno = ISOERR_SCSI_ERROR;
+                    return -1;
+                }
+                loc += sectors;
+                buf_pos += len;
+                p_file->pos += len;
+                todo -= len;
+                if (len == remain_file)
+                    break;
+                continue;
+            }
+        }
+
         if (!Read_File_Chunk(cd, loc))
         {
             global->iso_errno = ISOERR_SCSI_ERROR;
@@ -731,10 +767,6 @@ int Iso_Read_From_File(CDROM_OBJ *p_file, char *p_buffer, int p_buffer_length)
         }
 
         remain_block = cd->buffer_bytes - offset;
-        /*
-         * how much data left in a file?
-         */
-        remain_file = Dir_Data_Length(OBJ(p_file,dir)) - p_file->pos;
 
         /*
          * how much data remain in file vs chunk?

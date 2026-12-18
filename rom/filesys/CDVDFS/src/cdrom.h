@@ -4,6 +4,7 @@
 /*
  * History:
  *
+ * 18-Dec-26 aros      Share the checked drive read with the ISO reader.
  * 29-Oct-26 aros      Remember cache allocation requirements for recovery.
  * 06-Mar-09 error     - Removed madness, fixed insanity. Cleanup started
  */
@@ -115,6 +116,8 @@ CDROM *Open_CDROM
 		int p_file_buffers
 	);
 
+int Read_From_Drive(CDROM *cd, unsigned char *buffer, long buffer_length,
+                    long sector, int sectors);
 int Read_Chunk(CDROM *p_cd, long p_sector);
 int Read_File_Chunk(CDROM *p_cd, long p_sector);
 void Cleanup_CDROM(CDROM *p_cd);

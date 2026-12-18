@@ -84,6 +84,20 @@ int main(void)
                         check(!(hardware_mask & pending_bit), "acknowledged completion cannot keep IRQ2 asserted");
                     }
             }
+#ifdef TEST_SECTOR_WAIT
+    for (expire = 0; expire <= 1; ++expire) {
+        struct FakeCDBase base = {0};
+        struct CD32Unit unit = { .cu_CDBase = &base };
+        active = &unit;
+        wakeups = timer_starts = timer_ends = hardware_mask = inject = 0;
+        armed = CD32_PBX_MASK;
+        UWORD slots = CD32_WaitForSector(&unit);
+        check(slots == (expire ? 0 : (1u << 3)), "ignore early wake and report data or timeout");
+        check(wakeups == 2 && timer_starts == 1 && timer_ends == 1,
+              "early wake does not shorten or extend the deadline");
+        check(!hardware_mask && !unit.cu_IntEnable, "disarm PBX on both exits");
+    }
+#endif
     partial_response(197, 1);
     partial_response(255, 2);
     printf("INTMASK TEST: %u/%u pass, %u failures\n", checks - failures, checks, failures);

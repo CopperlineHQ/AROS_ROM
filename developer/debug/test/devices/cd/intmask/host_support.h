@@ -6,12 +6,16 @@
 typedef uint32_t ULONG;
 #define VOID void
 typedef uint8_t UBYTE;
+typedef uint16_t UWORD;
+struct IORequest { int complete; };
+struct FakeCDBase { struct IORequest cb_TimerRequest; };
 #define TRUE 1
 #define SIGF_SINGLE 16
 #define CDERR_NotSpecified 20
 #define D(x)
 struct CD32Misc { UBYTE Response[256]; };
 struct CD32Unit {
+    struct FakeCDBase *cu_CDBase;
     ULONG cu_IntEnable;
     UBYTE cu_RxHead;
     struct CD32Misc *cu_Misc;
@@ -72,4 +76,32 @@ static void writel(ULONG value, ULONG address)
         deliver_interrupt();
     }
     hardware_mask = value;
+}
+
+static unsigned wakeups, timer_starts, timer_ends, expire;
+static UWORD armed;
+static UWORD readw(ULONG address)
+{
+    if (address != AKIKO_CDPBX) abort();
+    return armed;
+}
+static void cd32TimeoutStart(struct CD32Unit *cu, ULONG ms)
+{
+    if (!ms || ++timer_starts > 1) abort();
+    cu->cu_CDBase->cb_TimerRequest.complete = 0;
+}
+static void cd32TimeoutEnd(struct CD32Unit *cu) { timer_ends++; }
+static int CheckIO(struct IORequest *io) { return io->complete; }
+static void Wait(ULONG mask)
+{
+    if (mask != SIGF_SINGLE || !(hardware_mask & AKIKO_CDINT_PBX) || ++wakeups > 2)
+        abort();
+    /* The first signal arrives before the sector. The next is either
+     * an actual DMA completion or the timer expiring. */
+    if (wakeups == 2) {
+        if (expire)
+            active->cu_CDBase->cb_TimerRequest.complete = 1;
+        else
+            armed &= ~(1u << 3);
+    }
 }

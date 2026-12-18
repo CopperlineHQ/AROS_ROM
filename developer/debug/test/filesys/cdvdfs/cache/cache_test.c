@@ -35,7 +35,8 @@ static void setup(struct Fixture *f, unsigned budget)
         f->slots[i].buffer_sector = i < 2 ? 0 : i - 2;
     }
     allocations_left = budget;
-    io_count = bad_flags = 0;
+    io_count = bad_flags = largest_read = unguarded = fail_next = 0;
+    f->volume.cd = &f->cd;
 }
 static void cleanup(struct Fixture *f)
 {
@@ -51,10 +52,88 @@ static int read_sector(struct Fixture *f, long sector, int file)
         if (f->cd.buffer[i] != expected(sector, i)) return 0;
     return 1;
 }
+static void stream_test(unsigned direct, unsigned skip, unsigned budget)
+{
+    enum { batch = 150480, bytes = 2 * batch + 473 };
+    struct Fixture f;
+    struct FileRecord record = { 201, bytes, 0 };
+    CDROM_OBJ file = { &f.global, &f.volume, &record, 0 };
+    UBYTE *storage = malloc(bytes + 4);
+    UBYTE *out = storage + 2 + skip;
+    int valid = 1;
+
+    setup(&f, budget);
+    f.global.g_direct_sectors = direct;
+    f.global.g_direct_mask = ~(IPTR)1;
+    memset(storage, 0x5a, bytes + 4);
+    check(Iso_Read_From_File(&file, (char *)out, batch) == batch &&
+          Iso_Read_From_File(&file, (char *)out + batch, batch) == batch &&
+          Iso_Read_From_File(&file, (char *)out + 2 * batch, batch) == 473 &&
+          file.pos == bytes && Iso_Read_From_File(&file, (char *)out, 1) == 0,
+          "stream returns both batches and a short final read at EOF");
+    for (unsigned i = 0; i < bytes; ++i)
+        valid &= out[i] == expected(201 + i / SCSI_BUFSIZE, i % SCSI_BUFSIZE);
+    check(valid && out[-1] == 0x5a && out[bytes] == 0x5a,
+          "stream preserves byte order, partial sectors and guard bytes");
+    check(!unguarded && !f.cd.cache_io_busy, "drive I/O holds and releases cache guard");
+    if (direct && !skip)
+        check(io_count <= 10 && largest_read <= direct, "stream batches sectors within transfer limit");
+    else
+        check(largest_read <= 2, "unaligned or non-opted-in buffers use cache");
+    cleanup(&f);
+    free(storage);
+}
+
+static void stream_limits(void)
+{
+    struct Fixture f;
+    struct FileRecord record = { 200, 21 * SCSI_BUFSIZE, 0 };
+    CDROM_OBJ file = { &f.global, &f.volume, &record, 0 };
+    UBYTE out[24 * SCSI_BUFSIZE];
+
+    setup(&f, 2);
+    f.global.g_direct_sectors = 6;
+    f.global.g_direct_mask = ~(IPTR)0;
+    f.volume.read_end = 221;
+    memset(out, 0x5a, sizeof(out));
+    check(Iso_Read_From_File(&file, (char *)out, sizeof(out)) == (int)record.data_length &&
+          largest_read == 6 && io_count <= 5 && out[record.data_length] == 0x5a &&
+          out[record.data_length - 1] == expected(220, SCSI_BUFSIZE - 1),
+          "short device limit and odd volume end preserve the final sector");
+    file.pos = 0;
+    largest_read = 0;
+    f.global.g_direct_mask = 0;
+    check(Iso_Read_From_File(&file, (char *)out, sizeof(out)) == (int)record.data_length &&
+          largest_read <= 2, "inaccessible caller buffer falls back to cache");
+    cleanup(&f);
+}
+
+static void stream_error(void)
+{
+    struct Fixture f;
+    struct FileRecord record = { 200, 65536, 0 };
+    CDROM_OBJ file = { &f.global, &f.volume, &record, 0 };
+    UBYTE out[65536];
+    setup(&f, 2);
+    f.global.g_direct_sectors = 32;
+    f.global.g_direct_mask = ~(IPTR)0;
+    fail_next = 1;
+    check(Iso_Read_From_File(&file, (char *)out, sizeof(out)) == -1 &&
+          file.pos == 0 && f.global.iso_errno == ISOERR_SCSI_ERROR &&
+          !f.cd.cache_io_busy, "failed stream transfer preserves position and releases cache");
+    cleanup(&f);
+}
+
 int main(void)
 {
     struct Fixture f;
     int okay = 1;
+    stream_test(32, 0, 2);
+    stream_test(32, 0, 0);
+    stream_test(32, 1, 2);
+    stream_test(0, 0, 2);
+    stream_error();
+    stream_limits();
     setup(&f, 2);
     for (unsigned i = 0; i < 1000; i++)
         okay &= read_sector(&f, i & 1 ? 2119 : 2040, 1);

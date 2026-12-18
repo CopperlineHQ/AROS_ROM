@@ -3,6 +3,7 @@
 """Exercise the production CD32 interrupt-mask helpers with an injected IRQ."""
 import argparse
 import pathlib
+import re
 import shlex
 import subprocess
 import sys
@@ -25,10 +26,20 @@ start = text.index('static VOID CD32_IntEnable(')
 end = text.index('static AROS_INTH1(', start)
 rx_start = text.index('static VOID CD32_ArmAsyncResponse(')
 rx_end = text.index('/* Command/response timeout', rx_start)
+# Exercise the sector wait independently of the rest of the drive protocol.
+sector_wait = ''
+if 'static UWORD CD32_WaitForSector(' in text:
+    a = text.index('static UWORD CD32_WaitForSector(')
+    b = text.index('\n}', a) + 2
+    sector_wait = '#define TEST_SECTOR_WAIT 1\n' + '\n'.join(
+        re.findall(r'^#define CD32_(?:DATA_SLOTS|PBX_MASK|CMD_TIMEOUT_MS) .*', text, re.M)
+    ) + '\n' + text[a:b]
+elif not args.source:
+    raise SystemExit('Missing production sector wait helper')
 with tempfile.TemporaryDirectory(prefix='aros-cd32-intmask-') as directory:
     unit = pathlib.Path(directory) / 'test.c'
     binary = pathlib.Path(directory) / 'test'
-    unit.write_text('#include "host_support.h"\n' + text[start:end] + text[rx_start:rx_end] +
+    unit.write_text('#include "host_support.h"\n' + text[start:end] + text[rx_start:rx_end] + sector_wait +
                     '\n#include "intmask.c"\n')
     compiler = shlex.split(args.cc)
     sanitizers = sanitizer_options(compiler, args.require_sanitizers)
