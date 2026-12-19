@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2012, The AROS Development Team.  All rights reserved.
+ * Copyright (C) 2012-2026, The AROS Development Team.  All rights reserved.
  * Author: Jason S. McMullan <jason.mcmullan@gmail.com>
  *
  * Licensed under the AROS PUBLIC LICENSE (APL) Version 1.1
@@ -41,12 +41,11 @@
         The "_pchar" and "_mchar" environment variables are used to determine
         where to split the command, and what action to perform.
 
-        If "_pchar" is not defined, "|" is used by default. A defined value
-        overrides the default, and an empty value disables pipe splitting.
-        "_mchar" has no default.
+        An unset or empty variable disables its separator.
 
     EXAMPLE
 
+        > set _pchar "|"
         > set _mchar ";"
         > echo Hello ; echo World
         Hello
@@ -63,6 +62,8 @@
     INTERNALS
 
     HISTORY
+
+        41.2  Require an explicit _pchar for pipe splitting.
 
 ******************************************************************************/
 
@@ -172,7 +173,7 @@ static LONG pcharExecute(struct Library *DOSBase, STRPTR cmd, CONST_STRPTR pchar
 }
 
 
-AROS_SH1(Pipe, 41.1,
+AROS_SH1(Pipe, 41.2,
 AROS_SHA(STRPTR, , , /F,   ""))
 {
     AROS_SHCOMMAND_INIT
@@ -184,12 +185,7 @@ AROS_SHA(STRPTR, , , /F,   ""))
     STRPTR tcmd, subcmd, cp;
 
     len = GetVar("_pchar", pchar, sizeof pchar, GVF_LOCAL_ONLY | LV_VAR);
-    if (len < 0)
-    {
-        pchar[0] = '|';
-        pchar[1] = 0;
-    }
-    else if (len == 0)
+    if (len <= 0)
         pchar[0] = 0;
     pchar[2] = 0;
 
