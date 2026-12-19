@@ -5,7 +5,42 @@
 #include "cd32.h"
 typedef uint32_t ULONG;
 #define VOID void
-struct CD32Unit { ULONG cu_IntEnable; };
+typedef uint8_t UBYTE;
+#define TRUE 1
+#define SIGF_SINGLE 16
+#define CDERR_NotSpecified 20
+#define D(x)
+struct CD32Misc { UBYTE Response[256]; };
+struct CD32Unit {
+    ULONG cu_IntEnable;
+    UBYTE cu_RxHead;
+    struct CD32Misc *cu_Misc;
+    void *cu_Task, *cu_PlayRequest;
+    int cu_PlayError, cu_PlayDone;
+};
+static UBYTE tail, comparator;
+static unsigned packets, signals;
+static UBYTE readb(ULONG addr)
+{
+    if (addr != AKIKO_CDRXINX) abort();
+    return tail;
+}
+static void writeb(UBYTE value, ULONG addr)
+{
+    if (addr != AKIKO_CDRXCMP) abort();
+    comparator = value;
+}
+static void Signal(void *task, ULONG mask)
+{
+    if (mask != SIGF_SINGLE) abort();
+    signals++;
+}
+static int CD32_HandleUnsolicited(struct CD32Unit *cu, UBYTE start)
+{
+    if (cu->cu_Misc->Response[start] != 4) abort();
+    packets++;
+    return 1;
+}
 static void CD32_IntDisable(struct CD32Unit *, ULONG);
 static struct CD32Unit *active;
 static ULONG hardware_mask, pending_bit;

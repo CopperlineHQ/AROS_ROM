@@ -1,0 +1,23 @@
+Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+CDTV device compatibility on CD32
+==================================
+
+Build test-devices-cdtv or test-devices-cdtv-quick through the native CD
+device test group. Run devices/cdtv/cdtvtest on a freshly booted CD32
+with no other cdtv.device clients. Use a Mode 1 data track followed by
+an ordinary stereo audio track at least five seconds long. Silent audio
+works. The fixture in ../cdplaytrack/README meets these requirements.
+
+The test checks the Exec device list before opening, after a failed open,
+with two callers and after final close. It logs free Chip RAM for comparison
+between ROMs. Other tasks can allocate memory during the test, so pass/fail
+uses device lifetime and I/O results instead of a fixed memory threshold.
+
+Command 48 returns eight-byte TOC records. The test compares their track
+positions with cd.device and checks the summary, track offset, lead-out,
+record count and buffer boundary. Command 44 plays a range of logical
+sectors on cdtv.device and controls attenuation on cd.device. The test
+checks both interfaces, including natural completion and cancellation.
+
+Exit status 0 means success. Failures are logged and return 20.
