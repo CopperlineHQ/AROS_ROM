@@ -5,6 +5,7 @@
 #include <exec/execbase.h>
 #include <exec/io.h>
 #include <proto/exec.h>
+#include <proto/mathieeesingbas.h>
 #include <proto/oop.h>
 #include <string.h>
 
@@ -24,6 +25,20 @@ static BOOL try_library(const char *name)
         return FALSE;
     CloseLibrary(lib);
     return TRUE;
+}
+
+/* The single-precision library must be callable on a bare ROM boot,
+ * including machines that defer its initialization until first open. */
+static BOOL try_math(void)
+{
+    struct Library *MathIeeeSingBasBase = OpenLibrary("mathieeesingbas.library", 40);
+    BOOL passed;
+
+    if (!MathIeeeSingBasBase)
+        return FALSE;
+    passed = IEEESPFix(0x40600000) == 3; /* IEEE single 3.5 */
+    CloseLibrary(MathIeeeSingBasBase);
+    return passed;
 }
 
 static BOOL try_device(const char *name)
@@ -55,7 +70,7 @@ int main(int argc, char **argv)
     BOOL storage = OOP_FindClass("hidd.storage.bus") && OOP_FindClass("hidd.bus");
     BOOL ata = OOP_FindClass("hidd.ata") && OOP_FindClass("hidd.ata.bus");
     BOOL libraries = try_library("ata_gayle.hidd") && try_library("lowlevel.library") &&
-        try_library("partition.library") && try_library("mathieeesingbas.library");
+        try_library("partition.library") && try_math();
     BOOL devices = try_device("cd.device") && try_device("ramdrive.device") && try_device("ata.device");
     BOOL passed = boot_policy_ok && storage && ata && libraries && devices;
 
