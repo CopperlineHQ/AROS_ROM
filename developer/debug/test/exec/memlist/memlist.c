@@ -29,6 +29,8 @@ int main(void)
     struct MemHeader *mh;
     ULONG failures = 0, headers = 0, i;
     IPTR total, chip, fast;
+    IPTR chipEnd = SysBase->MaxLocMem;
+    IPTR slowEnd = (IPTR)SysBase->MaxExtMem;
 
     Forbid();
     ForeachNode(&SysBase->MemList, mh)
@@ -69,6 +71,33 @@ int main(void)
                 romareas[i].lower, type);
             failures++;
         }
+    }
+
+    /* The last byte below MaxLocMem must be Chip RAM. The next byte
+     * can be Fast RAM on an expanded A1200, but never Chip RAM. */
+    if (!chipEnd || !(TypeOfMem((APTR)(chipEnd - 1)) & MEMF_CHIP) ||
+        (TypeOfMem((APTR)chipEnd) & MEMF_CHIP))
+    {
+        bug("EXEC MEMLIST FAIL: MaxLocMem %08lx is not the end of Chip RAM\n", chipEnd);
+        failures++;
+    }
+
+    /* Only the Slow RAM window at $c00000 contributes to MaxExtMem.
+     * Check both a stock A500 with trapdoor RAM and one without it. */
+    if (TypeOfMem((APTR)0x00c00000) & MEMF_FAST)
+    {
+        if (slowEnd <= 0x00c00000 || slowEnd > 0x00dc0000 ||
+            !(TypeOfMem((APTR)(slowEnd - 1)) & MEMF_FAST) ||
+            (TypeOfMem((APTR)slowEnd) & MEMF_FAST))
+        {
+            bug("EXEC MEMLIST FAIL: MaxExtMem %08lx is not the end of Slow RAM\n", slowEnd);
+            failures++;
+        }
+    }
+    else if (slowEnd)
+    {
+        bug("EXEC MEMLIST FAIL: MaxExtMem %08lx without Slow RAM\n", slowEnd);
+        failures++;
     }
 
     /* The total is all RAM, so it is the chip total plus the fast total. */

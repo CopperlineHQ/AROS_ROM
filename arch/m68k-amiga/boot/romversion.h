@@ -9,6 +9,6 @@
 */
 
 #define ROM_VERSION     46
-#define ROM_REVISION    12
+#define ROM_REVISION    13
 
 #endif /* ROMVERSION_H */

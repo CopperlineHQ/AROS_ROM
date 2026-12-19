@@ -929,12 +929,17 @@ void exec_boot(ULONG *membanks, ULONG *cpupcr)
 
         mh = addmemoryregion(addr, size, BootS, FALSE);
         Enqueue(&SysBase->MemList, &mh->mh_Node);
+    }
 
-        /* Adjust MaxLocMem and MaxExtMem as needed */
-        if (addr < 0x00200000)
-            SysBase->MaxLocMem = (size + 0xffff) & 0xffff0000;
-        else if (addr < 0x00d00000)
-            SysBase->MaxExtMem = size ? (APTR)(((0xc00000 + (size + 0xffff)) & 0xffff0000)) : 0;
+    /* krnPrepareExecBase already registered the first bank. Walk the
+     * complete list so it counts too. mh_Upper includes the low trap
+     * reservation in the Chip RAM address range. Only the Slow RAM bank
+     * at $c00000 contributes to MaxExtMem. */
+    ForeachNode(&SysBase->MemList, mh) {
+        if (mh->mh_Attributes & MEMF_CHIP)
+            SysBase->MaxLocMem = (IPTR)mh->mh_Upper;
+        else if ((IPTR)mh->mh_Lower == 0x00c00000)
+            SysBase->MaxExtMem = mh->mh_Upper;
     }
 
     /* Now that we have a valid SysBase, we can call ColdCapture */
