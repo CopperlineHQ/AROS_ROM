@@ -1,0 +1,13 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+
+# Keep the test small enough to load below the fixed allocation.
+USER_LDFLAGS := -static -nostdlib -s
+
+#MM test-devices-cd-placement : includes linklibs
+
+%build_progs mmake=test-devices-cd-placement \
+    files=cdplacement targetdir=$(AROS_TESTS)/devices/cd
+
+%common
