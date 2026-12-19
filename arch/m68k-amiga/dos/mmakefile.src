@@ -4,6 +4,8 @@ include $(SRCDIR)/config/aros.cfg
 
 #MM- test-dos-amiga-m68k : test-dos-cdbootconsole test-dos-hunkplacement test-dos-packetplacement test-dos-streamfootprint test-dos-bootreuse
 #MM- test-dos-amiga-m68k-quick : test-dos-cdbootconsole-quick test-dos-hunkplacement-quick test-dos-packetplacement-quick test-dos-streamfootprint-quick test-dos-bootreuse-quick
+#MM- test-dos-amiga-m68k : test-dos-commandguard
+#MM- test-dos-amiga-m68k-quick : test-dos-commandguard-quick
 #MM- test-dos-common-amiga-m68k : test-dos-amiga-m68k
 #MM- test-dos-common-amiga-m68k-quick : test-dos-amiga-m68k-quick
 
@@ -17,6 +19,6 @@ USER_CPPFLAGS := -DUSE_EXEC_DEBUG -D__DOS_NOLIBBASE__ -D__DOS_NOLIBINLINE__
 USER_CFLAGS := -Wa,--defsym,SysBase=4
 
 %build_archspecific mainmmake=kernel-dos maindir=rom/dos \
-    arch=amiga-m68k modname=dos files=bootconsole
+    arch=amiga-m68k modname=dos files="bootconsole commandguard"
 
 %common
