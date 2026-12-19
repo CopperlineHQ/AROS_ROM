@@ -1193,6 +1193,7 @@ UBYTE bltnode_wrapper(VOID)
 }
 
 #define BEAMSYNC_ALARM 0x0f00
+#define BEAMSYNC_ICR (1 << 2)
 /* AOS must use some GfxBase flags field for these. Later.. */
 #define bqvar GfxBase->pad3
 #define BQ_NEXT 1
@@ -1259,15 +1260,23 @@ static AROS_INTH1(gfx_blit, struct GfxBase *, GfxBase)
 
     if (bqvar & BQ_BEAMSYNC) {
         UWORD vpos = VBeamPos();
-        bqvar &= ~BQ_BEAMSYNCWAITING;
+        /* Either the CIA interrupt or the next field woke this queue.
+         * Stop consuming alarms before running the node or rearming. */
+        if (bqvar & BQ_BEAMSYNCWAITING) {
+            AbleICR(GfxBase->cia, BEAMSYNC_ICR);
+            bqvar &= ~BQ_BEAMSYNCWAITING;
+        }
         if (!(bqvar & BQ_MISSED) && bn->beamsync > vpos) {
             volatile struct CIA *ciab = (struct CIA*)0xbfd000;
             UWORD w = BEAMSYNC_ALARM - (bn->beamsync - vpos);
+            /* A masked alarm may still be latched in cia.resource. */
+            SetICR(GfxBase->cia, BEAMSYNC_ICR);
             bqvar |= BQ_BEAMSYNCWAITING;
             ciab->ciacrb &= ~0x80;
             ciab->ciatodhi = 0;
             ciab->ciatodmid = w >> 8;
             ciab->ciatodlow = w;
+            AbleICR(GfxBase->cia, 0x80 | BEAMSYNC_ICR);
             return 0;
         }
     }
@@ -2027,14 +2036,16 @@ VOID initcustom(struct amigavideo_staticdata *csd)
     SetIntVector(INTB_BLIT, &GfxBase->bltsrv);
     custom->intena = INTF_BLIT;
 
-    // CIA-B TOD counts scanlines */
+    /* CIA-B TOD counts scanlines. Keep the vector installed but the alarm
+     * masked until QBSBlit needs it. Other EXTER servers use the pending
+     * alarm bit when they program the CIA directly. */
     GfxBase->timsrv.is_Code = (APTR)gfx_beamsync;
     GfxBase->timsrv.is_Data = csd;
     GfxBase->timsrv.is_Node.ln_Name = "Beamsync";
     GfxBase->timsrv.is_Node.ln_Type = NT_INTERRUPT;
     Disable();
     AddICRVector(GfxBase->cia, 2, &GfxBase->timsrv);
-    AbleICR(GfxBase->cia, 1 << 2);
+    AbleICR(GfxBase->cia, BEAMSYNC_ICR);
     ciab->ciacrb |= 0x80;
     ciab->ciatodhi = 0;
     /* TOD/ALARM CIA bug: http://eab.abime.net/showpost.php?p=277315&postcount=10 */
@@ -2044,7 +2055,6 @@ VOID initcustom(struct amigavideo_staticdata *csd)
     ciab->ciatodhi = 0;
     ciab->ciatodmid = 0;
     ciab->ciatodlow = 0;
-    AbleICR(GfxBase->cia, 0x80 | (1 << 2));
     Enable();
 
     GfxBase->NormalDisplayColumns = 640;
