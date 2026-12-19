@@ -26,10 +26,11 @@ typedef struct vol_reg_node {
 
 struct CDVDBase;
 
-void Register_Lock (LOCK *p_lock);
-void Unregister_Lock (LOCK *p_lock);
+t_bool Register_Lock (LOCK *p_lock);
+t_lock_node **Find_Lock (struct CDVDBase *global, LOCK *lock);
+void Unregister_Lock (t_lock_node **link);
 int Reinstall_Locks (struct CDVDBase *global);
-void Register_File_Handle(CDROM_OBJ *p_obj);
+t_bool Register_File_Handle(CDROM_OBJ *p_obj);
 void Unregister_File_Handle(CDROM_OBJ *p_obj);
 struct DeviceList *Find_Dev_List (CDROM_OBJ *p_obj);
 int Reinstall_File_Handles (struct CDVDBase *global);
