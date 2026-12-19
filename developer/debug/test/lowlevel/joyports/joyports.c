@@ -24,6 +24,21 @@ static void check(BOOL condition, CONST_STRPTR message)
     }
 }
 
+/* The Speris Legacy keeps its player pointer in A1 while polling port 1.
+ * Observe the public vector directly, and never write through a bad A1. */
+static BOOL idlePadPreservesPointer(void)
+{
+    ULONG player;
+    register ULONG state __asm("d0") = 1;
+    register APTR pointer __asm("a1") = &player;
+    register struct Library *base __asm("a6") = LowLevelBase;
+
+    __asm volatile("jsr %2@(-30)"
+        : "+r"(state), "+r"(pointer) : "r"(base) : "d1", "a0", "cc", "memory");
+
+    return pointer == &player && state == JP_TYPE_GAMECTLR;
+}
+
 int main(void)
 {
     const ULONG first = JP_TYPE_GAMECTLR | JPF_JOY_LEFT | JPF_BUTTON_BLUE;
@@ -35,6 +50,7 @@ int main(void)
     if (!LowLevelBase)
         return RETURN_FAIL;
 
+    check(idlePadPreservesPointer(), "ReadJoyPort returns the idle pad and preserves A1");
     bug("JOYPORTS READY\n");
     for (i = 0; i < 300; i++)
     {

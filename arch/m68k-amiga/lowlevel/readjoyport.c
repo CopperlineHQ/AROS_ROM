@@ -272,7 +272,7 @@ static VOID llPortClose(struct LowLevelBase *LowLevelBase, int port, UWORD potbi
 }
 
 
-AROS_LH1(ULONG, ReadJoyPort,
+AROS_LH1(ULONG, ReadJoyPortImpl,
     AROS_LHA(ULONG, port, D0),
     struct LowLevelBase *, LowLevelBase, 5, LowLevel)
 {
@@ -317,4 +317,4 @@ AROS_LH1(ULONG, ReadJoyPort,
   return JP_TYPE_NOTAVAIL;
 
   AROS_LIBFUNC_EXIT
-} /* ReadJoyPort */
+} /* ReadJoyPortImpl */
