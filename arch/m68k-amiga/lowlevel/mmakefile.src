@@ -13,16 +13,17 @@ FILES := \
 	stoptimerint \
 	lowlevel_amiga
 
+USER_AFLAGS := -I$(GENINCDIR)
 USER_INCLUDES += -I$(SRCDIR)/workbench/libs/lowlevel -I$(SRCDIR)/$(CURDIR)/../cia
 
 #MM- test-lowlevel-amiga-m68k : test-lowlevel-createkeys test-lowlevel-joyports test-lowlevel-joystick
 #MM- test-lowlevel-amiga-m68k-quick : test-lowlevel-createkeys-quick test-lowlevel-joyports-quick test-lowlevel-joystick-quick
 
-#MM- workbench-libs-lowlevel-amiga-m68k: kernel-potgo-includes
+#MM- workbench-libs-lowlevel-amiga-m68k: kernel-potgo-includes includes-asm_h
 
 %build_archspecific \
   mainmmake=workbench-libs-lowlevel modname=lowlevel maindir=workbench/libs/lowlevel \
   arch=amiga-m68k \
-  files="$(FILES)"
+  files="$(FILES)" asmfiles=readjoyportabi
 
 %common
