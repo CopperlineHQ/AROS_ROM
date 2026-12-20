@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2013, The AROS Development Team
+ * Copyright (C) 2013-2026, The AROS Development Team
  * All right reserved.
  * Author: Jason S. McMullan <jason.mcmullan@gmail.com>
  *
@@ -172,7 +172,9 @@ LONG cdAddUnit(struct cdBase *cb, const struct cdUnitOps *ops, APTR priv, const 
 {
     struct cdUnit *cu;
 
-    cu = AllocVec(sizeof(*cu), MEMF_CLEAR | MEMF_ANY);
+    /* Both device interfaces share this fixed-size unit. Avoid the
+     * AllocVec size header and its extra allocation quantum on CD32. */
+    cu = AllocMem(sizeof(*cu), MEMF_CLEAR | MEMF_ANY);
     if (cu) {
         cu->cu_Private = priv;
         cu->cu_UnitOps = ops;
@@ -205,7 +207,7 @@ LONG cdAddUnit(struct cdBase *cb, const struct cdUnitOps *ops, APTR priv, const 
             ReleaseSemaphore(&cb->cb_UnitsLock);
             return cu->cu_Unit;
         }
-        FreeVec(cu);
+        FreeMem(cu, sizeof(*cu));
     }
 
     return -1;
@@ -254,7 +256,7 @@ static int cd_Expunge(LIBBASETYPE *cb)
 
         if (cu->cu_UnitOps->uo_Expunge)
             cu->cu_UnitOps->uo_Expunge(cu->cu_Private);
-        FreeVec(cu);
+        FreeMem(cu, sizeof(*cu));
     }
 
     DeleteMsgPort(mp);

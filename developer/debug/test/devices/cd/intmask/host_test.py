@@ -23,10 +23,12 @@ source = args.source or here.parents[5] / 'arch/m68k-amiga/devs/cd/cd32.c'
 text = source.read_text()
 start = text.index('static VOID CD32_IntEnable(')
 end = text.index('static AROS_INTH1(', start)
+rx_start = text.index('static VOID CD32_ArmAsyncResponse(')
+rx_end = text.index('/* Command/response timeout', rx_start)
 with tempfile.TemporaryDirectory(prefix='aros-cd32-intmask-') as directory:
     unit = pathlib.Path(directory) / 'test.c'
     binary = pathlib.Path(directory) / 'test'
-    unit.write_text('#include "host_support.h"\n' + text[start:end] +
+    unit.write_text('#include "host_support.h"\n' + text[start:end] + text[rx_start:rx_end] +
                     '\n#include "intmask.c"\n')
     compiler = shlex.split(args.cc)
     sanitizers = sanitizer_options(compiler, args.require_sanitizers)
