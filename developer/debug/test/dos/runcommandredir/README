@@ -35,4 +35,22 @@ Expected result: RUN QUOTED TEST: 0 failures.
 For a focused external probe, runcommandredir still accepts a child's path
 followed by PLAIN to exercise only the ordinary Run control.
 
+Literal bars and optional pipes
+-------------------------------
+Run shellpatterns in a fresh shell with _pchar and _mchar unset. It checks
+redirected Echo output, including the monitor pattern used by Workbench 3.1.
+It should report SHELL PATTERNS TEST: 0 failures. A shell that always treats
+a bar as a pipe fails five cases on a boot disk without C:Pipe.
+
+To check opt-in piping, install C:Pipe, mount PIPE: and run these lines in
+a fresh shell from the test directory.
+
+    Set _pchar "|"
+    Echo piped | shellpatterns READ
+    Set _pchar "||"
+    Echo piped||shellpatterns READ
+    Unset _pchar
+
+Both readers should report SHELL PIPE INPUT: pass on the debug output.
+
 Copyright (C) 2026, The AROS Development Team. All rights reserved.
