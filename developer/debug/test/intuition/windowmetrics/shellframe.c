@@ -88,12 +88,22 @@ int main(void)
             SizeWindow(w, -53, -20);
             Delay(15);
             check(w->Width == 287, "window resized");
+            /* A marker in the gap beside the track distinguishes a
+             * colour-only focus change from clearing the entire frame. */
+            SetAPen(w->RPort, di->dri_Pens[SHADOWPEN]);
+            WritePixel(w->RPort, w->Width - 2, 35);
             ActivateWindow(NULL);
             Delay(15);
             check(!(w->Flags & WFLG_WINDOWACTIVE), "window deactivated");
+            check(ReadPixel(w->RPort, w->Width - 2, 35) == di->dri_Pens[SHADOWPEN],
+                  "focus change preserves the frame without clearing it");
+            check(ReadPixel(w->RPort, w->Width - 2, 36) == di->dri_Pens[BACKGROUNDPEN],
+                  "inactive frame has the background colour");
             ActivateWindow(w);
             Delay(15);
             check(w->Flags & WFLG_WINDOWACTIVE, "window reactivated");
+            check(ReadPixel(w->RPort, w->Width - 2, 36) == di->dri_Pens[FILLPEN],
+                  "activated frame has the fill colour");
             check_frame(w, di);
             CloseDevice((struct IORequest *)io);
         } else check(FALSE, "open scrollback console");

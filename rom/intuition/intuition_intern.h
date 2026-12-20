@@ -782,7 +782,7 @@ struct IntScreen
 
     BOOL                     WindowLock;
     struct BitMap           *FocusImages;
-    UBYTE                    FocusValid;
+    UWORD                    FocusValid;
 };
 
 void UpdateScreenBitMap(struct Screen *s, struct IntuitionBase *IntuitionBase);

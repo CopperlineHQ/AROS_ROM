@@ -168,6 +168,42 @@ static AROS_UFH3(void, focusFill,
     AROS_USERFUNC_EXIT
 }
 
+/* A stock scrollbar only changes its fill colour. Leave custom
+ * renderers, labels and images to the regular gadget refresh. */
+static BOOL standardScrollGadget(struct Window *w, struct Gadget *g)
+{
+    UWORD type = g->GadgetType & GTYP_GTYPEMASK;
+    UWORD propFlags = AUTOKNOB | PROPNEWLOOK | PROPBORDERLESS;
+
+    if (g->GadgetText) return FALSE;
+    if (type == GTYP_BOOLGADGET) {
+        struct Image *im = g->GadgetRender;
+        struct SysIData *data;
+        if (!(g->Activation & GACT_RIGHTBORDER) || !(g->Flags & GFLG_GADGIMAGE) ||
+            !im || g->SelectRender != im || im->Depth != CUSTOMIMAGEDEPTH ||
+            !OCLASS(im)->cl_ID || strcmp(OCLASS(im)->cl_ID, SYSICLASS) ||
+            im->LeftEdge || im->TopEdge || im->NextImage ||
+            im->Width != g->Width || im->Height != g->Height ||
+            g->Width != w->BorderRight || !(g->Flags & GFLG_RELRIGHT) ||
+            g->LeftEdge != 1 - w->BorderRight)
+            return FALSE;
+        data = INST_DATA(OCLASS(im), im);
+        return (data->type == UPIMAGE || data->type == DOWNIMAGE) &&
+               data->dri == (struct DrawInfo *)&IS(w->WScreen)->DInfo;
+    }
+
+    if (type == GTYP_CUSTOMGADGET) {
+        if (!(w->Flags & WFLG_WBENCHWINDOW) || !OCLASS(g)->cl_ID ||
+            strcmp(OCLASS(g)->cl_ID, PROPGCLASS) ||
+            ((struct PropGData *)INST_DATA(OCLASS(g), g))->DisplayHook)
+            return FALSE;
+    } else if (type != GTYP_PROPGADGET || !(g->Activation & GACT_RIGHTBORDER)) {
+        return FALSE;
+    }
+    return g->SpecialInfo &&
+        (((struct PropInfo *)g->SpecialInfo)->Flags & propFlags) == propFlags;
+}
+
 static BOOL standardFrame(struct Window *w, BOOL first, struct IntuitionBase *IntuitionBase)
 {
     struct IntScreen *s = IS(w->WScreen);
@@ -186,7 +222,11 @@ static BOOL standardFrame(struct Window *w, BOOL first, struct IntuitionBase *In
         w->Height <= w->BorderTop + w->BorderBottom)
         return FALSE;
 
-    if (SYSGAD(w, SIZEGAD) && (w->BorderRight != 18 || w->BorderBottom != 10))
+    if (SYSGAD(w, SIZEGAD) &&
+        (w->BorderRight != 18 || w->BorderBottom > 10 || w->Height <= w->BorderTop + 10))
+        return FALSE;
+    if (SYSGAD(w, ICONIFYGAD) &&
+        (!SYSGAD(w, ZOOMGAD) || !SYSGAD(w, DEPTHGAD) || w->Width < 94))
         return FALSE;
     for (g = w->FirstGadget; g; g = g->NextGadget) {
         if (!(g->Activation & (GACT_TOPBORDER | GACT_LEFTBORDER | GACT_RIGHTBORDER |
@@ -197,6 +237,7 @@ static BOOL standardFrame(struct Window *w, BOOL first, struct IntuitionBase *In
         if (g == (struct Gadget *)SYSGAD(w, DEPTHGAD) ||
             g == (struct Gadget *)SYSGAD(w, ZOOMGAD) ||
             g == (struct Gadget *)SYSGAD(w, SIZEGAD) ||
+            g == (struct Gadget *)SYSGAD(w, ICONIFYGAD) ||
             g == (struct Gadget *)SYSGAD(w, CLOSEGAD)) {
             BOOL size = g == (struct Gadget *)SYSGAD(w, SIZEGAD);
             BOOL close = g == (struct Gadget *)SYSGAD(w, CLOSEGAD);
@@ -211,15 +252,7 @@ static BOOL standardFrame(struct Window *w, BOOL first, struct IntuitionBase *In
                 return FALSE;
             continue;
         }
-        /* Custom border gadgets must still receive GM_RENDER. */
-        if (first || !(w->Flags & WFLG_WBENCHWINDOW) ||
-            (g->GadgetType & GTYP_GTYPEMASK) != GTYP_CUSTOMGADGET ||
-            !OCLASS(g)->cl_ID || strcmp(OCLASS(g)->cl_ID, PROPGCLASS) ||
-            !g->SpecialInfo || (((struct PropInfo *)g->SpecialInfo)->Flags &
-              (AUTOKNOB | PROPNEWLOOK | PROPBORDERLESS)) !=
-              (AUTOKNOB | PROPNEWLOOK | PROPBORDERLESS) ||
-            ((struct PropGData *)INST_DATA(OCLASS(g), g))->DisplayHook)
-            return FALSE;
+        if (first || !standardScrollGadget(w, g)) return FALSE;
     }
     return TRUE;
 }
@@ -246,14 +279,14 @@ BOOL RefreshFocusFrame(struct Window *w, struct IntuitionBase *IntuitionBase)
 
     if (!standardFrame(w, first, IntuitionBase)) return FALSE;
     /* Share the decorator's normal and inactive images across all
-     * windows on this screen. Eight word-aligned slots take 704 bytes
+     * windows on this screen. Ten word-aligned slots take 880 bytes
      * of pixel data, allocated only when a system button is present. */
-    for (i = DEPTHGAD; i <= CLOSEGAD; ++i) {
+    for (i = DEPTHGAD; i <= ICONIFYGAD; ++i) {
         struct Gadget *g = (struct Gadget *)SYSGAD(w, i);
         WORD slot = i * 2 + active;
         if (!g) continue;
         if (!s->FocusImages) {
-            s->FocusImages = AllocBitMap(32, 8 * 11, 2, BMF_CLEAR, NULL);
+            s->FocusImages = AllocBitMap(32, 2 * (ICONIFYGAD + 1) * 11, 2, BMF_CLEAR, NULL);
             if (!s->FocusImages) return FALSE;
             if (!(s->FocusImages->Flags & BMF_STANDARD) ||
                 s->FocusImages->BytesPerRow != 4) {
@@ -285,12 +318,18 @@ BOOL RefreshFocusFrame(struct Window *w, struct IntuitionBase *IntuitionBase)
         if (SYSGAD(w, CLOSEGAD)) strips[0].MinX += 20;
         if (SYSGAD(w, DEPTHGAD)) strips[0].MaxX -= 24;
         if (SYSGAD(w, ZOOMGAD)) strips[0].MaxX -= 24;
-        if (SYSGAD(w, SIZEGAD)) strips[3].MaxX = right - 1;
+        if (SYSGAD(w, ICONIFYGAD)) strips[0].MaxX -= 24;
+        if (SYSGAD(w, SIZEGAD)) {
+            /* The Shell reserves the resize button in the right border
+             * only. Its bottom border is shorter than the button. */
+            strips[1].MaxY = w->Height - 10 - 1;
+            strips[3].MaxX = right - 1;
+        }
         DoHookClipRects(&focus.hook, rp, &strips[0]);
     }
 
     /* Finish the title row before moving down the sides of the frame. */
-    for (i = CLOSEGAD; i >= DEPTHGAD; --i) {
+    for (i = ICONIFYGAD; i >= DEPTHGAD; --i) {
         struct Gadget *g = (struct Gadget *)SYSGAD(w, i);
         WORD x, y;
         if (!g) continue;
