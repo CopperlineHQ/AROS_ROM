@@ -1783,7 +1783,10 @@ static const struct DosEnvec CD32Envec = {
      * filesystem cache.
      */
     .de_NumBuffers = 1,
-    .de_BufMemType = MEMF_24BITDMA,
+    /* Allocate the CDVDFS buffers from the high end of DMA-capable RAM.
+     * On a 2 MiB CD32 this leaves room below $31200 for the Beavers
+     * loader and stack when it claims $31200..$14ffff with AllocAbs. */
+    .de_BufMemType = MEMF_24BITDMA | MEMF_REVERSE,
     .de_MaxTransfer = 32 * 2048,
     .de_Mask = 0x00fffffe,
     .de_DosType = AROS_MAKE_ID('C', 'D', 'V', 'D'),
