@@ -43,7 +43,7 @@ static AROS_UFH3(struct CDTVBase *, initCDTV,
         node = NULL;
     Permit();
     if (node) {
-        base->device.dd_Library.lib_Revision = 1;
+        base->device.dd_Library.lib_Revision = 2;
         base->native.io_Message.mn_Length = sizeof(base->native);
         if (!OpenDevice(MOD_NAME_STRING, 0, (struct IORequest *)&base->native, 0)) {
             if (base->native.io_Device == (struct Device *)node)
@@ -144,5 +144,5 @@ static const struct {
 __section(".text.romtag") const struct Resident cd_CdtvResident = {
     RTC_MATCHWORD, &cd_CdtvResident, (APTR)GM_UNIQUENAME(End),
     RTF_AUTOINIT, 40, NT_DEVICE, 0, "cdtv.device",
-    "cdtv.device 40.1 (" MOD_DATE_STRING ")\r\n", (APTR)&initTable
+    "cdtv.device 40.2 (" MOD_DATE_STRING ")\r\n", (APTR)&initTable
 };

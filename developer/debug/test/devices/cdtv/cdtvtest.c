@@ -49,6 +49,7 @@ static void exercise(struct IOStdReq *tv, struct IOStdReq *cd)
 {
     union CDTOC native[3];
     ULONG toc[8] = {0};
+    UBYTE data[12] = {0};
     struct CDInfo info;
     ULONG start;
     LONG result;
@@ -58,6 +59,14 @@ static void exercise(struct IOStdReq *tv, struct IOStdReq *cd)
         check(FALSE, "requires data track 1 and audio track 2");
         return;
     }
+    /* Cross a sector boundary and read the ISO volume descriptor. */
+    data[0] = data[11] = 0xa5;
+    check(!command(tv, CMD_READ, 16 * 2048 - 2, 10, data + 1) &&
+          tv->io_Actual == 10, "CDTV byte read across two sectors");
+    check(data[4] == 'C' && data[5] == 'D' && data[6] == '0' &&
+          data[7] == '0' && data[8] == '1', "ISO descriptor at sector 16");
+    check(data[0] == 0xa5 && data[11] == 0xa5, "read stays in caller buffer");
+
     start = native[2].Entry.Position.LSN;
     toc[6] = 0xdeadbeef;
     check(!command(tv, CDTV_TOCLSN, 0, 3, toc) && tv->io_Actual == 2,

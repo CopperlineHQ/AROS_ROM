@@ -12,6 +12,9 @@
  * ----------------------------------------------------------------------
  * History:
  *
+ * 15-Dec-26         Return the file location for Examine and ExamineFH.
+ *                   Keep the initial directory enumeration cursor at zero.
+ *
  * 14-Dec-26         Reject duplicate lock releases and publish only registered locks.
  *                   Register file handles before consuming their locks.
  *
@@ -789,7 +792,10 @@ openbreak:
                                 error = ERROR_DEVICE_NOT_MOUNTED;
                                 break;
                         }
-                        fib->fib_DiskKey = 0;
+                        /* CD loaders use the same starting block as fl_Key
+                         * for direct reads. Directories need a fresh ExNext
+                         * cursor instead. */
+                        fib->fib_DiskKey = obj->directory_f ? 0 : Location(obj);
                         error = 0;
                         if (!CDROM_Info (obj, &info))
                                 error = -1;

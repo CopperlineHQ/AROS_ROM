@@ -1336,6 +1336,9 @@ static LONG CD32_DoIO(struct IOStdReq *io, APTR priv)
 
     if (io->io_Device != &cu->cu_CDBase->cb_Device) {
         switch (io->io_Command) {
+        case CMD_READ:
+            /* CDTV uses the native byte offsets and lengths for data reads. */
+            break;
         case CDTV_TOCLSN:
             return CD32_CDTVTOC(cu, io);
         case CDTV_PLAYLSN:
