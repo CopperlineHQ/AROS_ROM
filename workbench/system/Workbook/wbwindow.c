@@ -31,11 +31,6 @@
 
 #include <clib/boopsistubs.h>
 
-static inline WORD max(WORD a, WORD b)
-{
-    return (a > b) ? a : b;
-}
-
 struct wbWindow_Icon {
     struct MinNode wbwiNode;
     Object *wbwiObject;
@@ -62,23 +57,6 @@ struct wbWindow {
     /* List of icons in this window */
     struct MinList IconList;
 };
-
-/* Classic drawer files describe the outer window size, while Workbook needs
- * a 16-pixel strip for its proportional gadgets.  Keep that layout policy
- * local to Workbook: Window.BorderRight/BorderBottom belong to Intuition and
- * changing them after OpenWindow() makes later damage refreshes draw a frame
- * with geometry different from the original one. */
-static WORD wbBorderRight(const struct wbWindow *my)
-{
-    return my->Path ? max(my->Window->BorderRight, 16)
-                    : my->Window->BorderRight;
-}
-
-static WORD wbBorderBottom(const struct wbWindow *my)
-{
-    return my->Path ? max(my->Window->BorderBottom, 16)
-                    : my->Window->BorderBottom;
-}
 
 #define WBWF_USERPORT   (1 << 0)    /* Window has a custom port */
 
@@ -260,8 +238,8 @@ static void wbProgressiveRedimension(Class *cl, Object *obj)
     struct wbWindow *my = INST_DATA(cl, obj);
     struct Window *win = my->Window;
     IPTR setWidth = 0, setHeight = 0;
-    WORD borderRight = wbBorderRight(my);
-    WORD borderBottom = wbBorderBottom(my);
+    WORD borderRight = win->BorderRight;
+    WORD borderBottom = win->BorderBottom;
     WORD innerWidth = win->Width - win->BorderLeft - borderRight;
     WORD innerHeight = win->Height - win->BorderTop - borderBottom;
 
@@ -279,22 +257,8 @@ static void wbProgressiveRedimension(Class *cl, Object *obj)
              WBVA_VirtHeight, setHeight,
              TAG_END);
 
-    SetAttrs(my->ScrollH,
-             PGA_Total, setWidth,
-             PGA_Visible, innerWidth,
-             GA_Left, win->BorderLeft,
-             GA_RelBottom, -(borderBottom - 2),
-             GA_Width, innerWidth,
-             GA_Height, borderBottom - 3,
-             TAG_END);
-    SetAttrs(my->ScrollV,
-             PGA_Total, setHeight,
-             PGA_Visible, innerHeight,
-             GA_RelRight, -(borderRight - 2),
-             GA_Top, win->BorderTop,
-             GA_Width, borderRight - 3,
-             GA_Height, innerHeight,
-             TAG_END);
+    SetAttrs(my->ScrollH, PGA_Total, setWidth, PGA_Visible, innerWidth, TAG_END);
+    SetAttrs(my->ScrollV, PGA_Total, setHeight, PGA_Visible, innerHeight, TAG_END);
 }
 
 static void wbwiAppend(Class *cl, Object *obj, Object *iobj)
@@ -516,8 +480,8 @@ static void wbRedimension(Class *cl, Object *obj)
     struct Window *win = my->Window;
     struct IBox    real;     /* pos & size of the inner window area */
     IPTR setWidth = 0, setHeight = 0;
-    WORD borderRight = wbBorderRight(my);
-    WORD borderBottom = wbBorderBottom(my);
+    WORD borderRight = win->BorderRight;
+    WORD borderBottom = win->BorderBottom;
 
     real.Left = win->BorderLeft;
     real.Top  = win->BorderTop;
@@ -536,19 +500,8 @@ static void wbRedimension(Class *cl, Object *obj)
                        GA_Height, real.Height,
                        TAG_END);
 
-    SetAttrs(my->ScrollH, PGA_Visible, real.Width,
-                          GA_Left, real.Left,
-                          GA_RelBottom, -(borderBottom - 2),
-                          GA_Width, real.Width,
-                          GA_Height, borderBottom - 3,
-                          TAG_END);
-
-    SetAttrs(my->ScrollV, PGA_Visible, real.Height,
-                          GA_RelRight, -(borderRight - 2),
-                          GA_Top, real.Top,
-                          GA_Width, borderRight - 3,
-                          GA_Height, real.Height,
-                          TAG_END);
+    SetAttrs(my->ScrollH, PGA_Visible, real.Width, TAG_END);
+    SetAttrs(my->ScrollV, PGA_Visible, real.Height, TAG_END);
 
     GetAttr(GA_Width, my->Set, &setWidth);
     GetAttr(GA_Height, my->Set, &setHeight);
@@ -761,6 +714,8 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
                         WA_ScreenTitle, my->ScreenTitle,
                         WA_SmartRefresh, TRUE,
                         WA_SizeGadget, TRUE,
+                        WA_SizeBRight, TRUE,
+                        WA_SizeBBottom, TRUE,
                         WA_DragBar, TRUE,
                         WA_DepthGadget, TRUE,
                         WA_CloseGadget, TRUE,
@@ -790,7 +745,7 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
                 WBVA_Gadget, (IPTR)my->Set,
                 TAG_END)), 0);
 
-    /* Add the verical scrollbar */
+    /* Add the vertical scrollbar */
     AddGadget(my->Window, (struct Gadget *)(my->ScrollV = NewObject(NULL, "propgclass",
                 GA_RightBorder, TRUE,
 
@@ -817,6 +772,26 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
                 PGA_Visible, 1,
                 PGA_Top, 0,
                 TAG_END)), 0);
+
+    /* Let Intuition size both borders from the resize gadget. Inset the
+     * tracks by one pixel and let their lengths follow window resizes,
+     * even if the drawer has no icons to trigger progressive layout. */
+    if (my->Path) {
+        struct Window *win = my->Window;
+
+        SetAttrs(my->ScrollH,
+                 GA_Left, win->BorderLeft,
+                 GA_RelBottom, 2 - win->BorderBottom,
+                 GA_RelWidth, -(win->BorderLeft + win->BorderRight),
+                 GA_Height, win->BorderBottom - 2,
+                 TAG_END);
+        SetAttrs(my->ScrollV,
+                 GA_RelRight, 2 - win->BorderRight,
+                 GA_Top, win->BorderTop,
+                 GA_Width, win->BorderRight - 2,
+                 GA_RelHeight, -(win->BorderTop + win->BorderBottom),
+                 TAG_END);
+    }
 
     /* Send first intuitick */
     DoMethod(obj, WBWM_INTUITICK);
@@ -846,7 +821,7 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
     }
 
     SetAttrs(my->Set, WBSA_MaxWidth,
-             my->Window->Width - (my->Window->BorderLeft + wbBorderRight(my)));
+             my->Window->Width - (my->Window->BorderLeft + my->Window->BorderRight));
     RefreshGadgets(my->Window->FirstGadget, my->Window, NULL);
 
     wbRescan(cl, obj);
@@ -1012,7 +987,7 @@ static IPTR WBWindowNewSize(Class *cl, Object *obj, Msg msg)
     struct Region *clip;
 
     SetAttrs(my->Set, WBSA_MaxWidth,
-             win->Width - (win->BorderLeft + wbBorderRight(my)));
+             win->Width - (win->BorderLeft + win->BorderRight));
 
     /* Clip to the window for drawing */
     clip = wbClipWindow(wb, win);
