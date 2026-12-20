@@ -83,8 +83,8 @@ int main(void)
     }
 
     /* Only the Slow RAM window at $c00000 contributes to MaxExtMem.
-     * Check both a stock A500 with trapdoor RAM and one without it. */
-    if (TypeOfMem((APTR)0x00c00000) & MEMF_FAST)
+     * Probe past the bank header, which Kickstart excludes from TypeOfMem. */
+    if (TypeOfMem((APTR)0x00c01000) & MEMF_FAST)
     {
         if (slowEnd <= 0x00c00000 || slowEnd > 0x00dc0000 ||
             !(TypeOfMem((APTR)(slowEnd - 1)) & MEMF_FAST) ||

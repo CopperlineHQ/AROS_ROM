@@ -14,6 +14,8 @@ BOOT_SIZE = 2 * BLOCK_SIZE
 SPAN_OFFSET = 14
 # Kickstart 3.1 after a disk is inserted late: 0x121C0 to 0x36D28 is free.
 LATE_SPAN = (0x12200, 0x36000)
+# A zero start selects an AllocMem request instead of a fixed address.
+ALLOC_REQUEST = (0, 928 * 1024)
 
 
 def checksum(boot):
@@ -34,8 +36,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bootblock", type=Path)
     parser.add_argument("destination", type=Path)
-    parser.add_argument("--late", action="store_true",
-                        help="check what Kickstart leaves after a late insert")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--late", action="store_true",
+                      help="check what Kickstart leaves after a late insert")
+    mode.add_argument("--alloc", action="store_true",
+                      help="allocate 928 KiB on a 1 MiB Chip-only machine")
     arguments = parser.parse_args()
 
     code = arguments.bootblock.read_bytes()
@@ -46,6 +51,8 @@ def main():
     boot = bytearray(code.ljust(BOOT_SIZE, b"\0"))
     if arguments.late:
         struct.pack_into(">II", boot, SPAN_OFFSET, *LATE_SPAN)
+    elif arguments.alloc:
+        struct.pack_into(">II", boot, SPAN_OFFSET, *ALLOC_REQUEST)
     struct.pack_into(">I", boot, 4, 0)
     struct.pack_into(">I", boot, 4, checksum(boot))
 
