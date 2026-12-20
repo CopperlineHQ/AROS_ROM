@@ -773,23 +773,27 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
                 PGA_Top, 0,
                 TAG_END)), 0);
 
-    /* Let Intuition size both borders from the resize gadget. Leave two
-     * pixels on each side of the vertical track and one row above and
-     * below the horizontal track. Relative lengths also fit empty drawers. */
+    /* Separate the thumb from the frame. In an 18 x 10 resize border
+     * a 12-column vertical thumb matches the six-row horizontal thumb
+     * on screens where pixels are twice as tall as they are wide. */
     if (my->Path) {
         struct Window *win = my->Window;
+        WORD right = win->BorderRight, bottom = win->BorderBottom;
+        BOOL wide = right > bottom && right >= 18 && bottom >= 10;
+        WORD xpad = wide ? 3 : 2;
+        WORD ypad = wide ? 2 : 1;
 
         SetAttrs(my->ScrollH,
                  GA_Left, win->BorderLeft,
-                 GA_RelBottom, 2 - win->BorderBottom,
-                 GA_RelWidth, -(win->BorderLeft + win->BorderRight),
-                 GA_Height, win->BorderBottom - 2,
+                 GA_RelBottom, 1 + ypad - bottom,
+                 GA_RelWidth, -(win->BorderLeft + right),
+                 GA_Height, bottom - 2 * ypad,
                  TAG_END);
         SetAttrs(my->ScrollV,
-                 GA_RelRight, 3 - win->BorderRight,
+                 GA_RelRight, 1 + xpad - right,
                  GA_Top, win->BorderTop,
-                 GA_Width, win->BorderRight - 4,
-                 GA_RelHeight, -(win->BorderTop + win->BorderBottom),
+                 GA_Width, right - 2 * xpad,
+                 GA_RelHeight, -(win->BorderTop + bottom),
                  TAG_END);
     }
 

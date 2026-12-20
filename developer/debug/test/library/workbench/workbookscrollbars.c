@@ -76,6 +76,12 @@ static void check_drawer(struct Window *w)
               "vertical scrollbar has matching side margins");
         check(vy == w->BorderTop && vy + height == top,
               "vertical scrollbar meets the corner");
+        if (w->BorderRight == 18 && w->BorderBottom == 10) {
+            check(vx - left == 3 && v->Width == 12,
+                  "vertical thumb has three-pixel margins");
+            check(hy - top == 2 && h->Height == 6,
+                  "space separates the horizontal thumb from the frame");
+        }
     }
     UnlockIBase(lock);
 }
