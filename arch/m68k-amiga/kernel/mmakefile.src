@@ -1,8 +1,8 @@
 
 include $(SRCDIR)/config/aros.cfg
 
-#MM- test-kernel-amiga-m68k : test-kernel-tbe
-#MM- test-kernel-amiga-m68k-quick : test-kernel-tbe-quick
+#MM- test-kernel-amiga-m68k : test-kernel-tbe test-kernel-vector20
+#MM- test-kernel-amiga-m68k-quick : test-kernel-tbe-quick test-kernel-vector20-quick
 
 %set_archincludes mainmmake=kernel-kernel maindir=rom/kernel \
   modname=kernel pri=0 arch=amiga-m68k \

@@ -91,6 +91,7 @@ static void dumpallmemory(struct ExecBase *SysBase)
 extern const struct Resident Exec_resident;
 extern struct ExecBase *AbsExecBase;
 
+extern void rom_vector20(void);
 extern void __attribute__((interrupt)) Exec_Supervisor_Trap (void);
 extern void __attribute__((interrupt)) Exec_Supervisor_Trap_00 (void);
 
@@ -1052,6 +1053,13 @@ void exec_boot(ULONG *membanks, ULONG *cpupcr)
      * AmigaIRQInit may have blown it away.
      */
     trap[8] = (SysBase->AttnFlags & AFF_68010) ? Exec_Supervisor_Trap : Exec_Supervisor_Trap_00;
+
+    /* Brian the Lion reads bit 0 of $52 as Play before its first VBlank
+     * stores input there. Keep bit 8 of the reserved vector's address
+     * clear without losing the normal trap dispatch. The ROM header has
+     * a fixed address only on a ROM boot. */
+    if (!arosbootstrapmode && (SysBase->AttnFlags & AFF_68010))
+        trap[20] = rom_vector20;
 
     /* Attempt to allocate a real stack, and switch to it. */
     do {

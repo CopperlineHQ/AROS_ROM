@@ -31,6 +31,13 @@ software_reset:
     .asciz "All Rights Reserved."
     .asciz ADATE
 
+    /* Keep vector 20's entry in the first 256 bytes of the ROM. The
+     * jump preserves the original 68010+ exception frame and registers. */
+    .org 0xc0
+    .global rom_vector20
+rom_vector20:
+    jmp M68KTrapHelper_10
+
     /* Magic reset vector, used by some expansion ROMs and
      * softkick programs */
     .align 4

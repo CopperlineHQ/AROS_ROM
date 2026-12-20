@@ -1,0 +1,11 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+USER_LDFLAGS := -static
+
+#MM test-kernel-vector20 : includes linklibs
+
+%build_progs mmake=test-kernel-vector20 \
+    files=vector20 targetdir=$(AROS_TESTS)/kernel
+
+%common
