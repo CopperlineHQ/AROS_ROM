@@ -6,6 +6,6 @@ USER_LDFLAGS := -static
 #MM test-library-workbench : includes linklibs
 
 %build_progs mmake=test-library-workbench \
-    files="workbenchworker workbookselection workbooktitles" targetdir=$(AROS_TESTS)/Library/workbench
+    files="workbenchworker workbookselection workbooktitles workbookscrollbars" targetdir=$(AROS_TESTS)/Library/workbench
 
 %common
