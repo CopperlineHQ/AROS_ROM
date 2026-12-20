@@ -10,6 +10,12 @@
 #include <hidd/amigavideo.h>
 #include <hidd/gfx.h>
 #include <proto/exec.h>
+#include <proto/intuition.h>
+#include <proto/layers.h>
+#include <intuition/gadgetclass.h>
+#include <intuition/imageclass.h>
+#include <intuition/classes.h>
+#include <intuition/classusr.h>
 #include <proto/graphics.h>
 #include <string.h>
 
@@ -53,6 +59,213 @@ BOOL UseLayerMenus(struct Screen *screen)
     struct BitMap *bm = screen->RastPort.BitMap;
 
     return bm && (bm->Flags & BMF_STANDARD);
+}
+
+/* A standard four-colour frame differs only in the fill pen and the
+ * highlights on the system buttons. Update its fill in place, preserving
+ * the black/white title, bevels and scroll patterns. Layers supplies the
+ * correct bitmap and clip coordinates, including smart-refresh storage. */
+static AROS_UFH3(void, focusFill,
+    AROS_UFHA(struct Hook *, hook, A0),
+    AROS_UFHA(struct RastPort *, rp, A2),
+    AROS_UFHA(struct BackFillMessage *, msg, A1))
+{
+    AROS_USERFUNC_INIT
+
+    struct BitMap *bm = rp->BitMap;
+    struct Rectangle *r = &msg->Bounds;
+    struct Window *w = hook->h_Data;
+    UWORD stride, edge, end;
+    WORD first, last, x;
+    ULONG fill, offset;
+
+    if (!w || !bm || !(bm->Flags & BMF_STANDARD) || bm->Depth != 2 ||
+        !bm->Planes[0] || !bm->Planes[1] || r->MinX < 0 || r->MinY < 0 ||
+        r->MaxX >= bm->BytesPerRow * 8 || r->MaxY >= bm->Rows) {
+        hook->h_Data = NULL;
+        return;
+    }
+    /* Grey (00) and blue (11) are the only colours where both bits
+     * agree. Black text and white bevels must never disappear. */
+    fill = (w->Flags & WFLG_WINDOWACTIVE) ? ~0UL : 0;
+    first = r->MinX >> 4;
+    last = r->MaxX >> 4;
+    stride = bm->BytesPerRow;
+    offset = (ULONG)(UWORD)r->MinY * stride + first * 2;
+    edge = 0xffffU >> (r->MinX & 15);
+    end = 0xffffU << (15 - (r->MaxX & 15));
+    for (x = first; x <= last; ++x, offset += 2) {
+        UBYTE *a = bm->Planes[0] + offset;
+        UBYTE *b = bm->Planes[1] + offset;
+        WORD count = r->MaxY - r->MinY;
+
+        if (x != first && x + 1 < last) {
+            /* Process two whole words at a time between clipped edges. */
+            do {
+                ULONG lo = *(ULONG *)a, hi = *(ULONG *)b;
+                ULONG mask = (lo ^ fill) & (hi ^ fill);
+                *(ULONG *)a = lo ^ mask;
+                *(ULONG *)b = hi ^ mask;
+                a += stride;
+                b += stride;
+            } while (count--);
+            ++x;
+            offset += 2;
+        } else {
+            if (x == last) edge &= end;
+            do {
+                UWORD lo = *(UWORD *)a, hi = *(UWORD *)b;
+                UWORD mask = (lo ^ fill) & (hi ^ fill) & edge;
+                *(UWORD *)a = lo ^ mask;
+                *(UWORD *)b = hi ^ mask;
+                a += stride;
+                b += stride;
+            } while (count--);
+            edge = 0xffff;
+        }
+    }
+
+    AROS_USERFUNC_EXIT
+}
+
+static BOOL standardFrame(struct Window *w, BOOL first, struct IntuitionBase *IntuitionBase)
+{
+    struct IntScreen *s = IS(w->WScreen);
+    struct BitMap *bm = w->BorderRPort->BitMap;
+    struct Gadget *g;
+    UWORD *pens = s->DInfo.dri_Pens;
+
+    if (!bm || !(bm->Flags & BMF_STANDARD) || bm->Depth != 2 ||
+        (w->Flags & (WFLG_GIMMEZEROZERO | WFLG_TOOLBOX | WFLG_SUPER_BITMAP)) ||
+        OCLASS(s->WinDecorObj) != GetPrivIBase(IntuitionBase)->WinDecorClass ||
+        FRAME_SIZE(IntuitionBase) != FRAMESIZE_THIN ||
+        pens[BACKGROUNDPEN] != 0 || pens[FILLPEN] != 3 ||
+        pens[TEXTPEN] != 1 || pens[FILLTEXTPEN] != 1 ||
+        pens[SHINEPEN] != 2 || pens[SHADOWPEN] != 1 ||
+        w->BorderTop != 11 || w->Width < 70 ||
+        w->Height <= w->BorderTop + w->BorderBottom)
+        return FALSE;
+
+    if (SYSGAD(w, SIZEGAD) && (w->BorderRight != 18 || w->BorderBottom != 10))
+        return FALSE;
+    for (g = w->FirstGadget; g; g = g->NextGadget) {
+        if (!(g->Activation & (GACT_TOPBORDER | GACT_LEFTBORDER | GACT_RIGHTBORDER |
+                               GACT_BOTTOMBORDER | GACT_BORDERSNIFF)))
+            continue;
+        if (g->Flags & (GFLG_DISABLED | GFLG_SELECTED)) return FALSE;
+        if (g == (struct Gadget *)SYSGAD(w, DRAGBAR)) continue;
+        if (g == (struct Gadget *)SYSGAD(w, DEPTHGAD) ||
+            g == (struct Gadget *)SYSGAD(w, ZOOMGAD) ||
+            g == (struct Gadget *)SYSGAD(w, SIZEGAD) ||
+            g == (struct Gadget *)SYSGAD(w, CLOSEGAD)) {
+            BOOL size = g == (struct Gadget *)SYSGAD(w, SIZEGAD);
+            BOOL close = g == (struct Gadget *)SYSGAD(w, CLOSEGAD);
+            struct Image *im = g->GadgetRender;
+
+            if (!im || im->Depth != CUSTOMIMAGEDEPTH || !OCLASS(im)->cl_ID ||
+                strcmp(OCLASS(im)->cl_ID, SYSICLASS) ||
+                im->Width != g->Width || im->Height != g->Height ||
+                im->LeftEdge || im->TopEdge || im->NextImage ||
+                g->Width != (size ? 18 : close ? 20 : 24) ||
+                g->Height != (size ? 10 : 11))
+                return FALSE;
+            continue;
+        }
+        /* Custom border gadgets must still receive GM_RENDER. */
+        if (first || !(w->Flags & WFLG_WBENCHWINDOW) ||
+            (g->GadgetType & GTYP_GTYPEMASK) != GTYP_CUSTOMGADGET ||
+            !OCLASS(g)->cl_ID || strcmp(OCLASS(g)->cl_ID, PROPGCLASS) ||
+            !g->SpecialInfo || (((struct PropInfo *)g->SpecialInfo)->Flags &
+              (AUTOKNOB | PROPNEWLOOK | PROPBORDERLESS)) !=
+              (AUTOKNOB | PROPNEWLOOK | PROPBORDERLESS) ||
+            ((struct PropGData *)INST_DATA(OCLASS(g), g))->DisplayHook)
+            return FALSE;
+    }
+    return TRUE;
+}
+
+BOOL RefreshFocusFrame(struct Window *w, struct IntuitionBase *IntuitionBase)
+{
+    struct IntScreen *s = IS(w->WScreen);
+    struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
+    struct LayersBase *LayersBase = GetPrivIBase(IntuitionBase)->LayersBase;
+    struct RastPort *rp = w->BorderRPort;
+    struct Hook hook = { .h_Entry = (HOOKFUNC)focusFill, .h_Data = w };
+    WORD right = w->Width - w->BorderRight, bottom = w->Height - w->BorderBottom;
+    struct Rectangle strips[] = {
+        {0, 0, w->Width - 1, w->BorderTop - 1},
+        {right, w->BorderTop, w->Width - 1, bottom - 1},
+        {0, w->BorderTop, w->BorderLeft - 1, bottom - 1},
+        {0, bottom, w->Width - 1, w->Height - 1}
+    };
+    BOOL active = (w->Flags & WFLG_WINDOWACTIVE) != 0;
+    int i;
+    BOOL first = !(IW(w)->specialflags & SPFLAG_FRAMEPAINTED);
+
+    if (!standardFrame(w, first, IntuitionBase)) return FALSE;
+    /* Share the decorator's normal and inactive images across all
+     * windows on this screen. Eight word-aligned slots take 704 bytes
+     * of pixel data, allocated only when a system button is present. */
+    for (i = DEPTHGAD; i <= CLOSEGAD; ++i) {
+        struct Gadget *g = (struct Gadget *)SYSGAD(w, i);
+        WORD slot = i * 2 + active;
+        if (!g) continue;
+        if (!s->FocusImages) {
+            s->FocusImages = AllocBitMap(32, 8 * 11, 2, BMF_CLEAR, NULL);
+            if (!s->FocusImages) return FALSE;
+            if (!(s->FocusImages->Flags & BMF_STANDARD) ||
+                s->FocusImages->BytesPerRow != 4) {
+                FreeBitMap(s->FocusImages);
+                s->FocusImages = NULL;
+                return FALSE;
+            }
+        }
+        if (!(s->FocusValid & (1 << slot))) {
+            struct RastPort temp;
+            struct BitMap tile;
+            ULONG offset = slot * 11 * s->FocusImages->BytesPerRow;
+
+            /* The decorator uses x == 0 and y == 0 to join corner bevels.
+             * Give each slot its own origin, as in the actual window. */
+            InitBitMap(&tile, 2, 32, 11);
+            tile.Planes[0] = s->FocusImages->Planes[0] + offset;
+            tile.Planes[1] = s->FocusImages->Planes[1] + offset;
+            InitRastPort(&temp);
+            temp.BitMap = &tile;
+            DrawImageState(&temp, g->GadgetRender, i != CLOSEGAD,
+                i == SIZEGAD, active ? IDS_NORMAL : IDS_INACTIVENORMAL,
+                (struct DrawInfo *)&s->DInfo);
+            s->FocusValid |= 1 << slot;
+        }
+    }
+    if (!first) {
+        if (SYSGAD(w, CLOSEGAD)) strips[0].MinX += 20;
+        if (SYSGAD(w, DEPTHGAD)) strips[0].MaxX -= 24;
+        if (SYSGAD(w, ZOOMGAD)) strips[0].MaxX -= 24;
+        if (SYSGAD(w, SIZEGAD)) strips[3].MaxX = right - 1;
+        WaitBlit();
+        DoHookClipRects(&hook, rp, &strips[0]);
+    }
+
+    /* Finish the title row before moving down the sides of the frame. */
+    for (i = CLOSEGAD; i >= DEPTHGAD; --i) {
+        struct Gadget *g = (struct Gadget *)SYSGAD(w, i);
+        WORD x, y;
+        if (!g) continue;
+        x = g->LeftEdge + ((g->Flags & GFLG_RELRIGHT) ? w->Width - 1 : 0);
+        y = g->TopEdge + ((g->Flags & GFLG_RELBOTTOM) ? w->Height - 1 : 0);
+        BltBitMapRastPort(s->FocusImages, i != CLOSEGAD,
+            (i * 2 + active) * 11 + (i == SIZEGAD), rp,
+            x, y, g->Width, g->Height, 0xc0);
+    }
+    if (!first) {
+        WaitBlit();
+        for (i = 1; i < 4; ++i)
+            if (strips[i].MinX <= strips[i].MaxX && strips[i].MinY <= strips[i].MaxY)
+                DoHookClipRects(&hook, rp, &strips[i]);
+        if (!hook.h_Data) return FALSE;
+    }
+    return TRUE;
 }
 
 void InitDefaultPreferences(struct Preferences *prefs)

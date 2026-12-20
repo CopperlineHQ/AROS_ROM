@@ -1,6 +1,6 @@
 /*
-    Copyright (C) 1995-2013, The AROS Development Team. All rights reserved.
-    Copyright (C) 2001-2003, The MorphOS Development Team. All Rights Reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
+    Copyright (C) 2001-2026, The MorphOS Development Team. All Rights Reserved.
 */
 
 #include <intuition/gadgetclass.h>
@@ -134,6 +134,11 @@ VOID int_RefreshWindowFrame(struct Window *window,
             old_clipregion = InstallClipRegion(rp->Layer, NULL);
         #endif
 
+            /* On first activation the decorator still needs to draw the
+             * whole frame. Later switches may reuse the existing artwork. */
+            BOOL first = !(IW(window)->specialflags & SPFLAG_FRAMEPAINTED);
+            if (mode == REFRESH_FOCUS && !first && RefreshFocusFrame(window, IntuitionBase))
+                goto painted;
             {
                 struct wdpDrawWinBorder  msg;
 
@@ -150,6 +155,9 @@ VOID int_RefreshWindowFrame(struct Window *window,
         #ifdef GADGETCLIPPING
             InstallClipRegion(rp->Layer,NULL);
         #endif
+
+            if (mode == REFRESH_FOCUS && first && RefreshFocusFrame(window, IntuitionBase))
+                goto painted;
 
             /* Emm: RefreshWindowFrame() is documented to refresh *all* the gadgets,
              * but when a window is activated/deactivated, only border gadgets
@@ -181,6 +189,9 @@ VOID int_RefreshWindowFrame(struct Window *window,
                              IntuitionBase);
         #endif
 
+painted:
+            if (mustbe != REFRESHGAD_TOPBORDER)
+                IW(window)->specialflags |= SPFLAG_FRAMEPAINTED;
             InstallClipRegion(rp->Layer,old_clipregion);
 
         #ifdef GADGETCLIPPING

@@ -34,6 +34,11 @@ void BuildScreenViewPorts(struct IntuitionBase *IntuitionBase)
     *tail = NULL;
 }
 
+BOOL RefreshFocusFrame(struct Window *window, struct IntuitionBase *IntuitionBase)
+{
+    return FALSE;
+}
+
 BOOL UseLayerMenus(struct Screen *screen)
 {
     return FALSE;

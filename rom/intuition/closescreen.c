@@ -1,6 +1,6 @@
 /*
     Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
-    Copyright (C) 2001-2013, The MorphOS Development Team. All Rights Reserved.
+    Copyright (C) 2001-2026, The MorphOS Development Team. All Rights Reserved.
 
     Close a screen.
 */
@@ -245,6 +245,7 @@ static VOID int_closescreen(struct CloseScreenActionMsg *msg,
         FreeBitMap(IS(screen)->AllocatedBitMap);
     }
 
+    if (IS(screen)->FocusImages) FreeBitMap(IS(screen)->FocusImages);
     screen->RastPort.BitMap = NULL;
 
     DEBUG_CLOSESCREEN(dprintf("CloseScreen: Freebitmap done\n"));

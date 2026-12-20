@@ -1,6 +1,6 @@
 /*
     Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
-    Copyright (C) 2001-2003, The MorphOS Development Team. All Rights Reserved.
+    Copyright (C) 2001-2026, The MorphOS Development Team. All Rights Reserved.
 */
 
 #include <proto/graphics.h>
@@ -103,6 +103,7 @@ static VOID int_activatewindow(struct ActivateWindowActionMsg *msg,
     Object              *pointer = NULL;
     struct IntScreen    *scr = NULL;
     struct InputEvent   *ie;
+    BOOL sameTitle = FALSE;
 
     if (window && !ResourceExisting(window, RESOURCE_WINDOW, IntuitionBase)) return;
 //    if (window->Flags & WFLG_TOOLBOX) return;
@@ -128,6 +129,11 @@ static VOID int_activatewindow(struct ActivateWindowActionMsg *msg,
         {
             GetPrivIBase(IntuitionBase)->PointerDelay = 0;
 
+            /* A shared screen title stays on display across a focus
+             * change. SetWindowTitles still repaints in-place edits. */
+            sameTitle = oldactive && window && oldactive->WScreen == window->WScreen &&
+                oldactive->WScreen->Title == (window->ScreenTitle ?
+                    window->ScreenTitle : window->WScreen->DefaultTitle);
             if (oldactive)
             {
                 ih_fire_intuimessage(oldactive,
@@ -208,16 +214,18 @@ static VOID int_activatewindow(struct ActivateWindowActionMsg *msg,
         {
             AROS_ATOMIC_AND(oldactive->Flags, ~WFLG_WINDOWACTIVE);
          
-            int_refreshwindowframe(oldactive, REFRESHGAD_BORDER, 0, IntuitionBase);
+            int_RefreshWindowFrame(oldactive, REFRESHGAD_BORDER, 0, REFRESH_FOCUS, IntuitionBase);
             if (!window || oldactive->WScreen != window->WScreen)
-                RenderScreenBar(oldactive->WScreen, FALSE, IntuitionBase);
+                RenderScreenTitle(oldactive->WScreen, IntuitionBase);
         }
 
 
         if (window && oldactive != window)
         {
-            int_refreshwindowframe(window, REFRESHGAD_BORDER, 0, IntuitionBase);
-            RenderScreenBar(window->WScreen, FALSE, IntuitionBase);
+            int_RefreshWindowFrame(window, REFRESHGAD_BORDER, 0, REFRESH_FOCUS, IntuitionBase);
+            /* Only the title can have changed. Leave the screen gadgets alone. */
+            if (!sameTitle)
+                RenderScreenTitle(window->WScreen, IntuitionBase);
         }
 
 #ifdef TIMEVALWINDOWACTIVATION

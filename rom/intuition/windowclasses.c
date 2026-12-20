@@ -1,6 +1,6 @@
 /*
     Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
-    Copyright (C) 2001-2003, The MorphOS Development Team. All Rights Reserved.
+    Copyright (C) 2001-2026, The MorphOS Development Team. All Rights Reserved.
     
     Classes for window decor stuff, like dragbar, close etc.
 */
@@ -490,12 +490,9 @@ IPTR DragBarClass__GM_GOACTIVE(Class *cl, struct Gadget *g, struct gpInput *msg)
 
             SetDrMd(data->rp, COMPLEMENT);
 
-        #ifndef DELAYEDDRAG
-            if (!(GetPrivIBase(IntuitionBase)->IControlPrefs.ic_Flags & ICF_OPAQUEMOVE))
-                dragbar_drawframe(data, w, IntuitionBase);
-
-            data->isrendered = TRUE;
-        #endif
+            /* A click merely activates the window. The first move draws
+             * the outline, and only a drawn outline needs erasing. */
+            data->isrendered = FALSE;
 
             data->drag_canceled = FALSE;
 

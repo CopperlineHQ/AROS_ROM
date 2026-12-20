@@ -3,7 +3,7 @@
 
 /*
     Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
-    Copyright (C) 2001-2013, The MorphOS Development Team. All Rights Reserved.
+    Copyright (C) 2001-2026, The MorphOS Development Team. All Rights Reserved.
     $Id$
 */
 #include <aros/config.h>
@@ -131,6 +131,7 @@ do {                                                                            
 // FIXME: what are the correct values?
 #define NO_DOUBLEBUFFER         (0)
 #define DOUBLEBUFFER            (1)
+#define REFRESH_FOCUS           (2)
 
 /* features */
 #ifdef __MORPHOS__
@@ -780,6 +781,8 @@ struct IntScreen
     BOOL                     frontmost;
 
     BOOL                     WindowLock;
+    struct BitMap           *FocusImages;
+    UBYTE                    FocusValid;
 };
 
 void UpdateScreenBitMap(struct Screen *s, struct IntuitionBase *IntuitionBase);
@@ -1027,6 +1030,7 @@ struct IntWindow
 #define SPFLAG_IAMDEAD      	128
 #define SPFLAG_CLOSING      	256 //used with iamdead
 #define SPFLAG_WANTBUFFER   	512
+#define SPFLAG_FRAMEPAINTED     1024
 
 #define HELPF_ISHELPGROUP   	1
 #define HELPF_GADGETHELP    	2
@@ -1095,6 +1099,7 @@ struct ExtSprite;
 extern void AddScreenViewPort(struct Screen *screen, struct IntuitionBase *IntuitionBase);
 extern void RemoveScreenViewPort(struct Screen *screen, struct IntuitionBase *IntuitionBase);
 extern void BuildScreenViewPorts(struct IntuitionBase *IntuitionBase);
+extern BOOL RefreshFocusFrame(struct Window *window, struct IntuitionBase *IntuitionBase);
 extern BOOL UseLayerMenus(struct Screen *screen);
 extern void InitDefaultPreferences(struct Preferences *prefs);
 extern ULONG FindLegacyScreenMode(const struct NewScreen *screen,

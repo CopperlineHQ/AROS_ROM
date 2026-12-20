@@ -1,0 +1,139 @@
+/*
+    Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+    Boot before LoadWB. A title click must not invert the frame or repaint
+    unrelated screen gadgets. Moving the pointer still starts a drag.
+*/
+#include <aros/debug.h>
+#include <devices/input.h>
+#include <devices/inputevent.h>
+#include <dos/dos.h>
+#include <graphics/modeid.h>
+#include <intuition/screens.h>
+#include <proto/dos.h>
+#include <proto/exec.h>
+#include <proto/graphics.h>
+#include <proto/intuition.h>
+#include <string.h>
+
+static int failures;
+
+static void check(BOOL ok, const char *what)
+{
+    if (!ok) {
+        bug("WINDOW FOCUS FAIL: %s\n", what);
+        ++failures;
+    }
+}
+
+static void send(struct IOStdReq *io, struct InputEvent *event)
+{
+    io->io_Command = IND_WRITEEVENT;
+    io->io_Data = event;
+    io->io_Length = sizeof(*event);
+    check(!DoIO((struct IORequest *)io), "send input");
+}
+
+static void exercise(struct IOStdReq *io, struct Screen *s, struct Window *w)
+{
+    struct RastPort *rp = &s->RastPort;
+    struct IEPointerPixel pos = {0};
+    struct InputEvent move = {0}, button = {0};
+    WORD x = w->LeftEdge + 60, y = w->TopEdge;
+    WORD dx = s->Width - 5, dy = 3;
+    LONG edge = ReadPixel(rp, x, y);
+    LONG original = ReadPixel(rp, dx, dy);
+    LONG marker = original ^ 1;
+
+    pos.iepp_Screen = s;
+    pos.iepp_Position.X = x;
+    pos.iepp_Position.Y = y + 4;
+    move.ie_Class = IECLASS_NEWPOINTERPOS;
+    move.ie_SubClass = IESUBCLASS_PIXEL;
+    move.ie_EventAddress = &pos;
+    send(io, &move);
+
+    /* A marker inside the screen depth button detects even a redraw
+     * which restores the identical button image. */
+    SetAPen(rp, marker);
+    WritePixel(rp, dx, dy);
+    button.ie_Class = IECLASS_RAWMOUSE;
+    button.ie_Code = IECODE_LBUTTON;
+    button.ie_Qualifier = IEQUALIFIER_RELATIVEMOUSE | IEQUALIFIER_LEFTBUTTON;
+    send(io, &button);
+    Delay(5);
+    check(w->Flags & WFLG_WINDOWACTIVE, "click activates the back window");
+    check(s->Title && !strcmp((char *)s->Title, "Short"), "new screen title");
+    check(ReadPixel(rp, dx, dy) == marker, "screen depth button untouched");
+    check(ReadPixel(rp, x, y) == edge, "no outline before movement");
+    SetAPen(rp, original);
+    WritePixel(rp, dx, dy);
+
+    button.ie_Code |= IECODE_UP_PREFIX;
+    button.ie_Qualifier = IEQUALIFIER_RELATIVEMOUSE;
+    send(io, &button);
+    Delay(5);
+    check(ReadPixel(rp, x, y) == edge, "no outline after release");
+
+    /* At the top edge the button's shine extends through its right
+     * corner. Check the focus repaint against a complete redraw. */
+    {
+        LONG corner = ReadPixel(w->RPort, 19, 0);
+        LONG title = ReadPixel(w->RPort, 100, 4);
+        LONG size = ReadPixel(w->RPort, w->Width - 3, w->Height - 3);
+        RefreshWindowFrame(w);
+        check(corner == ReadPixel(w->RPort, 19, 0) &&
+              title == ReadPixel(w->RPort, 100, 4) &&
+              size == ReadPixel(w->RPort, w->Width - 3, w->Height - 3),
+              "activated title and buttons match a complete refresh");
+    }
+
+    button.ie_Code = IECODE_LBUTTON;
+    button.ie_Qualifier |= IEQUALIFIER_LEFTBUTTON;
+    send(io, &button);
+    pos.iepp_Position.X += 28;
+    pos.iepp_Position.Y += 16;
+    move.ie_Qualifier = IEQUALIFIER_LEFTBUTTON;
+    send(io, &move);
+    Delay(5);
+    button.ie_Code = IECODE_LBUTTON | IECODE_UP_PREFIX;
+    button.ie_Qualifier = IEQUALIFIER_RELATIVEMOUSE;
+    send(io, &button);
+    Delay(10);
+    check(w->LeftEdge == x - 60 + 28 && w->TopEdge == y + 16,
+          "real drag moves the window");
+}
+
+int main(void)
+{
+    struct MsgPort *port = CreateMsgPort();
+    struct IOStdReq *io = port ? (APTR)CreateIORequest(port, sizeof(*io)) : NULL;
+    struct Screen *s = OpenScreenTags(NULL, SA_DisplayID, HIRES_KEY, SA_Depth, 2,
+        SA_Type, CUSTOMSCREEN, SA_Title, (IPTR)"Default", TAG_DONE);
+    struct Window *a = NULL, *b = NULL;
+
+    if (s && io && !OpenDevice("input.device", 0, (struct IORequest *)io, 0)) {
+        a = OpenWindowTags(NULL, WA_CustomScreen, (IPTR)s, WA_Left, 20, WA_Top, 30,
+            WA_Width, 200, WA_Height, 90, WA_DragBar, TRUE, WA_Activate, TRUE,
+            WA_CloseGadget, TRUE, WA_DepthGadget, TRUE, WA_SizeGadget, TRUE,
+            WA_SizeBRight, TRUE, WA_SizeBBottom, TRUE,
+            WA_Title, (IPTR)"One", WA_ScreenTitle, (IPTR)"Short", TAG_DONE);
+        b = OpenWindowTags(NULL, WA_CustomScreen, (IPTR)s, WA_Left, 290, WA_Top, 40,
+            WA_Width, 200, WA_Height, 90, WA_DragBar, TRUE, WA_Activate, TRUE,
+            WA_CloseGadget, TRUE, WA_DepthGadget, TRUE, WA_SizeGadget, TRUE,
+            WA_SizeBRight, TRUE, WA_SizeBBottom, TRUE,
+            WA_Title, (IPTR)"Two", WA_ScreenTitle, (IPTR)"A longer title", TAG_DONE);
+        Delay(15);
+        check(a && b && (b->Flags & WFLG_WINDOWACTIVE), "initial focus");
+        if (a && b) exercise(io, s, a);
+        if (b) CloseWindow(b);
+        if (a) CloseWindow(a);
+        CloseDevice((struct IORequest *)io);
+    } else check(FALSE, "screen and input.device");
+
+    if (s) CloseScreen(s);
+    if (io) DeleteIORequest((struct IORequest *)io);
+    if (port) DeleteMsgPort(port);
+    bug("WINDOW FOCUS TEST: %ld failures\n", (LONG)failures);
+    return failures ? RETURN_FAIL : RETURN_OK;
+}
