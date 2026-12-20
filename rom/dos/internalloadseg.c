@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2020, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc: DOS function InternalLoadSeg()
 */
@@ -103,14 +103,18 @@
             id = AROS_BE2LONG(id);
             for (i = 0; i < num_funcs; i++) {
                 if (funcs[i].id == id) {
+                    /* A short read can fail without setting IoErr(). Keep
+                     * the fallback below for that case, but preserve any
+                     * specific error reported by the selected loader. */
+                    if (DOSBase)
+                        SetIoErr(0);
                     segs = (*funcs[i].func)(fh, BNULL, (SIPTR *)funcarray,
                         stack, DOSBase);
                     D(bug("[InternalLoadSeg] %s loading %p as an %s object.\n",
                         segs ? "Succeeded" : "FAILED", fh, funcs[i].format));
-                    if (segs)
+                    if (segs || !DOSBase || IoErr() != 0)
                         return segs;
-                    else
-                        break;
+                    break;
                 }
             }
         }

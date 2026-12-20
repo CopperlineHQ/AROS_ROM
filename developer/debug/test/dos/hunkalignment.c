@@ -5,6 +5,7 @@
 #include <aros/asmcall.h>
 #include <exec/memory.h>
 #include <dos/dos.h>
+#include <dos/dosasl.h>
 #include <dos/doshunks.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
@@ -169,7 +170,8 @@ static BPTR load_image(void)
 {
     APTR functions[3] = { (APTR)memory_read, (APTR)memory_alloc, (APTR)memory_free };
     position = allocations = free_errors = 0;
-    SetIoErr(0);
+    /* Our read callback leaves IoErr alone, including on short reads. */
+    SetIoErr(ERROR_OBJECT_NOT_FOUND);
     return InternalLoadSeg(probe_fh, BNULL, (LONG_FUNC *)functions, NULL);
 }
 
@@ -223,6 +225,18 @@ static void test_relocation(ULONG kind, ULONG fragment)
     unload_image(seg);
 }
 
+static void expect_failure(LONG expected, const char *what)
+{
+    BPTR seg = load_image();
+    LONG error = IoErr();
+
+    check(seg == BNULL, "failed load returns no segments");
+    check(error == expected, what);
+    if (seg)
+        unload_image(seg);
+    check(live == 0 && free_errors == 0, "failed load frees every owned block");
+}
+
 int main(void)
 {
     static const ULONG kinds[] = {
@@ -230,7 +244,6 @@ int main(void)
         HUNK_DREL32, HUNK_RELOC32SHORT
     };
     unsigned int i;
-    BPTR seg;
     checks = failures = 0;
     probe_fh = Open("NIL:", MODE_OLDFILE);
     if (!probe_fh)
@@ -248,20 +261,20 @@ int main(void)
         make_image(HUNK_RELOC32);
         fail_at = i;
         read_limit = 0;
-        seg = load_image();
-        check(seg == BNULL, "allocation failure rejects the load");
-        if (seg)
-            unload_image(seg);
-        check(live == 0 && free_errors == 0, "allocation failure frees every owned block");
+        expect_failure(ERROR_NO_FREE_STORE, "allocation failure reports no free store");
     }
     make_image(HUNK_RELOC32);
     length = 42; /* inside the first CODE payload, after allocation */
     fail_at = read_limit = 0;
-    seg = load_image();
-    check(seg == BNULL, "truncated payload rejects the load");
-    if (seg)
-        unload_image(seg);
-    check(live == 0 && free_errors == 0, "truncated payload frees every owned block");
+    expect_failure(ERROR_NOT_EXECUTABLE, "truncated payload ignores stale IoErr");
+
+    /* HUNK_BREAK is invalid outside an overlay. */
+    make_image(HUNK_BREAK);
+    expect_failure(ERROR_BAD_HUNK, "explicit bad hunk error survives dispatch");
+
+    length = 0;
+    put32(0x12345678);
+    expect_failure(ERROR_NOT_EXECUTABLE, "unrecognized file is not executable");
     check(InternalUnLoadSeg(BNULL, (VOID_FUNC)memory_free) == DOSFALSE,
           "NULL seglist remains rejected");
     Close(probe_fh);
