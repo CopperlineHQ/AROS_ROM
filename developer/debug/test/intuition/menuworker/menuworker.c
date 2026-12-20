@@ -91,7 +91,7 @@ int main(void)
     };
     struct Menu menu = {
         .LeftEdge = 12, .Width = 60, .Height = 11, .Flags = MENUENABLED,
-        .MenuName = "Test", .FirstItem = &item
+        .MenuName = "Gap", .FirstItem = &item
     };
     struct MsgPort *port = CreateMsgPort();
     struct IOStdReq *io = NULL;
@@ -135,6 +135,22 @@ int main(void)
     check(send_button(io, IECODE_RBUTTON, IEQUALIFIER_RBUTTON), "open the menu");
     Delay(25);
     check((menu.Flags & MIDRAWN) != 0, "menu appears over the window");
+    /* In the default 3D menu the bottom rule is at BarHeight. Check
+     * that the final p has a solid row below its descender. */
+    {
+        struct Screen *s = window->WScreen;
+        struct RastPort *rp = &s->RastPort;
+        WORD left = s->BarHBorder + menu.LeftEdge + 2 * rp->TxWidth;
+        WORD y = s->BarHeight - 1;
+        WORD col;
+        LONG paper = ReadPixel(rp, left + rp->TxWidth + 1, y);
+        BOOL gap = TRUE, ink = FALSE;
+        for (col = left; col < left + rp->TxWidth; ++col) {
+            if (ReadPixel(rp, col, y) != paper) gap = FALSE;
+            if (ReadPixel(rp, col, y - 1) != paper) ink = TRUE;
+        }
+        check(gap && ink, "selected menu title leaves space below the descender");
+    }
     check(ReadPixel(&window->WScreen->RastPort, 54, 22) != 1,
           "item obscures the mark");
     SetAPen(window->RPort, 2);

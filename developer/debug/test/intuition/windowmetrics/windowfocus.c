@@ -63,7 +63,20 @@ static void exercise(struct IOStdReq *io, struct Screen *s, struct Window *w)
     send(io, &button);
     Delay(5);
     check(w->Flags & WFLG_WINDOWACTIVE, "click activates the back window");
-    check(s->Title && !strcmp((char *)s->Title, "Short"), "new screen title");
+    check(s->Title && !strcmp((char *)s->Title, "Chip"), "new screen title");
+    /* The final p must have ink above the gap and leave the last
+     * row of the screen bar clear of its bottom rule. */
+    {
+        WORD left = s->BarHBorder + 3 * rp->TxWidth;
+        WORD col;
+        LONG paper = ReadPixel(rp, s->BarHBorder + 40, s->BarHeight - 1);
+        BOOL gap = TRUE, ink = FALSE;
+        for (col = left; col < left + rp->TxWidth; ++col) {
+            if (ReadPixel(rp, col, s->BarHeight - 1) != paper) gap = FALSE;
+            if (ReadPixel(rp, col, s->BarHeight - 2) != paper) ink = TRUE;
+        }
+        check(gap && ink, "screen title leaves space below the descender");
+    }
     check(ReadPixel(rp, dx, dy) == marker, "screen depth button untouched");
     check(ReadPixel(rp, x, y) == edge, "no outline before movement");
     SetAPen(rp, original);
@@ -117,7 +130,7 @@ int main(void)
             WA_Width, 200, WA_Height, 90, WA_DragBar, TRUE, WA_Activate, TRUE,
             WA_CloseGadget, TRUE, WA_DepthGadget, TRUE, WA_SizeGadget, TRUE,
             WA_SizeBRight, TRUE, WA_SizeBBottom, TRUE,
-            WA_Title, (IPTR)"One", WA_ScreenTitle, (IPTR)"Short", TAG_DONE);
+            WA_Title, (IPTR)"One", WA_ScreenTitle, (IPTR)"Chip", TAG_DONE);
         b = OpenWindowTags(NULL, WA_CustomScreen, (IPTR)s, WA_Left, 290, WA_Top, 40,
             WA_Width, 200, WA_Height, 90, WA_DragBar, TRUE, WA_Activate, TRUE,
             WA_CloseGadget, TRUE, WA_DepthGadget, TRUE, WA_SizeGadget, TRUE,

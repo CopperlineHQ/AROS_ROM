@@ -334,9 +334,9 @@ IPTR ScrDecorClass__SDM_DRAW_SCREENBAR(Class *cl, Object *obj, struct sdpDrawScr
 
     if (msg->sdp_Screen->Title || atomicTitle)
     {
-        UWORD ypad, xunused;
-
-        getintframesizes(IntuitionBase, &xunused, &ypad);
+        /* BarHeight already includes the vertical padding and excludes
+         * the bottom rule. Center the font cell in those rows once. */
+        WORD top = max(0, (msg->sdp_Screen->BarHeight - rp->TxHeight) / 2);
 
         SetAPen(rp, pens[beeping ? BARBLOCKPEN: BARDETAILPEN]);
         SetBPen(rp, pens[beeping ? BARDETAILPEN : BARBLOCKPEN]);
@@ -344,7 +344,7 @@ IPTR ScrDecorClass__SDM_DRAW_SCREENBAR(Class *cl, Object *obj, struct sdpDrawScr
         if (atomicTitle)
             SetDrMd(rp, JAM2);
 
-        Move(rp, msg->sdp_Screen->BarHBorder, ypad + rp->TxBaseline + ((msg->sdp_Screen->BarHeight - rp->TxHeight) >> 1));
+        Move(rp, msg->sdp_Screen->BarHBorder, top + rp->TxBaseline);
 
         D(bug("[SCRDECOR] %s: Title Text @ %p\n", __func__, msg->sdp_Screen->Title));
         D(bug("[SCRDECOR] %s: Title '%s'\n", __func__, msg->sdp_Screen->Title));

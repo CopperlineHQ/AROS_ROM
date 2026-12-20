@@ -1,6 +1,6 @@
 /*
     Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
-    Copyright (C) 2001-2003, The MorphOS Development Team. All Rights Reserved.
+    Copyright (C) 2001-2026, The MorphOS Development Team. All Rights Reserved.
 */
 
 #include <proto/exec.h>
@@ -1183,8 +1183,17 @@ static void RenderMenuTitle(struct Menu *menu, struct MenuHandlerData *mhd,
         }
         else
         {
+            /* A classic pull-down starts MenuVBorder rows above the first
+             * item. Reserve its overlap for every title so highlighting
+             * cannot move or clip a descender. The 3D bar has a top bevel. */
+            BOOL classic = MENUS_AMIGALOOK(IntuitionBase);
+            WORD top = classic ? 0 : 1;
+            WORD height = mhd->scr->BarHeight - top;
+
+            if (classic && mhd->scr->MenuVBorder > 1)
+                height -= mhd->scr->MenuVBorder - 1;
             x = mhd->scr->BarHBorder + menu->LeftEdge;
-            y = mhd->scr->BarVBorder + ((mhd->scr->BarHeight - rp->Font->tf_YSize) / 2);
+            y = top + max(0, (height - rp->TxHeight) / 2);
         }
 
         if (menu->MenuName)
