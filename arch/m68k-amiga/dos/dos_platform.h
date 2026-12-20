@@ -1,6 +1,18 @@
 #ifndef DOS_PLATFORM_H
 #define DOS_PLATFORM_H
 
+/* Copyright (C) 2026, The AROS Development Team. All rights reserved. */
+
+APTR dos_AllocCommandStack(BPTR segList, ULONG stacksize);
+void dos_FreeCommandStack(APTR stack, ULONG stacksize);
+BOOL dos_GuardPackedRead(BPTR file, APTR buffer);
+
+#define DOS_ALLOC_COMMAND_STACK(seg, size) dos_AllocCommandStack((seg), (size))
+#define DOS_FREE_COMMAND_STACK(stack, size) dos_FreeCommandStack((stack), (size))
+#define KINGPIN_PACKED_SIZE 189523
+#define DOS_ALLOW_READ(file, buffer, length) \
+    ((length) != KINGPIN_PACKED_SIZE || dos_GuardPackedRead((file), (buffer)))
+
 /* Amiga interrupts and exceptions use the supervisor stack.  Keep a
  * conservative default for arbitrary applications.  A 4 KiB process stack
  * is not sufficient for all legacy CLI paths through AROS DOS/Exec. */

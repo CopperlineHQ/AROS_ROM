@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2008, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc: Read a couple of bytes from a file.
 */
@@ -68,6 +68,8 @@
         SetIoErr(ERROR_INVALID_LOCK);
     else if (fh->fh_Type == BNULL)
         ret = 0;
+    else if (!DOS_ALLOW_READ(file, buffer, length))
+        SetIoErr(ERROR_NO_FREE_STORE);
     else
         ret = dopacket3(DOSBase, NULL, fh->fh_Type, ACTION_READ, fh->fh_Arg1, (SIPTR)buffer, length);
     D(bug("[Read]=%d\n", ret));

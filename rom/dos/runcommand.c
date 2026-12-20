@@ -83,7 +83,7 @@
     if(stacksize < PROC_STACKSIZE)
         stacksize = PROC_STACKSIZE;
 
-    stack=(UBYTE *)AllocMem(stacksize,MEMF_ANY);
+    stack = DOS_ALLOC_COMMAND_STACK(segList, stacksize);
     if(stack==NULL)
         return -1;
 
@@ -142,7 +142,7 @@
         }
     }
 
-    FreeMem(stack,stacksize);
+    DOS_FREE_COMMAND_STACK(stack, stacksize);
     
     return ret;
     
