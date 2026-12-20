@@ -52,7 +52,6 @@ struct wbWindow {
 
     /* Temporary path buffer */
     TEXT           PathBuffer[PATH_MAX];
-    TEXT           ScreenTitle[256];
 
     /* List of icons in this window */
     struct MinList IconList;
@@ -582,7 +581,7 @@ const struct TagItem scrollh2window[] = {
         { TAG_END, 0 },
 };
 
-static void wbFormatScreenTitle(struct wbWindow *my)
+static BOOL wbFormatScreenTitle(struct WorkbookBase *wb)
 {
     ULONG val[5];
 
@@ -592,8 +591,13 @@ static void wbFormatScreenTitle(struct wbWindow *my)
     val[3] = AvailMem(MEMF_FAST) / 1024;
     val[4] = AvailMem(MEMF_ANY) / 1024;
 
+    if (wb->wb_ScreenTitle[0] &&
+        !memcmp(wb->wb_LastMemory, val + 2, sizeof(wb->wb_LastMemory)))
+        return FALSE;
+    memcpy(wb->wb_LastMemory, val + 2, sizeof(wb->wb_LastMemory));
     RawDoFmt("Workbook %ld.%ld  Chip: %ldk, Fast: %ldk, Any: %ldk",
-             (RAWARG)val, RAWFMTFUNC_STRING, my->ScreenTitle);
+             (RAWARG)val, RAWFMTFUNC_STRING, wb->wb_ScreenTitle);
+    return TRUE;
 }
 
 static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
@@ -616,7 +620,8 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
 
     NEWLIST(&my->IconList);
     my->FilterHook = wbFilterIcons_Hook;
-    wbFormatScreenTitle(my);
+    if (!wb->wb_ScreenTitle[0])
+        wbFormatScreenTitle(wb);
 
     path = (CONST_STRPTR)GetTagData(WBWA_Path, (IPTR)NULL, ops->ops_AttrList);
     if (path == NULL) {
@@ -671,7 +676,7 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
                         WA_IDCMP, 0,
                         WA_Backdrop,    TRUE,
                         WA_WBenchWindow, TRUE,
-                        WA_ScreenTitle, my->ScreenTitle,
+                        WA_ScreenTitle, wb->wb_ScreenTitle,
                         WA_Borderless,  TRUE,
                         WA_Activate,    TRUE,
                         WA_SmartRefresh, TRUE,
@@ -711,7 +716,7 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
                         WA_Backdrop, FALSE,
                         WA_WBenchWindow, TRUE,
                         WA_Title,    title,
-                        WA_ScreenTitle, my->ScreenTitle,
+                        WA_ScreenTitle, wb->wb_ScreenTitle,
                         WA_SmartRefresh, TRUE,
                         WA_SizeGadget, TRUE,
                         WA_SizeBRight, TRUE,
@@ -1146,11 +1151,9 @@ static IPTR WBWindowIntuiTick(Class *cl, Object *obj, Msg msg)
     struct wbWindow *my = INST_DATA(cl, obj);
     IPTR rc = FALSE;
 
-    if (my->Tick == 0) {
-        /* Update the window's title */
-        wbFormatScreenTitle(my);
-
-        SetWindowTitles(my->Window, (CONST_STRPTR)-1, my->ScreenTitle);
+    if (my->Tick == 0 && (my->Window->Flags & WFLG_WINDOWACTIVE) &&
+        wbFormatScreenTitle(wb)) {
+        SetWindowTitles(my->Window, (CONST_STRPTR)-1, wb->wb_ScreenTitle);
         rc = TRUE;
     }
 

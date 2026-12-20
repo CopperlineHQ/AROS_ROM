@@ -8,7 +8,7 @@
 #define WORKBOOK_H
 
 #define WB_VERSION	1
-#define WB_REVISION	5
+#define WB_REVISION	6
 
 #include <dos/bptr.h>
 #include <intuition/classes.h>
@@ -31,6 +31,10 @@ struct WorkbookBase {
     Class  *wb_WBSet;
 
     Object *wb_App;
+
+    /* All drawers on the Workbench screen display the same reading. */
+    TEXT wb_ScreenTitle[96];
+    ULONG wb_LastMemory[3];
 
     /* Create a new task that simply OpenWorkbenchObject()'s
      * it's argment.

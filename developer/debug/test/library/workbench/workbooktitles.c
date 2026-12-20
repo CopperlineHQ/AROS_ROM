@@ -6,6 +6,7 @@
 */
 #include <aros/debug.h>
 #include <dos/dos.h>
+#include <exec/memory.h>
 #include <intuition/screens.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
@@ -73,6 +74,26 @@ int main(void)
             ++failures;
         }
 
+    /* Leave one drawer inactive while the memory counter changes. Its
+     * next activation must not put an earlier reading back on screen. */
+    {
+        struct Window *win, *other = NULL;
+        APTR memory = AllocMem(32768, MEMF_CHIP);
+        ULONG lock;
+        Delay(100);
+        lock = LockIBase(0);
+        for (win = screen->FirstWindow; win; win = win->NextWindow)
+            if ((win->Flags & WFLG_WBENCHWINDOW) && win->Title &&
+                !strcmp((char *)win->Title, "TEST"))
+                other = win;
+        if (!memory || !other || !other->ScreenTitle || !screen->Title ||
+            strcmp((char *)other->ScreenTitle, (char *)screen->Title)) {
+            bug("WORKBOOK TITLE FAIL: inactive drawer has stale memory reading\n");
+            ++failures;
+        }
+        UnlockIBase(lock);
+        if (memory) FreeMem(memory, 32768);
+    }
     UnlockPubScreen(NULL, screen);
     bug("WORKBOOK TITLE TEST: %ld failures\n", (LONG)failures);
     return failures ? RETURN_FAIL : RETURN_OK;
