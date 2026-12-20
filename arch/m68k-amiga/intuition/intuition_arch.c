@@ -61,6 +61,13 @@ BOOL UseLayerMenus(struct Screen *screen)
     return bm && (bm->Flags & BMF_STANDARD);
 }
 
+struct FocusHook
+{
+    struct Hook hook;
+    WORD slot;  /* -1 recolours a strip, otherwise copy this button. */
+    WORD x, y;
+};
+
 /* A standard four-colour frame differs only in the fill pen and the
  * highlights on the system buttons. Update its fill in place, preserving
  * the black/white title, bevels and scroll patterns. Layers supplies the
@@ -75,6 +82,7 @@ static AROS_UFH3(void, focusFill,
     struct BitMap *bm = rp->BitMap;
     struct Rectangle *r = &msg->Bounds;
     struct Window *w = hook->h_Data;
+    struct FocusHook *focus = (struct FocusHook *)hook;
     UWORD stride, edge, end;
     WORD first, last, x;
     ULONG fill, offset;
@@ -99,13 +107,43 @@ static AROS_UFH3(void, focusFill,
         UBYTE *b = bm->Planes[1] + offset;
         WORD count = r->MaxY - r->MinY;
 
-        if (x != first && x + 1 < last) {
+        if (focus->slot >= 0) {
+            /* A blit can expose a whole row of the first plane before
+             * the second plane reaches the beam. Write each pair of
+             * words together, including clipped button edges. */
+            struct BitMap *images = IS(w->WScreen)->FocusImages;
+            WORD row = focus->slot * 11 + msg->OffsetY - focus->y;
+            WORD bit = msg->OffsetX - focus->x + 16 * x - r->MinX;
+            const ULONG *lo = (const ULONG *)images->Planes[0] + row;
+            const ULONG *hi = (const ULONG *)images->Planes[1] + row;
+            UWORD shift = (16 - bit) & 31;
+
+            if (x == last) edge &= end;
+            do {
+                UWORD l = (*lo >> shift) | (*lo << ((32 - shift) & 31));
+                UWORD h = (*hi >> shift) | (*hi << ((32 - shift) & 31));
+                UWORD oldA = *(UWORD *)a, oldB = *(UWORD *)b;
+                l = (oldA & ~edge) | (l & edge);
+                h = (oldB & ~edge) | (h & edge);
+                if ((l ^ oldA) | (h ^ oldB)) {
+                    *(UWORD *)a = l;
+                    *(UWORD *)b = h;
+                }
+                ++lo;
+                ++hi;
+                a += stride;
+                b += stride;
+            } while (count--);
+            edge = 0xffff;
+        } else if (x != first && x + 1 < last) {
             /* Process two whole words at a time between clipped edges. */
             do {
                 ULONG lo = *(ULONG *)a, hi = *(ULONG *)b;
                 ULONG mask = (lo ^ fill) & (hi ^ fill);
-                *(ULONG *)a = lo ^ mask;
-                *(ULONG *)b = hi ^ mask;
+                if (mask) {
+                    *(ULONG *)a = lo ^ mask;
+                    *(ULONG *)b = hi ^ mask;
+                }
                 a += stride;
                 b += stride;
             } while (count--);
@@ -116,8 +154,10 @@ static AROS_UFH3(void, focusFill,
             do {
                 UWORD lo = *(UWORD *)a, hi = *(UWORD *)b;
                 UWORD mask = (lo ^ fill) & (hi ^ fill) & edge;
-                *(UWORD *)a = lo ^ mask;
-                *(UWORD *)b = hi ^ mask;
+                if (mask) {
+                    *(UWORD *)a = lo ^ mask;
+                    *(UWORD *)b = hi ^ mask;
+                }
                 a += stride;
                 b += stride;
             } while (count--);
@@ -190,7 +230,9 @@ BOOL RefreshFocusFrame(struct Window *w, struct IntuitionBase *IntuitionBase)
     struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
     struct LayersBase *LayersBase = GetPrivIBase(IntuitionBase)->LayersBase;
     struct RastPort *rp = w->BorderRPort;
-    struct Hook hook = { .h_Entry = (HOOKFUNC)focusFill, .h_Data = w };
+    struct FocusHook focus = {
+        .hook = { .h_Entry = (HOOKFUNC)focusFill, .h_Data = w }, .slot = -1
+    };
     WORD right = w->Width - w->BorderRight, bottom = w->Height - w->BorderBottom;
     struct Rectangle strips[] = {
         {0, 0, w->Width - 1, w->BorderTop - 1},
@@ -238,13 +280,13 @@ BOOL RefreshFocusFrame(struct Window *w, struct IntuitionBase *IntuitionBase)
             s->FocusValid |= 1 << slot;
         }
     }
+    WaitBlit();
     if (!first) {
         if (SYSGAD(w, CLOSEGAD)) strips[0].MinX += 20;
         if (SYSGAD(w, DEPTHGAD)) strips[0].MaxX -= 24;
         if (SYSGAD(w, ZOOMGAD)) strips[0].MaxX -= 24;
         if (SYSGAD(w, SIZEGAD)) strips[3].MaxX = right - 1;
-        WaitBlit();
-        DoHookClipRects(&hook, rp, &strips[0]);
+        DoHookClipRects(&focus.hook, rp, &strips[0]);
     }
 
     /* Finish the title row before moving down the sides of the frame. */
@@ -254,18 +296,19 @@ BOOL RefreshFocusFrame(struct Window *w, struct IntuitionBase *IntuitionBase)
         if (!g) continue;
         x = g->LeftEdge + ((g->Flags & GFLG_RELRIGHT) ? w->Width - 1 : 0);
         y = g->TopEdge + ((g->Flags & GFLG_RELBOTTOM) ? w->Height - 1 : 0);
-        BltBitMapRastPort(s->FocusImages, i != CLOSEGAD,
-            (i * 2 + active) * 11 + (i == SIZEGAD), rp,
-            x, y, g->Width, g->Height, 0xc0);
+        struct Rectangle rect = { x, y, x + g->Width - 1, y + g->Height - 1 };
+        focus.slot = i * 2 + active;
+        focus.x = x - (i != CLOSEGAD);
+        focus.y = y - (i == SIZEGAD);
+        DoHookClipRects(&focus.hook, rp, &rect);
     }
     if (!first) {
-        WaitBlit();
+        focus.slot = -1;
         for (i = 1; i < 4; ++i)
             if (strips[i].MinX <= strips[i].MaxX && strips[i].MinY <= strips[i].MaxY)
-                DoHookClipRects(&hook, rp, &strips[i]);
-        if (!hook.h_Data) return FALSE;
+                DoHookClipRects(&focus.hook, rp, &strips[i]);
     }
-    return TRUE;
+    return focus.hook.h_Data != NULL;
 }
 
 void InitDefaultPreferences(struct Preferences *prefs)
