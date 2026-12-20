@@ -1,5 +1,6 @@
 #
 #   Makefile for AROS intuition.library tests
+#   Copyright (C) 2026, The AROS Development Team. All rights reserved.
 
 include $(SRCDIR)/config/aros.cfg
 
@@ -34,6 +35,9 @@ EXEDIR := $(AROS_TESTS)/intuition
 #MM- test-intuition-amiga-m68k-quick : test-intuition-menuworker-quick
 #MM- test-intuition-amiga-m68k : test-intuition-objectmemory
 #MM- test-intuition-amiga-m68k-quick : test-intuition-objectmemory-quick
+
+#MM- test-intuition-amiga-m68k : test-intuition-windowmetrics
+#MM- test-intuition-amiga-m68k-quick : test-intuition-windowmetrics-quick
 
 %build_progs mmake=test-intuition \
     files=$(FILES) targetdir=$(EXEDIR)

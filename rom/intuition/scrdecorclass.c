@@ -1,6 +1,6 @@
 /*
     Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
-    Copyright (C) 2001-2003, The MorphOS Development Team. All Rights Reserved.
+    Copyright (C) 2001-2026, The MorphOS Development Team. All Rights Reserved.
 */
 
 #define DEBUG 0
@@ -93,6 +93,12 @@ IPTR ScrDecorClass__SDM_GETDEFSIZE_SYSIMAGE(Class *cl, Object *obj, struct sdpGe
     switch(msg->sdp_Which)
     {
         case SDEPTHIMAGE:
+            if (HasTallPixels(msg->sdp_Dri))
+            {
+                *msg->sdp_Width = 23;
+                *msg->sdp_Height = 11;
+                return TRUE;
+            }
         #if USE_AROS_DEFSIZE
             def_low_width = def_med_width = def_high_width = DEFSIZE_WIDTH;
             def_low_height = def_med_height = def_high_height = DEFSIZE_HEIGHT;
@@ -374,6 +380,13 @@ IPTR ScrDecorClass__SDM_LAYOUT_SCREENGADGETS(Class *cl, Object *obj, struct sdpL
 IPTR ScrDecorClass__SDM_INITSCREEN(Class *cl, Object *obj, struct sdpInitScreen *msg)
 {
     D(bug("[SCRDECOR] %s()\n", __func__));
+
+    /* Reduce the default title padding without overriding custom spacing. */
+    if (HasTallPixels(msg->sdp_Dri) && msg->sdp_WBorTop == 6)
+    {
+        msg->sdp_WBorTop = 2;
+        msg->sdp_BarHeight -= 4;
+    }
 
     return TRUE;
 }

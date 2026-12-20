@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2020, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Decoration support code
 */
@@ -156,6 +156,7 @@ BOOL int_InitDecorator(struct Screen *screen)
 
     msg.MethodID        = SDM_INITSCREEN;
     msg.sdp_Screen      = screen;
+    msg.sdp_Dri         = (struct DrawInfo *)&GetPrivScreen(screen)->DInfo;
     msg.sdp_TrueColor   = (GetPrivScreen(screen)->DInfo.dri_Flags & DRIF_DIRECTCOLOR) ? TRUE : FALSE;
     msg.sdp_FontHeight  = GetPrivScreen(screen)->DInfo.dri_Font->tf_YSize;
     msg.sdp_BarVBorder  = screen->BarVBorder;

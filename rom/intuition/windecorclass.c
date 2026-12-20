@@ -1,6 +1,6 @@
 /*
     Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
-    Copyright (C) 2001-2003, The MorphOS Development Team. All Rights Reserved.
+    Copyright (C) 2001-2026, The MorphOS Development Team. All Rights Reserved.
 */
 
 #include <dos/dos.h>
@@ -76,6 +76,26 @@ IPTR WinDecorClass__WDM_GETDEFSIZE_SYSIMAGE(Class *cl, Object *obj, struct wdpGe
 
     ULONG refheight = msg->wdp_ReferenceFont->tf_YSize;
     ULONG refwidth = refheight;
+
+    /* Size the default frame for the actual pixel aspect. The requested
+     * SYSISIZE alone cannot distinguish high resolution from interlace. */
+    if (HasTallPixels(msg->wdp_Dri))
+    {
+        switch (msg->wdp_Which)
+        {
+        case SIZEIMAGE:
+            *msg->wdp_Width = 18;
+            *msg->wdp_Height = 10;
+            return TRUE;
+        case CLOSEIMAGE:
+        case ZOOMIMAGE:
+        case DEPTHIMAGE:
+        case ICONIFYIMAGE:
+            *msg->wdp_Width = msg->wdp_Which == CLOSEIMAGE ? 20 : 24;
+            *msg->wdp_Height = 11;
+            return TRUE;
+        }
+    }
 
     switch(msg->wdp_Which)
     {
@@ -658,24 +678,31 @@ IPTR WinDecorClass__WDM_LAYOUT_BORDERGADGETS(Class *cl, Object *obj, struct wdpL
 
     while(gadget)
     {
+        /* CreateStdSysImage has already scaled the image to the title
+         * font. Keep the hit box and the right offsets in step with it. */
+        WORD width = gadget->Height;
+        if (HasTallPixels(msg->wdp_Dri) && gadget->GadgetRender &&
+            (gadget->Flags & GFLG_GADGIMAGE))
+            width = ((struct Image *)gadget->GadgetRender)->Width;
+
         switch(gadget->GadgetType & GTYP_SYSTYPEMASK)
         {
         case GTYP_CLOSE:
             gadget->LeftEdge = 0;
-            gadget->Width = gadget->Height;
+            gadget->Width = width;
             gadget->Flags &= ~(GFLG_RELRIGHT | GFLG_RELWIDTH);
             break;
 
         case GTYP_WDEPTH:
-            gadget->LeftEdge = -gadget->Height + 1;
-            gadget->Width = gadget->Height;
+            gadget->LeftEdge = -width + 1;
+            gadget->Width = width;
             gadget->Flags &= ~GFLG_RELWIDTH;
             gadget->Flags |= GFLG_RELRIGHT;
             break;
 
         case GTYP_WZOOM:
-            gadget->LeftEdge = -gadget->Height * 2 + 1;
-            gadget->Width = gadget->Height;
+            gadget->LeftEdge = -width * 2 + 1;
+            gadget->Width = width;
             gadget->Flags &= ~GFLG_RELWIDTH;
             gadget->Flags |= GFLG_RELRIGHT;
             break;
@@ -693,8 +720,8 @@ IPTR WinDecorClass__WDM_LAYOUT_BORDERGADGETS(Class *cl, Object *obj, struct wdpL
             switch(gadget->GadgetID)
             {
             case ETI_Iconify:
-                gadget->LeftEdge = -gadget->Height * 3 + 1;
-                gadget->Width = gadget->Height;
+                gadget->LeftEdge = -width * 3 + 1;
+                gadget->Width = width;
                 gadget->Flags &= ~GFLG_RELWIDTH;
                 gadget->Flags |= GFLG_RELRIGHT;
                 break;

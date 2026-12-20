@@ -7,6 +7,14 @@
     Desc: Drawing helpers shared by the decoration and sysimage classes
 */
 
+/* DrawInfo measures pixel dimensions in ticks. In non-interlaced
+ * high resolution a row is at least twice as tall as a column is wide. */
+static inline BOOL HasTallPixels(const struct DrawInfo *dri)
+{
+    return dri && dri->dri_Resolution.X &&
+           dri->dri_Resolution.Y >= 2 * dri->dri_Resolution.X;
+}
+
 UWORD getbgpen(ULONG state, UWORD *pens);
 VOID getintframesizes(struct IntuitionBase *IntuitionBase, WORD *xsize, WORD *ysize);
 void drawimageframe(struct RastPort *rp, ULONG which, ULONG state, UWORD *pens,
