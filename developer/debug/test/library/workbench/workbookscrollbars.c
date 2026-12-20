@@ -69,9 +69,11 @@ static void check_drawer(struct Window *w)
         check(h->Height > 0 && hy > top && hy + h->Height < w->Height &&
               hx == w->BorderLeft && hx + width == left,
               "horizontal scrollbar fits the bottom border and meets the corner");
-        check(v->Width > 0 && vx > left && vx + v->Width < w->Width &&
-              vy == w->BorderTop && vy + height == top,
-              "vertical scrollbar fits the right border and meets the corner");
+        check(v->Width > 0 && vx >= left + 2 && vx + v->Width <= w->Width - 2 &&
+              vx - left == w->Width - (vx + v->Width),
+              "vertical scrollbar has matching side margins");
+        check(vy == w->BorderTop && vy + height == top,
+              "vertical scrollbar meets the corner");
     }
     UnlockIBase(lock);
 }

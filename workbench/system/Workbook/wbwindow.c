@@ -773,9 +773,9 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
                 PGA_Top, 0,
                 TAG_END)), 0);
 
-    /* Let Intuition size both borders from the resize gadget. Inset the
-     * tracks by one pixel and let their lengths follow window resizes,
-     * even if the drawer has no icons to trigger progressive layout. */
+    /* Let Intuition size both borders from the resize gadget. Leave two
+     * pixels on each side of the vertical track and one row above and
+     * below the horizontal track. Relative lengths also fit empty drawers. */
     if (my->Path) {
         struct Window *win = my->Window;
 
@@ -786,9 +786,9 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
                  GA_Height, win->BorderBottom - 2,
                  TAG_END);
         SetAttrs(my->ScrollV,
-                 GA_RelRight, 2 - win->BorderRight,
+                 GA_RelRight, 3 - win->BorderRight,
                  GA_Top, win->BorderTop,
-                 GA_Width, win->BorderRight - 2,
+                 GA_Width, win->BorderRight - 4,
                  GA_RelHeight, -(win->BorderTop + win->BorderBottom),
                  TAG_END);
     }
