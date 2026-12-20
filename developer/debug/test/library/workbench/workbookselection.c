@@ -1,0 +1,126 @@
+/*
+    Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+    Boot from a volume named TEST with no disk.info, before LoadWB.
+    RAM Disk and TEST use the two default floppy images on the backdrop.
+*/
+#include <aros/debug.h>
+#include <devices/input.h>
+#include <devices/inputevent.h>
+#include <devices/rawkeycodes.h>
+#include <dos/dos.h>
+#include <intuition/screens.h>
+#include <proto/dos.h>
+#include <proto/exec.h>
+#include <proto/graphics.h>
+#include <proto/intuition.h>
+#include <proto/workbench.h>
+
+static int failures;
+
+static void check(BOOL ok, const char *what)
+{
+    if (!ok) {
+        bug("WORKBOOK FAIL: %s\n", what);
+        ++failures;
+    }
+}
+
+static void send(struct IOStdReq *io, struct InputEvent *event)
+{
+    io->io_Command = IND_WRITEEVENT;
+    io->io_Data = event;
+    io->io_Length = sizeof(*event);
+    check(!DoIO((struct IORequest *)io), "send input");
+}
+
+static void click(struct IOStdReq *io, struct Screen *screen, WORD x, BOOL shift)
+{
+    struct IEPointerPixel pos = {0};
+    struct InputEvent move = {0}, button = {0}, key = {0};
+
+    pos.iepp_Screen = screen;
+    pos.iepp_Position.X = x;
+    pos.iepp_Position.Y = 37;
+    move.ie_Class = IECLASS_NEWPOINTERPOS;
+    move.ie_SubClass = IESUBCLASS_PIXEL;
+    move.ie_EventAddress = &pos;
+    send(io, &move);
+    if (shift) {
+        key.ie_Class = IECLASS_RAWKEY;
+        key.ie_Code = RAWKEY_LSHIFT;
+        key.ie_Qualifier = IEQUALIFIER_LSHIFT;
+        send(io, &key);
+    }
+    button.ie_Class = IECLASS_RAWMOUSE;
+    button.ie_Code = IECODE_LBUTTON;
+    button.ie_Qualifier = IEQUALIFIER_RELATIVEMOUSE | IEQUALIFIER_LEFTBUTTON;
+    send(io, &button);
+    button.ie_Code |= IECODE_UP_PREFIX;
+    button.ie_Qualifier = IEQUALIFIER_RELATIVEMOUSE;
+    send(io, &button);
+    if (shift) {
+        key.ie_Code |= IECODE_UP_PREFIX;
+        key.ie_Qualifier = 0;
+        send(io, &key);
+    }
+    Delay(6);
+}
+
+static void exercise(struct IOStdReq *io, struct Screen *screen)
+{
+    struct RastPort *rp = &screen->RastPort;
+    LONG ram = ReadPixel(rp, 32, 37), test = ReadPixel(rp, 80, 37);
+    LONG selected;
+
+    click(io, screen, 32, FALSE);
+    selected = ReadPixel(rp, 32, 37);
+    check(selected != ram, "first click selects RAM Disk");
+    Delay(45);
+    click(io, screen, 32, FALSE);
+    check(ReadPixel(rp, 32, 37) == selected, "second click keeps selection");
+    click(io, screen, 80, FALSE);
+    check(ReadPixel(rp, 32, 37) == ram && ReadPixel(rp, 80, 37) != test,
+          "another icon takes the selection");
+    click(io, screen, 32, TRUE);
+    check(ReadPixel(rp, 32, 37) == selected && ReadPixel(rp, 80, 37) != test,
+          "shift-click extends selection");
+    click(io, screen, 180, FALSE);
+    check(ReadPixel(rp, 32, 37) == ram && ReadPixel(rp, 80, 37) == test,
+          "empty space clears selection");
+    click(io, screen, 32, FALSE);
+    click(io, screen, 32, FALSE);
+    Delay(30);
+    check(ReadPixel(rp, 32, 37) == selected, "double-click keeps selection");
+    check(screen->FirstWindow && screen->FirstWindow->NextWindow,
+          "double-click opens a drawer");
+}
+
+int main(void)
+{
+    struct MsgPort *port = CreateMsgPort();
+    struct IOStdReq *io = port ? (APTR)CreateIORequest(port, sizeof(*io)) : NULL;
+    BPTR ram = Lock("RAM:", ACCESS_READ);
+    struct Screen *screen;
+
+    if (ram)
+        UnLock(ram);
+    if (io && !OpenDevice("input.device", 0, (struct IORequest *)io, 0)) {
+        check(StartWorkbench(0, NULL), "start Workbook");
+        Delay(100);
+        screen = LockPubScreen(NULL);
+        if (screen) {
+            exercise(io, screen);
+            UnlockPubScreen(NULL, screen);
+        } else
+            check(FALSE, "lock Workbench screen");
+        CloseDevice((struct IORequest *)io);
+    } else
+        check(FALSE, "open input.device");
+    if (io)
+        DeleteIORequest((struct IORequest *)io);
+    if (port)
+        DeleteMsgPort(port);
+    bug("WORKBOOK TEST: %ld failures\n", (LONG)failures);
+    return failures ? RETURN_FAIL : RETURN_OK;
+}

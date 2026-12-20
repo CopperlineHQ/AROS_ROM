@@ -70,7 +70,7 @@ exit:
 #undef WorkbenchBase
 #undef DOSBase
 
-/* Helper-process entrypoint used by the input handler to open an absolute
+/* Helper-process entrypoint used by Workbook to open an absolute
  * path through workbench.library.
  */
 AROS_PROCH(wbOpener, argstr, argsize, SysBase)

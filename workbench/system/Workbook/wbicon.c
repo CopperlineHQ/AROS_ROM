@@ -222,68 +222,34 @@ static IPTR wbIconRender(Class *cl, Object *obj, struct gpRender *gpr)
     return 0;
 }
 
-// GM_GOACTIVE
-static IPTR wbIconGoActive(Class *cl, Object *obj, struct gpInput *gpi)
+/* Selection belongs to the Workbook task, which also owns the icon lists.
+ * An ordinary second click opens an icon without toggling its image off. */
+void wbIconSelect(struct WorkbookBase *wb, Object *obj, struct Window *win,
+                  const struct IntuiMessage *click, BOOL extend)
 {
-    struct WorkbookBase *wb = (APTR)cl->cl_UserData;
-    struct wbIcon *my = INST_DATA(cl, obj);
-    struct Gadget *gadget = (struct Gadget *)obj;
-    BOOL dclicked;
-    struct Region *clip;
-    struct RastPort *rp;
+    struct wbIcon *my = INST_DATA(WBIcon, obj);
+    struct Gadget *g = (struct Gadget *)obj;
+    BOOL selected = (g->Flags & GFLG_SELECTED) != 0;
+    BOOL select = click && !(extend && selected);
+    BOOL open = selected && select &&
+        DoubleClick(my->LastActive.tv_secs, my->LastActive.tv_micro,
+                    click->Seconds, click->Micros);
 
-    if ((rp = ObtainGIRPort(gpi->gpi_GInfo))) {
-        struct gpRender rmsg;
-        rmsg.MethodID = GM_RENDER;
-        rmsg.gpr_GInfo = gpi->gpi_GInfo;
-        rmsg.gpr_RPort = rp;
-        rmsg.gpr_Redraw = GREDRAW_TOGGLE;
-
-        gadget->Flags ^= GFLG_SELECTED;
-        /* Clip to the window for drawing */
-        clip = wbClipWindow(wb, gpi->gpi_GInfo->gi_Window);
-        DoMethodA(obj, &rmsg);
-        wbUnclipWindow(wb, gpi->gpi_GInfo->gi_Window, clip);
-        ReleaseGIRPort(rp);
+    my->LastActive.tv_secs = select && !open ? click->Seconds : 0;
+    my->LastActive.tv_micro = select && !open ? click->Micros : 0;
+    if (select != selected) {
+        if (select)
+            g->Flags |= GFLG_SELECTED;
+        else
+            g->Flags &= ~GFLG_SELECTED;
+        AddGadget(win, g, 0);
+        RefreshGList(g, win, NULL, 1);
+        RemoveGadget(win, g);
     }
-
-    /* On a double-click, don't go 'active', just
-     * do the action.
-     */
-    dclicked = DoubleClick(my->LastActive.tv_secs,
-                           my->LastActive.tv_micro,
-                           gpi->gpi_IEvent->ie_TimeStamp.tv_secs,
-                           gpi->gpi_IEvent->ie_TimeStamp.tv_micro);
-
-    my->LastActive.tv_secs = gpi->gpi_IEvent->ie_TimeStamp.tv_secs;
-    my->LastActive.tv_micro = gpi->gpi_IEvent->ie_TimeStamp.tv_micro;
-
-    if (dclicked)
-    {
-        STACKED ULONG openmethodID;
-        openmethodID = WBIM_Open;
-        DoMethodA(obj, (Msg)&openmethodID);
+    if (open) {
+        STACKED ULONG method = WBIM_Open;
+        DoMethodA(obj, (Msg)&method);
     }
-
-    return GMR_MEACTIVE;
-}
-
-// GM_GOINACTIVE
-static IPTR wbIconGoInactive(Class *cl, Object *obj, struct gpGoInactive *gpgi)
-{
-    return GMR_NOREUSE;
-}
-
-// GM_HANDLEINPUT
-static IPTR wbIconHandleInput(Class *cl, Object *obj, struct gpInput *gpi)
-{
-    struct InputEvent *iev = gpi->gpi_IEvent;
-
-    if ((iev->ie_Class == IECLASS_RAWMOUSE) &&
-        (iev->ie_Code  == SELECTUP))
-        return GMR_REUSE;
-
-    return GMR_MEACTIVE;
 }
 
 // WBIM_Open
@@ -375,9 +341,6 @@ static IPTR dispatcher(Class *cl, Object *obj, Msg msg)
     case OM_DISPOSE:       rc = wbIconDispose(cl, obj, (APTR)msg); break;
     case OM_GET:           rc = wbIconGet(cl, obj, (APTR)msg); break;
     case GM_RENDER:        rc = wbIconRender(cl, obj, (APTR)msg); break;
-    case GM_GOACTIVE:      rc = wbIconGoActive(cl, obj, (APTR)msg); break;
-    case GM_GOINACTIVE:    rc = wbIconGoInactive(cl, obj, (APTR)msg); break;
-    case GM_HANDLEINPUT:   rc = wbIconHandleInput(cl, obj, (APTR)msg); break;
     case WBIM_Open:        rc = wbIconOpen(cl, obj, msg); break;
     case WBIM_Copy:        rc = wbIconCopy(cl, obj, msg); break;
     case WBIM_Rename:      rc = wbIconRename(cl, obj, msg); break;

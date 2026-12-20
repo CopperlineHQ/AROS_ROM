@@ -685,7 +685,7 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
     my->Set = NewObject(WBSet, NULL,
                 TAG_END);
 
-    idcmp = IDCMP_MENUPICK | IDCMP_INTUITICKS;
+    idcmp = IDCMP_MENUPICK | IDCMP_INTUITICKS | IDCMP_MOUSEBUTTONS;
     if (my->Path == NULL) {
         my->Window = OpenWindowTags(NULL,
                         WA_IDCMP, 0,
@@ -1019,6 +1019,29 @@ static void NewCLI(Class *cl, Object *obj)
     Execute("", BNULL, BNULL);
     CurrentDir(dir);
     SetWindowPointer(my->Window, WA_BusyPointer, FALSE, TAG_END);
+}
+
+/* The group already positions each icon in window coordinates, including
+ * the scroll offset. Only the window receiving the click can have a hit. */
+void wbWindowSelect(struct WorkbookBase *wb, Object *obj, const struct IntuiMessage *click)
+{
+    struct wbWindow *my = INST_DATA(WBWindow, obj);
+    struct wbWindow_Icon *entry;
+    BOOL extend = click->Qualifier & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT);
+    BOOL hit = FALSE;
+
+    ForeachNode(&my->IconList, entry) {
+        struct Gadget *g = (struct Gadget *)entry->wbwiObject;
+        if (!hit && click->IDCMPWindow == my->Window &&
+            !(g->Flags & GFLG_DISABLED) &&
+            click->MouseX >= g->LeftEdge && click->MouseX < g->LeftEdge + g->Width &&
+            click->MouseY >= g->TopEdge && click->MouseY < g->TopEdge + g->Height) {
+            wbIconSelect(wb, entry->wbwiObject, my->Window, click, extend);
+            hit = TRUE;
+        } else if (!extend && (g->Flags & GFLG_SELECTED)) {
+            wbIconSelect(wb, entry->wbwiObject, my->Window, NULL, FALSE);
+        }
+    }
 }
 
 static IPTR WBWindowForSelectedIcons(Class *cl, Object *obj, IPTR MethodID)
