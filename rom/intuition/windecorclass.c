@@ -83,9 +83,12 @@ IPTR WinDecorClass__WDM_GETDEFSIZE_SYSIMAGE(Class *cl, Object *obj, struct wdpGe
     {
         switch (msg->wdp_Which)
         {
+        case UPIMAGE:
+        case DOWNIMAGE:
         case SIZEIMAGE:
+            /* The console stacks the arrows over the resize button. */
             *msg->wdp_Width = 18;
-            *msg->wdp_Height = 10;
+            *msg->wdp_Height = msg->wdp_Which == SIZEIMAGE ? 10 : 11;
             return TRUE;
         case CLOSEIMAGE:
         case ZOOMIMAGE:
@@ -403,13 +406,15 @@ IPTR WinDecorClass__WDM_DRAW_SYSIMAGE(Class *cl, Object *obj, struct wdpDrawSysI
         width  = right  - left + 1;
         height = bottom - top  + 1;
 
-        if (state != IDS_INACTIVENORMAL)
+        if (state != IDS_INACTIVENORMAL && height > 1)
         {
             SetAPen(rp, pens[SHINEPEN]);
 
+            /* Use the same endpoints as the outline and round towards
+             * the interior, even when the triangle is wider than tall. */
             for(y = top; y <= bottom; y++)
             {
-                x = left + (bottom - y) * width / height;
+                x = right - (y - top) * (width - 1) / (height - 1);
                 RectFill(rp, x, y, right, y);
             }
         }

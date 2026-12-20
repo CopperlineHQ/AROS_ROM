@@ -6,6 +6,6 @@ USER_LDFLAGS := -static
 #MM test-intuition-windowmetrics : includes linklibs
 
 %build_progs mmake=test-intuition-windowmetrics \
-    files="windowmetrics windowfocus" targetdir=$(AROS_TESTS)/intuition/windowmetrics
+    files="windowmetrics windowfocus shellframe" targetdir=$(AROS_TESTS)/intuition/windowmetrics
 
 %common
