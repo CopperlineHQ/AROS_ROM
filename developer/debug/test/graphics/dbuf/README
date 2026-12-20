@@ -1,0 +1,18 @@
+Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+Run test-graphics-dbuf or test-graphics-dbuf-quick, selected by the host
+graphics component group test-host-graphics. This test compiles the
+production FreeDBufInfo, bitmap reply queue and vertical blank routines
+with a minimal host fixture. No Amiga hardware or game image is required.
+
+A client can stop playback between queuing a bitmap swap and the next
+vertical blank. Freeing the DBufInfo must remove its pending replies
+without discarding notifications for other live buffers. The test removes
+the head, middle, tail and an unrelated buffer, both with and without a
+second flip of each queued buffer in the same frame. It runs two vertical
+blanks and checks that every surviving buffer receives its two replies
+exactly once and that the freed buffer receives none.
+
+Pass --source /path/to/freedbufinfo.c to host_test.py to test another
+revision. The runner times out if a circular queue prevents freeing a
+buffer or servicing the next vertical blank.
