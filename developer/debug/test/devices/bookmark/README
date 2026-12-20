@@ -1,0 +1,18 @@
+Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+CD32 bookmark.device preferences regression
+===========================================
+
+Build with test-devices-bookmark or test-devices-bookmark-quick. The native
+test-devices-cd-amiga-m68k group selects this test for both builds.
+
+Run Developer/Debug/Tests/devices/bookmark/bookmarktest on a freshly booted
+AROS CD32 with no other bookmark.device clients. No game disc is needed.
+The program prints the check count and failures on the debug output and
+returns RETURN_FAIL on failure.
+
+The test opens unit 0x00010001 and checks the 12 bytes that CDTVPrefs on
+the Lemmings disc reads from a PAL CD32 with factory settings. It exercises
+both DoIO and SendIO, verifies buffer limits and checks that the device is
+removed on the last close. The AROS device limits short reads to the
+requested length. It has no persistent storage and rejects writes.
