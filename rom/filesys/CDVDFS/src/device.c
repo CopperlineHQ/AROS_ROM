@@ -12,6 +12,9 @@
  * ----------------------------------------------------------------------
  * History:
  *
+ * 14-Dec-26         Reject duplicate lock releases and publish only registered locks.
+ *                   Register file handles before consuming their locks.
+ *
  * 08-Oct-26         Allow update-open of existing files on read-only CDs;
  *                   report rejected writes with the DOS failure value.
  *
@@ -173,8 +176,9 @@
 #endif
 
 LONG handler(struct ExecBase *);
-static LOCK *cdlock(CDROM_OBJ *, int);
-static void cdunlock (LOCK *);
+static WORD cdopen(CDROM_OBJ *, PACKET *);
+static WORD cdlock(CDROM_OBJ *, PACKET *);
+static void cdunlock (t_lock_node **);
 static CDROM_OBJ *getlockfile(struct CDVDBase *global, IPTR);
 static void returnpacket(struct CDVDBase *global, struct DosPacket *);
 static int packetsqueued (struct CDVDBase *global);
@@ -656,19 +660,22 @@ UBYTE   notdone = 1;
                                         }
                                 }
                                 if (!error)
-                                {
-                                        global->g_volume->file_handles++;
-                                        ((FH *)BADDR(packet->dp_Arg1))->fh_Arg1 = (IPTR)obj;
-                                        Register_File_Handle (obj);
-                                }
+                                        error = cdopen (obj, packet);
                         }
                 }
 openbreak:
                 break;
                 case ACTION_FH_FROM_LOCK: /* FHArg1, Lock   Bool */
                 {
-                    CDROM_OBJ *obj = getlockfile (global, packet->dp_Arg2);
-                    CDROM_OBJ *new;
+                    t_lock_node **link = Find_Lock (global, BADDR(packet->dp_Arg2));
+                    CDROM_OBJ *obj, *new;
+
+                    if (!link)
+                    {
+                        error = ERROR_INVALID_LOCK;
+                        break;
+                    }
+                    obj = (CDROM_OBJ *)(*link)->lock->fl_Link;
 
                     if (obj->volume != global->g_volume)
                     {
@@ -679,11 +686,8 @@ openbreak:
                     new = Clone_Object (obj);
                     if (!new)
                         error = ERROR_NO_FREE_STORE;
-                    else
-                    {
-                        ((FH *)BADDR(packet->dp_Arg1))->fh_Arg1 = (IPTR)new;
-                        cdunlock (BADDR(packet->dp_Arg2));
-                    }
+                    else if (!(error = cdopen (new, packet)))
+                        cdunlock (link);
                 }
                 break;
                 case ACTION_READ: /* FHArg1,CPTRBuffer,Length   ActLength */
@@ -868,7 +872,7 @@ openbreak:
                                                 }
                                                 else
                                                 {
-                                                        packet->dp_Res1 = (IPTR)MKBADDR(cdlock (parent, ACCESS_READ));
+                                                        error = cdlock (parent, packet);
                                                 }
                                         }
                                 }
@@ -914,7 +918,7 @@ openbreak:
                                                 if (obj->symlink_f)
                                                 error = ERROR_IS_SOFT_LINK;
                                         else
-                                                packet->dp_Res1 = (IPTR)MKBADDR(cdlock (obj, packet->dp_Arg3));
+                                                error = cdlock (obj, packet);
                                 }
                                 else
                                 {
@@ -956,7 +960,7 @@ openbreak:
                                 if (!new)
                                         error = ERROR_NO_FREE_STORE;
                                 else
-                                        packet->dp_Res1 = (IPTR)MKBADDR(cdlock (new, ACCESS_READ));
+                                        error = cdlock (new, packet);
                         }
                         else
                                 packet->dp_Res1 = 0;
@@ -964,7 +968,13 @@ openbreak:
                 break;
                 case ACTION_FREE_LOCK:      /* Lock      Bool */
                         if (packet->dp_Arg1)
-                                cdunlock((LOCK *)BADDR(packet->dp_Arg1));
+                        {
+                                t_lock_node **link = Find_Lock (global, BADDR(packet->dp_Arg1));
+                                if (link)
+                                        cdunlock (link);
+                                else
+                                        error = ERROR_INVALID_LOCK;
+                        }
                         break;
                 case ACTION_CURRENT_VOLUME: /* FHArg1    DevList */
                 {
@@ -1203,32 +1213,49 @@ static void btos(BSTR bstr, char *buf)
 }
 #endif
 
-/*
- *  The lock function.  The file has already been checked to see if it
- *  is lockable given the mode.
- */
+/* Both ordinary opens and lock conversions must balance ACTION_END. */
+static WORD cdopen(CDROM_OBJ *obj, PACKET *packet)
+{
+  if (!Register_File_Handle (obj)) {
+    Close_Object (obj);
+    return ERROR_NO_FREE_STORE;
+  }
 
-static LOCK *cdlock(CDROM_OBJ *cdfile, int mode)
+  obj->volume->file_handles++;
+  ((FH *)BADDR(packet->dp_Arg1))->fh_Arg1 = (IPTR)obj;
+  return 0;
+}
+
+static WORD cdlock(CDROM_OBJ *cdfile, PACKET *packet)
 {
   struct CDVDBase *global = cdfile->global;
   LOCK *lock = AllocVec(sizeof(LOCK), MEMF_PUBLIC | MEMF_CLEAR);
 
-  cdfile->volume->locks++;
-  lock->fl_Key = (LONG) Location (cdfile);
-  lock->fl_Link = (BPTR) cdfile;
-  lock->fl_Access = ACCESS_READ;
-  lock->fl_Task = &global->DosProc->pr_MsgPort;
-  lock->fl_Volume = (BPTR)MKBADDR(global->DevList);
-  Register_Lock (lock);
-  return(lock);
+  if (lock) {
+    lock->fl_Key = (LONG) Location (cdfile);
+    lock->fl_Link = (BPTR) cdfile;
+    lock->fl_Access = ACCESS_READ;
+    lock->fl_Task = &global->DosProc->pr_MsgPort;
+    lock->fl_Volume = (BPTR)MKBADDR(global->DevList);
+    if (Register_Lock (lock)) {
+      cdfile->volume->locks++;
+      packet->dp_Res1 = (IPTR)MKBADDR(lock);
+      return 0;
+    }
+    FreeVec(lock);
+  }
+
+  Close_Object (cdfile);
+  return ERROR_NO_FREE_STORE;
 }
 
-static void cdunlock (LOCK *lock)
+static void cdunlock (t_lock_node **link)
 {
+  LOCK *lock = (*link)->lock;
   CDROM_OBJ *obj = (CDROM_OBJ *) lock->fl_Link;
   struct CDVDBase *global = obj->global;
 
-  Unregister_Lock (lock);
+  Unregister_Lock (link);
   --obj->volume->locks;
 
   /* if all locks and filehandles have been removed, and if the volume

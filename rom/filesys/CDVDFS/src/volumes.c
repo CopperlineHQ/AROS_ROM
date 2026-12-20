@@ -4,13 +4,15 @@
  *
  * ----------------------------------------------------------------------
  * This code is (C) Copyright 1993,1994 by Frank Munkert.
- *              (C) Copyright 2002-2010 The AROS Development Team
+ *              (C) Copyright 2002-2026 The AROS Development Team
  * All rights reserved.
  * This software may be freely distributed and redistributed for
  * non-commercial purposes, provided this notice is included.
  * ----------------------------------------------------------------------
  * History:
  *
+ * 14-Dec-26         Validate lock ownership before dereferencing a released lock.
+ *                   Report file handle registration failures to the caller.
  * 11-Aug-10 sonic     - Fixed for 64-bit compatibility
  * 27-Aug-07 sonic   - Register_Volume_Node() now takes separate pointer to a volume name.
  * 19-Sep-94   fmu   Fixed bug in Reinstall_Locks()
@@ -40,76 +42,51 @@
  *  volume.
  */
 
-void Register_Lock (LOCK *p_lock)
+t_bool Register_Lock (LOCK *p_lock)
 {
   CDROM_OBJ *obj_p = (CDROM_OBJ *)p_lock->fl_Link;
   struct CDVDBase *global = obj_p->global;
   t_lock_node *new;
-  BUG(char pathname[300];)
-
-  BUG
-  (
-    if (!Full_Path_Name (obj_p, pathname, sizeof (pathname))) {
-      D(bug("[Cannot install lock / cannot determine pathname]"));
-      return;
-    }
-  );
-
   new = (t_lock_node*) AllocMem (sizeof (t_lock_node), MEMF_PUBLIC);
-  if (!new) {
-    D(bug("[Cannot install lock on '%s']", pathname);)
-    return;
-  }
-
-  new->pathlist = Copy_Path_List (obj_p->pathlist, FALSE);
+  if (!new)
+    return FALSE;
 
   new->vol_name = (char*) AllocMem (strlen (global->g_vol_name+1) + 1,
                                     MEMF_PUBLIC);
   if (!new->vol_name) {
-    D(bug("[Cannot install lock on '%s']", pathname);)
     FreeMem (new, sizeof (t_lock_node));
-    return;
+    return FALSE;
   }
   strcpy (new->vol_name, global->g_vol_name+1);
 
+  new->pathlist = Copy_Path_List (obj_p->pathlist, FALSE);
   new->lock = p_lock;
   new->next = global->g_lock_list;
   global->g_lock_list = new;
-
-  D(bug("[CDVDFS]\tInstalling lock on '%s'", pathname);)
+  return TRUE;
 }
 
-/*  Remove the entry for p_lock in the list g_lock_list.
- */
-
-void Unregister_Lock (LOCK *p_lock)
+/* A repeated ACTION_FREE_LOCK may refer to already freed storage. Compare
+ * the pointer only. The handler processes one packet at a time, so the
+ * returned link stays valid until the next lock list change. */
+t_lock_node **Find_Lock (struct CDVDBase *global, LOCK *lock)
 {
-  CDROM_OBJ *obj_p = (CDROM_OBJ *)p_lock->fl_Link;
-  struct CDVDBase *global = obj_p->global;
-  t_lock_node *ptr, *old;
-  BUG(char pathname[300];)
+  t_lock_node **link;
 
-  for (ptr=global->g_lock_list, old = NULL; ptr; old = ptr, ptr = ptr->next)
-    if (ptr->lock == p_lock) {
-      BUG
-      (
-        if (!Path_Name_From_Path_List (ptr->pathlist, pathname,
-                                       sizeof (pathname))) {
-          D(bug("[cannot determine pathname]"));
-          return;
-        }
-        D(bug("[Removing lock from '%s']", pathname));
-      );
-      if (old)
-        old->next = ptr->next;
-      else
-        global->g_lock_list = ptr->next;
-      Free_Path_List (ptr->pathlist);
-      FreeMem (ptr->vol_name, strlen (ptr->vol_name) + 1);
-      FreeMem (ptr, sizeof (t_lock_node));
-      return;
-    }
-  D(bug("[Lock cannot be removed 0x%08lx]", (IPTR)p_lock);)
+  for (link = &global->g_lock_list; *link; link = &(*link)->next)
+    if ((*link)->lock == lock)
+      return link;
+  return NULL;
+}
+
+void Unregister_Lock (t_lock_node **link)
+{
+  t_lock_node *node = *link;
+
+  *link = node->next;
+  Free_Path_List (node->pathlist);
+  FreeMem (node->vol_name, strlen (node->vol_name) + 1);
+  FreeMem (node, sizeof (t_lock_node));
 }
 
 /*  Update the fl_Link values for all locks that have been
@@ -152,7 +129,7 @@ int Reinstall_Locks (struct CDVDBase *global)
  *  volume.
  */
 
-void Register_File_Handle(CDROM_OBJ *p_obj)
+t_bool Register_File_Handle(CDROM_OBJ *p_obj)
 {
 struct CDVDBase *global = p_obj->global;
 t_fh_node *new;
@@ -160,14 +137,14 @@ t_fh_node *new;
         new = (t_fh_node*) AllocMem (sizeof (t_fh_node), MEMF_PUBLIC);
         if (!new)
         {
-                return;
+                return FALSE;
         }
 
         new->vol_name = (char*) AllocMem (StrLen (global->g_vol_name+1) + 1, MEMF_PUBLIC);
         if (!new->vol_name)
         {
                 FreeMem (new, sizeof (t_fh_node));
-                return;
+                return FALSE;
         }
         StrCpy (new->vol_name, global->g_vol_name+1);
 
@@ -175,7 +152,7 @@ t_fh_node *new;
         new->devlist = global->DevList;
         new->next = global->g_fh_list;
         global->g_fh_list = new;
-
+        return TRUE;
 }
 
 /*  Remove the entry for the file handle p_obj in the list g_fh_list.
