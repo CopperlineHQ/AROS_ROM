@@ -81,7 +81,9 @@
     InitRegion(&r);
 
     SetRegion(l->VisibleRegion, &r);
-    lparent = _ShowLayersBehind(l, &r, l->shape, &r.bounds, NULL, FALSE, LayersBase);
+    lparent = _ShowLayersBehind(l, &r, l->shape,
+        (IL(l)->intflags & INTFLAG_BACKUP_SIMPLE) ? &l->bounds : &r.bounds,
+        NULL, FALSE, LayersBase);
 
     ClearRegion(&r);
 

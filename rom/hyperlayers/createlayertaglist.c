@@ -24,7 +24,7 @@ enum
 {
   LATAG_BackfillHook, LATAG_SuperBitMap, LATAG_ChildOf, LATAG_InFrontOf, LATAG_Behind,
   LATAG_Hidden, LATAG_ShapeRegion, LATAG_ShapeHook, LATAG_WindowPtr, LATAG_Composited,
-  LATAG_Opacity, LATAG_AlphaSurface, LATAG_InputShape, LATAG_COUNT
+  LATAG_Opacity, LATAG_AlphaSurface, LATAG_InputShape, LATAG_BackupSimple, LATAG_COUNT
 };
 
 static const Tag latags[LATAG_COUNT] =
@@ -41,6 +41,7 @@ static const Tag latags[LATAG_COUNT] =
   [LATAG_Composited]   = LA_Composited,
   [LATAG_Opacity]      = LA_Opacity,
   [LATAG_AlphaSurface] = LA_AlphaSurface,
+  [LATAG_BackupSimple] = LA_BackupSimple,
   [LATAG_InputShape]   = LA_InputShape
 };
 
@@ -232,6 +233,8 @@ struct Layer *CreateLayerTagList(struct Layer_Info *li, struct BitMap *bm, LONG 
   if (l)
   {
     IL(l)->shapehook = shapehook;
+    if (tv[LATAG_BackupSimple])
+      IL(l)->intflags |= INTFLAG_BACKUP_SIMPLE;
     l->Window = win;
     l->shaperegion = layershape;
     l->rp = &IL(l)->rp;

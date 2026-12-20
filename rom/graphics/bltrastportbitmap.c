@@ -168,7 +168,7 @@ void BltRastPortBitMap(struct RastPort *srcRastPort, WORD xSrc, WORD ySrc,
                     bltHeight = ySize - 1 - MinY + 1;
 
                 if((0 != (srcLayer->Flags & LAYERSIMPLE) &&
-                        (NULL != srcCR->lobs ||
+                        ((srcCR->lobs && !srcCR->BitMap) ||
                          0 != (srcCR->Flags & CR_NEEDS_NO_CONCEALED_RASTERS))))
                     useminterm = 0x0;                /* clear this area in the destination */
                 else

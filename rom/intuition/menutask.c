@@ -51,6 +51,28 @@
 
 /**************************************************************************************************/
 
+/* Menu layers have no public Intuition window. Match the exact layer,
+ * including submenus which can overlap their parent. */
+static struct Window *MenuWindowAt(struct MenuHandlerData *mhd,
+                                   struct IntuitionBase *IntuitionBase)
+{
+    struct LayersBase *LayersBase = GetPrivIBase(IntuitionBase)->LayersBase;
+    struct Layer *layer;
+
+    LockLayerInfo(&mhd->scr->LayerInfo);
+    layer = WhichLayer(&mhd->scr->LayerInfo, mhd->scrmousex, mhd->scrmousey);
+    UnlockLayerInfo(&mhd->scr->LayerInfo);
+    if (!mhd->layerMenus)
+        return layer ? layer->Window : NULL;
+    if (mhd->submenuwin && layer == mhd->submenuwin->WLayer)
+        return mhd->submenuwin;
+    if (mhd->menuwin && layer == mhd->menuwin->WLayer)
+        return mhd->menuwin;
+    if (mhd->menubarwin && layer == mhd->menubarwin->WLayer)
+        return mhd->menubarwin;
+    return NULL;
+}
+
 static void HandleMouseMove(struct MenuHandlerData *mhd, struct IntuitionBase *IntuitionBase);
 static void HandleMouseClick(struct InputEvent *ie, struct MenuHandlerData *mhd,
                              struct IntuitionBase *IntuitionBase);
@@ -147,8 +169,9 @@ void DefaultMenuHandler(struct MenuTaskParams *taskparams)
                 mhd->keepmenuup         = TRUE;
                 mhd->TrueColor          = GetBitMapAttr(mhd->scr->RastPort.BitMap, BMA_DEPTH) > 8 ? TRUE: FALSE;
 
-                /* close windows in the back first because
-                   this is faster */
+                mhd->layerMenus = !mhd->TrueColor && !MENUS_UNDERMOUSE(IntuitionBase) &&
+                    UseLayerMenus(mhd->scr) &&
+                    OCLASS(GetPrivScreen(mhd->scr)->MenuDecorObj) == GetPrivIBase(IntuitionBase)->MenuDecorClass;
                 MakeMenuBarWin(mhd, IntuitionBase);
                 HandleMouseMove(mhd, IntuitionBase);
                 mhd->active = TRUE;
@@ -255,9 +278,7 @@ BOOL EnsureDefaultMenuHandler(struct IntuitionBase *IntuitionBase)
 
 static void HandleMouseMove(struct MenuHandlerData *mhd, struct IntuitionBase *IntuitionBase)
 {
-    struct LayersBase *LayersBase = GetPrivIBase(IntuitionBase)->LayersBase;
-    struct Layer    *lay;
-    struct Window   *win = NULL;
+    struct Window *win;
     struct Menu     *menu;
     struct MenuItem *item;
     WORD             new_activemenunum = mhd->activemenunum;
@@ -267,15 +288,10 @@ static void HandleMouseMove(struct MenuHandlerData *mhd, struct IntuitionBase *I
     mhd->scrmousex = mhd->scr->MouseX;
     mhd->scrmousey = mhd->scr->MouseY;
 
-    LockLayerInfo(&mhd->scr->LayerInfo);
-    lay = WhichLayer(&mhd->scr->LayerInfo, mhd->scrmousex, mhd->scrmousey);
-    UnlockLayerInfo(&mhd->scr->LayerInfo);
-
-    if (lay)
+    win = MenuWindowAt(mhd, IntuitionBase);
+    if (win)
     {
-        win = (struct Window *)lay->Window;
-
-        if (win && (win == mhd->submenuwin))
+        if (win == mhd->submenuwin)
         {
             /* Mouse over submenu box */
             item = FindSubItem(&new_activesubitemnum, mhd);
@@ -297,7 +313,7 @@ static void HandleMouseMove(struct MenuHandlerData *mhd, struct IntuitionBase *I
             }
 
         }
-        else if (win && (win == mhd->menuwin))
+        else if (win == mhd->menuwin)
         {
             item = FindItem(&new_activeitemnum, mhd);
 
@@ -323,7 +339,7 @@ static void HandleMouseMove(struct MenuHandlerData *mhd, struct IntuitionBase *I
                 }
             }
         } /* if (win && (win == mhd->menuwin)) */
-        else if (win && (win == mhd->menubarwin))
+        else if (win == mhd->menubarwin)
         {
             /* Mouse over menu box */
 
@@ -335,8 +351,8 @@ static void HandleMouseMove(struct MenuHandlerData *mhd, struct IntuitionBase *I
                 if (mhd->activemenunum != -1)
                 {
                     HighlightMenuTitle(mhd->activemenu, mhd, IntuitionBase);
-                    KillMenuWin(mhd, IntuitionBase);
                     KillSubMenuWin(mhd, IntuitionBase);
+                    KillMenuWin(mhd, IntuitionBase);
                 }
 
                 mhd->activemenunum = new_activemenunum;
@@ -361,7 +377,7 @@ static void HandleMouseMove(struct MenuHandlerData *mhd, struct IntuitionBase *I
         {
             win = NULL;
         }
-    } /* if ((lay = WhichLayer(&mhd->scr->LayerInfo, mhd->scrmousex, mhd->scrmousey))) */
+    }
 
     if (!win)
     {
@@ -387,16 +403,9 @@ static void HandleMouseMove(struct MenuHandlerData *mhd, struct IntuitionBase *I
 
 static void HandleSelection(struct MenuHandlerData *mhd, struct IntuitionBase *IntuitionBase)
 {
-    struct LayersBase *LayersBase = GetPrivIBase(IntuitionBase)->LayersBase;
-    struct Layer *lay;
-
-    LockLayerInfo(&mhd->scr->LayerInfo);
-    lay = WhichLayer(&mhd->scr->LayerInfo, mhd->scrmousex, mhd->scrmousey);
-    UnlockLayerInfo(&mhd->scr->LayerInfo);
-
-    if (lay)
+    struct Window *win = MenuWindowAt(mhd, IntuitionBase);
+    if (win)
     {
-        struct Window   *win = (struct Window *)lay->Window;
         struct MenuItem *item = NULL;
 
         if (win && (win == mhd->submenuwin) && (mhd->activesubitemnum != -1))
@@ -418,6 +427,7 @@ static void HandleSelection(struct MenuHandlerData *mhd, struct IntuitionBase *I
 static void HandleMouseClick(struct InputEvent *ie, struct MenuHandlerData *mhd,
                              struct IntuitionBase *IntuitionBase)
 {
+    struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
     BOOL  die = FALSE;
     ULONG sticky = GetPrivIBase(IntuitionBase)->IControlPrefs.ic_Flags & ICF_STICKYMENUS; /* ic_Flags is ULONG */
 
@@ -470,17 +480,23 @@ static void HandleMouseClick(struct InputEvent *ie, struct MenuHandlerData *mhd,
 
     if (die)
     {
+        KillSubMenuWin(mhd, IntuitionBase);
+        KillMenuWin(mhd, IntuitionBase);
         KillMenuBarWin(mhd, IntuitionBase);
-    KillMenuWin(mhd, IntuitionBase);
-    KillSubMenuWin(mhd, IntuitionBase);
+        if (mhd->keyImage)
+        {
+            WaitBlit();
+            FreeBitMap(mhd->keyImage);
+            mhd->keyImage = NULL;
+        }
 
-    if (mhd->dri)
-    {
+        if (mhd->dri)
+        {
             FreeScreenDrawInfo(mhd->scr, mhd->dri);
-            mhd->dri = 0;
-    }
-    MH2Int_MakeMenusInactive(mhd->win, mhd->firstmenupick, IntuitionBase);
-    mhd->active = FALSE;
+            mhd->dri = NULL;
+        }
+        MH2Int_MakeMenusInactive(mhd->win, mhd->firstmenupick, IntuitionBase);
+        mhd->active = FALSE;
     }
 }
 
@@ -860,6 +876,90 @@ static void ExitMenuDecor(struct MenuHandlerData *mhd, IPTR *buffer, struct Intu
     *buffer = 0;
 }
 
+/* A popup only needs a clipped RastPort and geometry. Keep a private
+ * descriptor for the renderers, without opening or activating a window. */
+static struct Window *OpenMenuSurface(struct TagItem *tags,
+    struct MenuHandlerData *mhd, struct IntuitionBase *IntuitionBase)
+{
+    struct LayersBase *LayersBase = GetPrivIBase(IntuitionBase)->LayersBase;
+    struct Screen *scr = mhd->scr;
+    struct Window *win;
+    LONG x = tags[0].ti_Data, y = tags[1].ti_Data;
+    LONG width = tags[2].ti_Data, height = tags[3].ti_Data;
+
+    if (!mhd->layerMenus)
+        return OpenWindowTagList(NULL, tags);
+    if (x < 0 || y < 0 || x >= scr->Width || y >= scr->Height ||
+        width <= 0 || height <= 0)
+        return NULL;
+    width = min(width, scr->Width - x);
+    height = min(height, scr->Height - y);
+
+    win = AllocMem(sizeof(*win), MEMF_PUBLIC | MEMF_CLEAR);
+    if (!win)
+        return NULL;
+    win->LeftEdge = x;
+    win->TopEdge = y;
+    win->Width = width;
+    win->Height = height;
+    win->WScreen = scr;
+    win->WLayer = CreateUpfrontLayerTags(&scr->LayerInfo, scr->RastPort.BitMap,
+        x, y, x + width - 1, y + height - 1, LAYERSMART,
+        LA_BackfillHook, LAYERS_NOBACKFILL, LA_BackupSimple, TRUE, TAG_DONE);
+    if (!win->WLayer)
+    {
+        FreeMem(win, sizeof(*win));
+        return NULL;
+    }
+    win->RPort = win->WLayer->rp;
+    return win;
+}
+
+/* Paint the background and entries together, then publish the finished
+ * image. Under memory pressure the layer itself is a valid drawing target. */
+static void PaintMenuSurface(struct Window *win, struct MenuHandlerData *mhd,
+    void (*render)(struct MenuHandlerData *, struct IntuitionBase *),
+    struct IntuitionBase *IntuitionBase)
+{
+    struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
+    struct RastPort *target = win->RPort;
+    struct RastPort rp;
+
+    if (mhd->layerMenus)
+    {
+        InitRastPort(&rp);
+        rp.BitMap = AllocBitMap(win->Width, win->Height,
+            GetBitMapAttr(target->BitMap, BMA_DEPTH), BMF_CLEAR, NULL);
+        if (rp.BitMap)
+        {
+            win->RPort = &rp;
+            render(mhd, IntuitionBase);
+            win->RPort = target;
+            SetFont(target, mhd->dri->dri_Font);
+            BltBitMapRastPort(rp.BitMap, 0, 0, target, 0, 0,
+                              win->Width, win->Height, 0xc0);
+            WaitBlit();
+            FreeBitMap(rp.BitMap);
+            return;
+        }
+    }
+    render(mhd, IntuitionBase);
+}
+
+static void CloseMenuSurface(struct Window *win, struct MenuHandlerData *mhd,
+    struct IntuitionBase *IntuitionBase)
+{
+    struct LayersBase *LayersBase = GetPrivIBase(IntuitionBase)->LayersBase;
+    if (!mhd->layerMenus)
+    {
+        CloseWindow(win);
+        return;
+    }
+    DeleteLayer(0, win->WLayer);
+    FreeMem(win, sizeof(*win));
+    CheckLayers(mhd->scr, IntuitionBase);
+}
+
 static void MakeMenuBarWin(struct MenuHandlerData *mhd, struct IntuitionBase *IntuitionBase)
 {
     struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
@@ -961,14 +1061,19 @@ static void MakeMenuBarWin(struct MenuHandlerData *mhd, struct IntuitionBase *In
     
     D(bug("MakeMenuBarWin: mhd 0x%lx\n", mhd));
 
-    mhd->menubarwin = OpenWindowTagList(0, win_tags);
+    mhd->menubarwin = OpenMenuSurface(win_tags, mhd, IntuitionBase);
+    if (!mhd->menubarwin)
+    {
+        ExitMenuDecor(mhd, &mhd->BarDecorUserBuffer, IntuitionBase);
+        return;
+    }
 
     for(menu = mhd->menu; menu; menu = menu->NextMenu)
     {
         menu->Flags &= ~HIGHITEM;
     }
 
-    RenderMenuBar(mhd, IntuitionBase);
+    PaintMenuSurface(mhd->menubarwin, mhd, RenderMenuBar, IntuitionBase);
 }
 
 /**************************************************************************************************/
@@ -978,7 +1083,7 @@ static void KillMenuBarWin(struct MenuHandlerData *mhd, struct IntuitionBase *In
     if (mhd->menubarwin)
     {
 
-        CloseWindow(mhd->menubarwin);
+        CloseMenuSurface(mhd->menubarwin, mhd, IntuitionBase);
         mhd->menubarwin = NULL;
 
         ExitMenuDecor(mhd, &mhd->BarDecorUserBuffer, IntuitionBase);
@@ -1209,11 +1314,16 @@ static void MakeMenuWin(struct MenuHandlerData *mhd, struct IntuitionBase *Intui
 
             if (!InitMenuDecor(mhd, &mhd->DecorUserBuffer, win_tags, MDP_MDF_ITEM, IntuitionBase)) return;
 
-            mhd->menuwin = OpenWindowTagList(0, win_tags);
+            mhd->menuwin = OpenMenuSurface(win_tags, mhd, IntuitionBase);
+            if (!mhd->menuwin)
+            {
+                ExitMenuDecor(mhd, &mhd->DecorUserBuffer, IntuitionBase);
+                return;
+            }
 
             mhd->maxcommkeywidth_menu = CalcMaxCommKeyWidth(mhd->menuwin, mhd, IntuitionBase);
 
-            RenderMenu(mhd, IntuitionBase);
+            PaintMenuSurface(mhd->menuwin, mhd, RenderMenu, IntuitionBase);
 
             mhd->activemenu->Flags |= MIDRAWN;
         }
@@ -1228,10 +1338,11 @@ static void KillMenuWin(struct MenuHandlerData *mhd, struct IntuitionBase *Intui
     {
         struct MenuItem *item;
 
-        CloseWindow(mhd->menuwin);
+        CloseMenuSurface(mhd->menuwin, mhd, IntuitionBase);
         mhd->menuwin = NULL;
 
-        TimeDelay(UNIT_VBLANK,0,20000);
+        if (!mhd->layerMenus)
+            TimeDelay(UNIT_VBLANK,0,20000);
 
         for(item = mhd->activemenu->FirstItem; item; item = item->NextItem)
         {
@@ -1325,11 +1436,16 @@ static void MakeSubMenuWin(struct MenuHandlerData *mhd, struct IntuitionBase *In
         }
 
         if (!InitMenuDecor(mhd, &mhd->SubDecorUserBuffer, win_tags, MDP_MDF_SUBITEM, IntuitionBase)) return;
-        mhd->submenuwin = OpenWindowTagList(0, win_tags);
+        mhd->submenuwin = OpenMenuSurface(win_tags, mhd, IntuitionBase);
+        if (!mhd->submenuwin)
+        {
+            ExitMenuDecor(mhd, &mhd->SubDecorUserBuffer, IntuitionBase);
+            return;
+        }
 
         mhd->maxcommkeywidth_submenu = CalcMaxCommKeyWidth(mhd->submenuwin, mhd, IntuitionBase);
 
-        RenderSubMenu(mhd, IntuitionBase);
+        PaintMenuSurface(mhd->submenuwin, mhd, RenderSubMenu, IntuitionBase);
     }
 }
 
@@ -1339,9 +1455,10 @@ static void KillSubMenuWin(struct MenuHandlerData *mhd, struct IntuitionBase *In
 {
     if (mhd->submenuwin)
     {
-        CloseWindow(mhd->submenuwin);
+        CloseMenuSurface(mhd->submenuwin, mhd, IntuitionBase);
 
-        TimeDelay(UNIT_VBLANK,0,20000);
+        if (!mhd->layerMenus)
+            TimeDelay(UNIT_VBLANK,0,20000);
         ExitMenuDecor(mhd, &mhd->SubDecorUserBuffer, IntuitionBase);
 
         mhd->submenuwin = NULL;
@@ -1628,7 +1745,28 @@ static void RenderAmigaKey(struct MenuItem *item, WORD itemtype, struct MenuHand
 
         SetDrMd(rp, JAM1);
 
-        DrawImageState(rp, mhd->amigakey, x1, y1, state, mhd->dri);
+        /* The built-in shortcut glyph is opaque and identical for all
+         * normal items. Draw its lines once per menu session. */
+        if (mhd->layerMenus && mhd->amigakey == mhd->dri->dri_AmigaKey &&
+            state == IDS_NORMAL && !mhd->keyImage)
+        {
+            struct Image *key = mhd->amigakey;
+            struct RastPort tmp;
+
+            InitRastPort(&tmp);
+            tmp.BitMap = AllocBitMap(key->Width, key->Height, rp->BitMap->Depth,
+                                     BMF_CLEAR, NULL);
+            if (tmp.BitMap)
+            {
+                DrawImageState(&tmp, key, 0, 0, state, mhd->dri);
+                mhd->keyImage = tmp.BitMap;
+            }
+        }
+        if (mhd->keyImage && state == IDS_NORMAL)
+            BltBitMapRastPort(mhd->keyImage, 0, 0, rp, x1, y1,
+                              mhd->amigakey->Width, mhd->amigakey->Height, 0xc0);
+        else
+            DrawImageState(rp, mhd->amigakey, x1, y1, state, mhd->dri);
 
         x1 += mhd->amigakey->Width + AMIGAKEY_KEY_SPACING;
 

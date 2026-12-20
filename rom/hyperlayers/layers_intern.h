@@ -94,6 +94,8 @@ struct IntLayer
 #define BACKDROPPRIORITY	10
 #define UPFRONTPRIORITY		20
 
+#define INTFLAG_BACKUP_SIMPLE  4    /* transient covering layer */
+#define INTFLAG_SAVE_COVERED   8    /* rebuilding the layer under it */
 #define INTFLAG_AVOID_BACKFILL 1
 #define INTFLAG_TRANSLUCENT    2	/* composited, blended: occludes nothing */
 

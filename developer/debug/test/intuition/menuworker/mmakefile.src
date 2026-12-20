@@ -6,6 +6,6 @@ USER_LDFLAGS := -static
 #MM test-intuition-menuworker : includes linklibs
 
 %build_progs mmake=test-intuition-menuworker \
-    files=menuworker targetdir=$(AROS_TESTS)/intuition/menuworker
+    files="menuworker menulayers" targetdir=$(AROS_TESTS)/intuition/menuworker
 
 %common

@@ -120,6 +120,8 @@ struct MenuHandlerData
     UWORD           	 lastmenupick;
     BOOL            	 active;
     BOOL            	 keepmenuup;
+    BOOL                 layerMenus;
+    struct BitMap       *keyImage;
     BOOL                 TrueColor;
     ULONG           	 openseconds;
     ULONG           	 openmicros;

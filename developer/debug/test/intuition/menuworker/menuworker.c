@@ -10,6 +10,8 @@
 #include <devices/inputevent.h>
 #include <dos/dos.h>
 #include <intuition/intuition.h>
+#include <intuition/screens.h>
+#include <proto/graphics.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
 #include <proto/intuition.h>
@@ -54,7 +56,7 @@ static BOOL send_button(struct IOStdReq *io, UWORD code, UWORD qualifier)
     return send_event(io, &event);
 }
 
-static BOOL wait_pick(struct Window *window)
+static BOOL wait_pick(struct Window *window, UWORD *code)
 {
     int tick;
 
@@ -66,7 +68,10 @@ static BOOL wait_pick(struct Window *window)
         while ((msg = (struct IntuiMessage *)GetMsg(window->UserPort)))
         {
             if (msg->Class == IDCMP_MENUPICK)
+            {
                 got_pick = TRUE;
+                *code = msg->Code;
+            }
             ReplyMsg((struct Message *)msg);
         }
 
@@ -92,7 +97,8 @@ int main(void)
     struct IOStdReq *io = NULL;
     struct Window *window = NULL;
     BOOL input_open = FALSE, menu_attached = FALSE, picked;
-    struct IEPointerPixel pointer;
+    UWORD code = MENUNULL;
+    struct IEPointerPixel pointer = {0};
     struct InputEvent move = {0};
 
     if (port)
@@ -102,9 +108,9 @@ int main(void)
     if (!check(input_open, "open input.device"))
         goto cleanup;
 
-    window = OpenWindowTags(NULL, WA_Left, 20, WA_Top, 22,
+    window = OpenWindowTags(NULL, WA_Left, 0, WA_Top, 0,
                             WA_Width, 240, WA_Height, 120,
-                            WA_Activate, TRUE, WA_Title, (IPTR)"Menu worker test",
+                            WA_Activate, TRUE, WA_Borderless, TRUE, WA_SimpleRefresh, TRUE,
                             WA_IDCMP, IDCMP_MENUPICK, TAG_DONE);
     if (!check(window != NULL, "open the menu window"))
         goto cleanup;
@@ -114,27 +120,44 @@ int main(void)
         goto cleanup;
     check(!worker_exists(), "attaching the menu leaves its worker dormant");
 
+    /* A simple-refresh application should not need to repaint its face
+     * when a temporary menu covers it. Paint two marks under the item. */
+    SetAPen(window->RPort, 1);
+    RectFill(window->RPort, 20, 19, 70, 24);
     pointer.iepp_Screen = window->WScreen;
     pointer.iepp_Position.X = window->LeftEdge + 48;
-    pointer.iepp_Position.Y = window->TopEdge + 30;
+    pointer.iepp_Position.Y = 4;
     move.ie_Class = IECLASS_NEWPOINTERPOS;
     move.ie_SubClass = IESUBCLASS_PIXEL;
     move.ie_EventAddress = &pointer;
     check(send_event(io, &move), "position the pointer in the window");
     Delay(3);
     check(send_button(io, IECODE_RBUTTON, IEQUALIFIER_RBUTTON), "open the menu");
-    Delay(10);
+    Delay(25);
+    check((menu.Flags & MIDRAWN) != 0, "menu appears over the window");
+    check(ReadPixel(&window->WScreen->RastPort, 54, 22) != 1,
+          "item obscures the mark");
+    SetAPen(window->RPort, 2);
+    RectFill(window->RPort, 60, 19, 70, 24);
+    pointer.iepp_Position.Y = 22;
+    move.ie_Qualifier = IEQUALIFIER_RBUTTON;
+    check(send_event(io, &move), "move to first item");
+    Delay(12);
     check(worker_exists(), "first menu interaction started the worker");
     check(send_button(io, IECODE_RBUTTON | IECODE_UP_PREFIX, 0), "release the menu");
-    picked = wait_pick(window);
+    picked = wait_pick(window, &code);
     if (!picked)
     {
         /* Sticky menus stay open after the right-button release. */
         send_button(io, IECODE_LBUTTON, IEQUALIFIER_LEFTBUTTON);
         send_button(io, IECODE_LBUTTON | IECODE_UP_PREFIX, 0);
-        picked = wait_pick(window);
+        picked = wait_pick(window, &code);
     }
     check(picked, "the menu worker closed the menu and posted MENUPICK");
+
+    check(code == FULLMENUNUM(0, 0, NOSUB), "first item selected");
+    check(ReadPixel(window->RPort, 54, 22) == 1, "covered pixels restored");
+    check(ReadPixel(window->RPort, 62, 22) == 2, "drawing behind menu survives");
 
 cleanup:
     if (menu_attached)

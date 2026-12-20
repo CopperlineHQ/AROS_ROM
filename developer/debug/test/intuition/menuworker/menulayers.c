@@ -1,0 +1,111 @@
+/*
+    Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+    Overlapping popups must restore a simple-refresh application, including
+    changes the application makes while the menus are displayed.
+*/
+#include <aros/debug.h>
+#include <dos/dos.h>
+#include <graphics/clip.h>
+#include <graphics/layers.h>
+#include <graphics/regions.h>
+#include <intuition/screens.h>
+#include <proto/graphics.h>
+#include <proto/intuition.h>
+#include <proto/layers.h>
+
+static int failures;
+
+static BOOL check(BOOL okay, const char *what)
+{
+    if (!okay)
+    {
+        bug("MENU LAYERS FAIL: %s\n", what);
+        ++failures;
+    }
+    return okay;
+}
+
+static struct Layer *popup(struct Screen *s, WORD left, WORD top)
+{
+    return CreateUpfrontLayerTags(&s->LayerInfo, s->RastPort.BitMap,
+        left, top, left + 79, top + 39, LAYERSMART,
+        LA_BackfillHook, LAYERS_NOBACKFILL, LA_BackupSimple, TRUE, TAG_DONE);
+}
+
+int main(void)
+{
+    struct Screen *s = OpenScreenTags(NULL, SA_Width, 320, SA_Height, 200,
+        SA_Depth, 2, SA_ShowTitle, FALSE, TAG_DONE);
+    struct Layer *app = NULL, *first = NULL, *second = NULL;
+    struct BitMap *copy = AllocBitMap(32, 16, 2, BMF_CLEAR, s ? s->RastPort.BitMap : NULL);
+    struct Region *clip = NewRegion();
+    struct Rectangle box = {10, 4, 119, 56};
+    struct RastPort rp;
+
+    if (!check(s && copy && clip, "allocate fixtures"))
+        goto done;
+
+    app = CreateUpfrontLayer(&s->LayerInfo, s->RastPort.BitMap,
+                             9, 20, 200, 150, LAYERSIMPLE, NULL);
+    if (!check(app != NULL, "open test layer"))
+        goto done;
+
+    SetRast(app->rp, 1);
+    InitRastPort(&rp);
+    rp.BitMap = copy;
+    ClipBlit(app->rp, 73, 21, &rp, 0, 0, 16, 8, 0xc0);
+    WaitBlit();
+    check(ReadPixel(&rp, 6, 3) == 1, "read the uncovered application bitmap");
+    first = popup(s, 22, 23);
+    if (!check(first != NULL, "open first popup"))
+        goto done;
+    SetRast(first->rp, 2);
+    second = popup(s, 76, 35);
+    if (!check(second != NULL, "open overlapping popup"))
+        goto done;
+    SetRast(second->rp, 3);
+
+    check(OrRectRegion(clip, &box), "create application clip");
+    InstallClipRegion(app, clip);
+    SetAPen(app->rp, 3);
+    RectFill(app->rp, 40, 20, 150, 30);
+    SetAPen(app->rp, 2);
+    WritePixel(app->rp, 79, 24);
+    check(ReadPixel(app->rp, 79, 24) == 2, "read the covered pixel");
+    ClipBlit(app->rp, 73, 21, &rp, 0, 0, 16, 8, 0xc0);
+    WaitBlit();
+    InstallClipRegion(app, NULL);
+    check(ReadPixel(&rp, 6, 3) == 2, "copy the covered application bitmap");
+    check(ReadPixel(&s->RastPort, 88, 44) == 3, "drawing stays behind both popups");
+    DeleteLayer(0, second);
+    second = NULL;
+    check(ReadPixel(&s->RastPort, 88, 44) == 2, "uncover the first popup");
+    DeleteLayer(0, first);
+    first = NULL;
+    check(ReadPixel(app->rp, 20, 10) == 1, "restore original pixels");
+    check(ReadPixel(app->rp, 79, 24) == 2, "restore single pixel");
+    check(ReadPixel(app->rp, 45, 24) == 3 && ReadPixel(app->rp, 110, 24) == 3,
+          "restore fill across both popups");
+    check(ReadPixel(app->rp, 125, 24) == 1, "honor application clipping");
+
+    /* Ordinary layers must still use simple-refresh damage notification. */
+    first = CreateUpfrontLayer(&s->LayerInfo, s->RastPort.BitMap,
+                                22, 23, 101, 62, LAYERSMART, NULL);
+    if (check(first != NULL, "open ordinary layer"))
+    {
+        DeleteLayer(0, first);
+        first = NULL;
+        check((app->Flags & LAYERREFRESH) != 0, "ordinary exposure requests refresh");
+    }
+
+done:
+    if (second) DeleteLayer(0, second);
+    if (first) DeleteLayer(0, first);
+    if (app) DeleteLayer(0, app);
+    if (clip) DisposeRegion(clip);
+    if (copy) FreeBitMap(copy);
+    if (s) CloseScreen(s);
+    bug("MENU LAYERS TEST: %ld failures\n", (LONG)failures);
+    return failures ? RETURN_FAIL : RETURN_OK;
+}

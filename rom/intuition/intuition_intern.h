@@ -1095,6 +1095,7 @@ struct ExtSprite;
 extern void AddScreenViewPort(struct Screen *screen, struct IntuitionBase *IntuitionBase);
 extern void RemoveScreenViewPort(struct Screen *screen, struct IntuitionBase *IntuitionBase);
 extern void BuildScreenViewPorts(struct IntuitionBase *IntuitionBase);
+extern BOOL UseLayerMenus(struct Screen *screen);
 extern void InitDefaultPreferences(struct Preferences *prefs);
 extern ULONG FindLegacyScreenMode(const struct NewScreen *screen,
     struct IntuitionBase *IntuitionBase);

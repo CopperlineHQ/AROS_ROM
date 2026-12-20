@@ -487,16 +487,26 @@ static void _MakeClipRectView(struct ClipRect *cr, struct ClipRect *owner)
  * a translation the ClipRect undergoes later (MoveLayer): the content is
  * placed so that it is aligned for the final position.
  */
-BOOL _AllocClipRectBitMap(struct ClipRect *cr, struct BitMap *display_bm, int aligndx, struct LayersBase *LayersBase)
+static BOOL allocClipBitmap(struct ClipRect *cr, struct BitMap *display_bm,
+                            int aligndx, BOOL temporary, struct LayersBase *LayersBase)
 {
+  /* A short-lived planar backup needs only the planes, not a display
+   * object and its palette. Keep friend allocation for other formats. */
+  BOOL plain = temporary && (display_bm->Flags & BMF_STANDARD) && display_bm->Depth <= 8;
+
   cr->BitMap = AllocBitMap(cr->bounds.MaxX - cr->bounds.MinX + 1 + ALIGN_CLIPRECT,
                            cr->bounds.MaxY - cr->bounds.MinY + 1,
                            display_bm->Depth,
                            0,
-                           display_bm);
+                           plain ? NULL : display_bm);
   CR_SETBMOFF(cr, ALIGN_OFFSET(cr->bounds.MinX + aligndx), 0);
   cr->Flags &= ~CR_SHAREDBITMAP;
   return (NULL != cr->BitMap);
+}
+
+BOOL _AllocClipRectBitMap(struct ClipRect *cr, struct BitMap *display_bm, int aligndx, struct LayersBase *LayersBase)
+{
+  return allocClipBitmap(cr, display_bm, aligndx, FALSE, LayersBase);
 }
 
 /*
@@ -515,7 +525,8 @@ BOOL _BackClipRect(struct ClipRect *cr, struct Layer *l, int aligndx, struct Lay
     cr->Flags |= CR_SHAREDBITMAP;
     return TRUE;
   }
-  return _AllocClipRectBitMap(cr, l->rp->BitMap, aligndx, LayersBase);
+  return allocClipBitmap(cr, l->rp->BitMap, aligndx,
+                         (IL(l)->intflags & INTFLAG_SAVE_COVERED) != 0, LayersBase);
 }
 
 /*
@@ -874,10 +885,9 @@ static void _BackFillSurface(struct Layer * l, struct Region * r, struct LayersB
 /*
  * From region r create a list of ClipRects: visible ones for r itself,
  * hidden ones for the rest of the layer (or of 'inverter' if given).
- * Hidden ClipRects of a smart refresh layer get a bitmap of their own,
- * or, if 'viewsof' is given (a clip region or damage list being derived
- * from the layer's regular ClipRects), become views into the hidden
- * ClipRects of that list, which they lie within.
+ * Smart refresh allocates backing bitmaps. Derived clip and damage lists
+ * can instead share existing backing, including temporary menu backups
+ * on simple refresh layers.
  */
 struct ClipRect * _CreateClipRectsFromRegion(struct Region *r,
                                              struct Layer * l,
@@ -908,7 +918,7 @@ struct ClipRect * _CreateClipRectsFromRegion(struct Region *r,
       bounds.MaxX = rr->bounds.MaxX + r->bounds.MinX;
       bounds.MaxY = rr->bounds.MaxY + r->bounds.MinY;
 
-      if (TRUE == invisible && IS_SMARTREFRESH(l) && NULL != viewsof)
+      if (TRUE == invisible && !IS_SUPERREFRESH(l) && NULL != viewsof)
       {
         /*
          * Views: one per hidden ClipRect of 'viewsof' overlapping this
@@ -1138,6 +1148,37 @@ int _CopyClipRectsToClipRects(struct Layer * l,
         }
       }
       DisposeRegion(uncovered);
+    }
+  }
+
+  /* A transient layer can save the visible pixels it covers, even over
+   * a simple-refresh window. A second popup may split or merge those
+   * saved rectangles. Only back a rectangle if every pixel is available:
+   * otherwise leave normal simple-refresh damage handling in place. */
+  if ((IL(l)->intflags & INTFLAG_SAVE_COVERED) && IS_SIMPLEREFRESH(l) &&
+      fresh && freelist && !backupmode)
+  {
+    struct ClipRect *dst;
+    for (dst = newcr; dst; dst = dst->Next)
+    {
+      struct ClipRect *src;
+      LONG area;
+
+      if (!dst->lobs || dst->BitMap)
+        continue;
+      area = RECTAREA(&dst->bounds);
+      for (src = oldcr; src && area; src = src->Next)
+      {
+        struct Rectangle is;
+        if (AndRectRect(&src->bounds, &dst->bounds, &is))
+        {
+          if (src->lobs && !src->BitMap)
+            break;
+          area -= RECTAREA(&is);
+        }
+      }
+      if (!area)
+        allocClipBitmap(dst, display_bm, destdx, TRUE, LayersBase);
     }
   }
 
@@ -1689,6 +1730,20 @@ int _ShowPartsOfLayer(struct Layer * l,
 }
 
 
+/* A popup over a stack of windows only changes ClipRects where
+ * pixels were visible. A layer's shape alone includes covered areas. */
+static BOOL touchesVisible(const struct Region *region, const struct Rectangle *bounds)
+{
+  const struct RegionRectangle *rr;
+  struct Rectangle local = *bounds;
+
+  _TranslateRect(&local, -region->bounds.MinX, -region->bounds.MinY);
+  for (rr = region->RegionRectangle; rr; rr = rr->Next)
+    if (DO_OVERLAP(&rr->bounds, &local))
+      return TRUE;
+  return FALSE;
+}
+
 /*
  * A layer l (or its new shape) starts hiding 'hide' from the layers behind
  * it: walk from l->back to the first visible parent, back up what they lose
@@ -1702,8 +1757,14 @@ void _HideLayersBehind(struct Layer *l, struct Region *hide, struct Rectangle *o
 
   while (1)
   {
-    if (IS_VISIBLE(_l) && !IS_TRANSLUCENT(l) && DO_OVERLAP(ovl, &_l->shape->bounds))
+    if (IS_VISIBLE(_l) && !IS_TRANSLUCENT(l) && DO_OVERLAP(ovl, &_l->shape->bounds) &&
+        (!(IL(l)->intflags & INTFLAG_BACKUP_SIMPLE) || touchesVisible(_l->VisibleRegion, ovl)))
+    {
+      if (IL(l)->intflags & INTFLAG_BACKUP_SIMPLE)
+        IL(_l)->intflags |= INTFLAG_SAVE_COVERED;
       _BackupPartsOfLayer(_l, hide, 0, FALSE, LayersBase);
+      IL(_l)->intflags &= ~INTFLAG_SAVE_COVERED;
+    }
     else
       ClearRegionRegion(hide, _l->VisibleRegion);
 
@@ -1737,13 +1798,20 @@ struct Layer *_ShowLayersBehind(struct Layer *l, struct Region *r, struct Region
   {
     struct Rectangle * lb = visshape ? &_l->visibleshape->bounds : &_l->shape->bounds;
 
-    if (IS_VISIBLE(_l) &&
+    /* Leave fully covered windows alone when the popup did not change
+     * their visible region. Still propagate occlusion to the next layer. */
+    BOOL unchanged = (IL(l)->intflags & INTFLAG_BACKUP_SIMPLE) &&
+                     AreRegionsEqual(r, _l->VisibleRegion);
+    if (!unchanged && IS_VISIBLE(_l) &&
         (DO_OVERLAP(ovl1, lb) || (NULL != ovl2 && DO_OVERLAP(ovl2, lb))))
     {
       ClearRegion(_l->VisibleRegion);
+      if (IL(l)->intflags & INTFLAG_BACKUP_SIMPLE)
+        IL(_l)->intflags |= INTFLAG_SAVE_COVERED;
       _ShowPartsOfLayer(_l, r, LayersBase);
+      IL(_l)->intflags &= ~INTFLAG_SAVE_COVERED;
     }
-    else
+    else if (!unchanged)
       SetRegion(r, _l->VisibleRegion);
 
     if (IS_VISIBLE(_l) || IS_ROOTLAYER(_l))

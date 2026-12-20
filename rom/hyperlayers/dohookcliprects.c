@@ -119,14 +119,8 @@
             while (NULL != CR)
             {
                 D(bug("[Layers] %s: CR @ 0x%p\n", __func__, CR));
-                /* The hook will be called for all visible cliprects, and
-                   for hidden cliprects belonging to smart or superbitmap
-                   layers =>
-                   Hidden cliprects belonging to simple layers are ignored.
-                */
-
-                if (!(NULL != CR->lobs &&
-                      0    != (L->Flags & LAYERSIMPLE)) )
+                /* A temporary overlay can also back simple-refresh pixels. */
+                if (!CR->lobs || !(L->Flags & LAYERSIMPLE) || CR->BitMap)
                 {
                     struct Rectangle bounds;
                     /* That's a ClipRect to visit, if it's inside the given rectangle */
@@ -155,9 +149,7 @@
 
                         /* Call the hook for the rectangle given by bounds. */
 
-                        /* If the ClipRect is hidden, then this might get special..., but
-                           only for non-simple layers, which are already ignored by an if
-                           further above */
+                        /* A hidden ClipRect draws into its backing bitmap. */
                         if (NULL != CR->lobs)
                         {
                             /* the hook renders into the backing bitmap, through a RastPort
@@ -166,7 +158,6 @@
                             struct BitMap *hbm;
                             WORD tx, ty;
 
-                            /* it's a smart layer -: */
                             if (0 != (L->Flags & LAYERSUPER))
                             {
                                 /* it's a superbitmap layer */

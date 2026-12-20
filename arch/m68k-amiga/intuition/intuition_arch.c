@@ -47,6 +47,14 @@ void BuildScreenViewPorts(struct IntuitionBase *IntuitionBase)
     /* Screen depth changes leave the public chain in opening order. */
 }
 
+/* Classic planar displays can blit a complete menu in one operation. */
+BOOL UseLayerMenus(struct Screen *screen)
+{
+    struct BitMap *bm = screen->RastPort.BitMap;
+
+    return bm && (bm->Flags & BMF_STANDARD);
+}
+
 void InitDefaultPreferences(struct Preferences *prefs)
 {
     prefs->ViewInitX = STANDARD_VIEW_X;

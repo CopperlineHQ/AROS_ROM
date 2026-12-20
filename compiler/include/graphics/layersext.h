@@ -40,6 +40,9 @@
 #define LA_Composited	(LA_AROS + 5)	/* BOOL. Default is FALSE */
 #define LA_Opacity	(LA_AROS + 6)	/* 0..255 constant alpha, 255 = opaque (default) */
 #define LA_AlphaSurface	(LA_AROS + 7)	/* BOOL. Surface with per pixel alpha. Default is FALSE */
+/* Temporarily back up visible pixels of simple refresh layers while
+   covered by a transient layer. Falls back to normal damage on low memory. */
+#define LA_BackupSimple (LA_AROS + 9)
 #define LA_InputShape	(LA_AROS + 8)	/* struct Region *. Default is NULL (input where the layer is seen) */
 /* LA_InputShape: where the layer takes input, apart from where it is seen.
    Layer relative, as LA_ShapeRegion; layers.library keeps a copy of its own

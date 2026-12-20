@@ -425,8 +425,8 @@ ULONG do_render_planar(struct RastPort *rp, Point *src, struct Rectangle *rr,
                     if(NULL == CR->lobs) {
                         pixwritten += CallRenderFunc(&rc, srcx + xoffset, srcy + yoffset, bm, &intersect);
                     } else {
-                        /* Render into offscreen cliprect bitmap */
-                        if(L->Flags & LAYERSIMPLE)
+                        /* Transient overlays may back a simple-refresh ClipRect. */
+                        if((L->Flags & LAYERSIMPLE) && !CR->BitMap)
                             continue;
                         else if(L->Flags & LAYERSUPER) {
                             /* Render into the superbitmap. RastPort coordinates are
@@ -561,7 +561,7 @@ ULONG do_pixel_func(struct RastPort *rp
                                                absx, absy, do_update, GfxBase);
                     } else {
                         /* This is the tricky one: render into offscreen cliprect bitmap */
-                        if(L->Flags & LAYERSIMPLE) {
+                        if((L->Flags & LAYERSIMPLE) && !CR->BitMap) {
                             /* We cannot do anything */
                             retval =  0;
 
@@ -1315,7 +1315,7 @@ BOOL MoveRaster(struct RastPort *rp, WORD dx, WORD dy, WORD x1, WORD y1,
                     ULONG            area;
 
                     if(SrcCR->lobs) {
-                        if(L->Flags & LAYERSIMPLE) continue;
+                        if((L->Flags & LAYERSIMPLE) && !SrcCR->BitMap) continue;
 
                         if(L->Flags & LAYERSUPER) {
                             corrsrcx = - MinX(L) + L->Scroll_X;
@@ -1344,7 +1344,7 @@ BOOL MoveRaster(struct RastPort *rp, WORD dx, WORD dy, WORD x1, WORD y1,
                             area -= (Rect2.MaxX - Rect2.MinX + 1) * (Rect2.MaxY - Rect2.MinY + 1);
 
                             if(DstCR->lobs) {
-                                if(L->Flags & LAYERSIMPLE) continue;
+                                if((L->Flags & LAYERSIMPLE) && !DstCR->BitMap) continue;
 
                                 if(L->Flags & LAYERSUPER) {
                                     corrdstx = - MinX(L) + L->Scroll_X;

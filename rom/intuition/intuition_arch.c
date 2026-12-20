@@ -34,6 +34,11 @@ void BuildScreenViewPorts(struct IntuitionBase *IntuitionBase)
     *tail = NULL;
 }
 
+BOOL UseLayerMenus(struct Screen *screen)
+{
+    return FALSE;
+}
+
 void InitDefaultPreferences(struct Preferences *prefs)
 {
 }
