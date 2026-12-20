@@ -9,8 +9,10 @@
 #include <intuition/screens.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
+#include <proto/graphics.h>
 #include <proto/intuition.h>
 #include <proto/workbench.h>
+#include <workbench/workbench.h>
 #include <string.h>
 
 static int failures;
@@ -23,13 +25,13 @@ static void check(BOOL ok, const char *what)
     }
 }
 
-static struct Window *find_drawer(struct Screen *s)
+static struct Window *find_drawer(struct Screen *s, CONST_STRPTR title)
 {
     struct Window *w;
     ULONG lock = LockIBase(0);
     for (w = s->FirstWindow; w; w = w->NextWindow)
         if ((w->Flags & WFLG_WBENCHWINDOW) && w->Title &&
-            !strcmp((const char *)w->Title, "TEST"))
+            !strcmp((const char *)w->Title, title))
             break;
     UnlockIBase(lock);
     return w;
@@ -78,6 +80,80 @@ static void check_drawer(struct Window *w)
     UnlockIBase(lock);
 }
 
+/* A tiny planar .info fixture in native Amiga disk format. */
+static BOOL write_icon(CONST_STRPTR path, WORD x, WORD y)
+{
+    struct DiskObject icon = { 0 };
+    struct Image image = { 0 };
+    UWORD bits = 0xffff;
+    BPTR file = Open(path, MODE_NEWFILE);
+    BOOL ok;
+
+    if (!file) return FALSE;
+    icon.do_Magic = WB_DISKMAGIC;
+    icon.do_Version = WB_DISKVERSION;
+    icon.do_Type = WBTOOL;
+    icon.do_CurrentX = x;
+    icon.do_CurrentY = y;
+    icon.do_Gadget.Flags = GFLG_GADGIMAGE;
+    icon.do_Gadget.Width = image.Width = 16;
+    icon.do_Gadget.Height = image.Height = 1;
+    icon.do_Gadget.GadgetRender = (APTR)1;
+    image.Depth = image.PlanePick = 1;
+    image.ImageData = (UWORD *)1;
+    ok = Write(file, &icon, sizeof(icon)) == sizeof(icon) &&
+         Write(file, &image, sizeof(image)) == sizeof(image) &&
+         Write(file, &bits, sizeof(bits)) == sizeof(bits);
+    Close(file);
+    return ok;
+}
+
+/* With icons beyond both edges, shrinking the drawer causes Intuition to
+ * repaint the old icon area before Workbook has processed IDCMP_NEWSIZE. */
+static void check_clipping(struct Screen *screen)
+{
+    BPTR dir = CreateDir("RAM:FrameTest");
+    struct Window *w = NULL;
+    struct DrawInfo *di;
+    unsigned tick;
+    BOOL saved = FALSE;
+
+    check(dir != BNULL, "create test drawer");
+    if (!dir) return;
+    UnLock(dir);
+    saved = write_icon("RAM:FrameTest/First.info", 0, 0) &&
+            write_icon("RAM:FrameTest/Last.info", 220, 130);
+    check(saved, "create a positioned icon");
+    if (OpenWorkbenchObjectA("RAM:FrameTest", NULL))
+        for (tick = 0; tick < 100 && !w; ++tick) {
+            Delay(1);
+            w = find_drawer(screen, "FrameTest");
+        }
+    check(w != NULL, "open populated drawer");
+    if (w) {
+        Delay(50);
+        SizeWindow(w, 155 - w->Width, 100 - w->Height);
+        Delay(50);
+        check(w->Width == 155 && w->Height == 100, "shrink populated drawer");
+        di = GetScreenDrawInfo(screen);
+        check(di != NULL, "get screen pens");
+        if (di) {
+            WORD x = w->Width - w->BorderRight, y = w->Height - w->BorderBottom;
+            check(ReadPixel(w->RPort, x, 35) == di->dri_Pens[SHINEPEN] &&
+                  ReadPixel(w->RPort, w->Width - 1, 35) == di->dri_Pens[SHADOWPEN],
+                  "shrinking preserves both sides of the right frame");
+            check(ReadPixel(w->RPort, 35, y) == di->dri_Pens[SHINEPEN] &&
+                  ReadPixel(w->RPort, 35, w->Height - 1) == di->dri_Pens[SHADOWPEN],
+                  "shrinking preserves both sides of the bottom frame");
+            FreeScreenDrawInfo(screen, di);
+        }
+    }
+    if (w) CloseWorkbenchObjectA("RAM:FrameTest", NULL);
+    DeleteFile("RAM:FrameTest/First.info");
+    DeleteFile("RAM:FrameTest/Last.info");
+    DeleteFile("RAM:FrameTest");
+}
+
 int main(void)
 {
     struct Screen *screen;
@@ -94,7 +170,7 @@ int main(void)
     check(OpenWorkbenchObjectA("TEST:", NULL), "open test volume");
     for (tick = 0; tick < 100 && !drawer; ++tick) {
         Delay(1);
-        drawer = find_drawer(screen);
+        drawer = find_drawer(screen, "TEST");
     }
     check(drawer != NULL, "test drawer appeared");
     if (drawer) {
@@ -106,6 +182,7 @@ int main(void)
         check(drawer->Width != oldWidth, "drawer resized");
         check_drawer(drawer);
     }
+    check_clipping(screen);
     UnlockPubScreen(NULL, screen);
     bug("WORKBOOK SCROLL TEST: %ld failures\n", (LONG)failures);
     return failures ? RETURN_FAIL : RETURN_OK;

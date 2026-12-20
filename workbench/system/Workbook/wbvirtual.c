@@ -233,7 +233,7 @@ static IPTR WBVirtualRender(Class *cl, Object *obj, struct gpRender *gpr)
     if (my->Gadget == NULL)
         return FALSE;
 
-    if (ginfo == NULL)
+    if (!ginfo || !ginfo->gi_Window)
         return FALSE;
 
     /* Redraw the child */
@@ -245,7 +245,19 @@ static IPTR WBVirtualRender(Class *cl, Object *obj, struct gpRender *gpr)
             .MaxX = gadget->LeftEdge + gadget->Width - 1,
             .MaxY = gadget->TopEdge  + gadget->Height - 1,
         };
-        OrRectRegion(region, &rect);
+        /* During a resize Intuition can render before IDCMP_NEWSIZE.
+         * The old viewport must not erase the new right or bottom frame. */
+        struct Window *win = ginfo->gi_Window;
+        WORD right = win->Width - win->BorderRight - 1;
+        WORD bottom = win->Height - win->BorderBottom - 1;
+
+        if (rect.MaxX > right) rect.MaxX = right;
+        if (rect.MaxY > bottom) rect.MaxY = bottom;
+        if (rect.MinX > rect.MaxX || rect.MinY > rect.MaxY ||
+            !OrRectRegion(region, &rect)) {
+            DisposeRegion(region);
+            return FALSE;
+        }
         old = InstallClipRegion(ginfo->gi_Layer, region);
         AddGadget(ginfo->gi_Window, (struct Gadget *)my->Gadget, 0);
         RefreshGList((struct Gadget *)my->Gadget, ginfo->gi_Window, ginfo->gi_Requester, 1);
