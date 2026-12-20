@@ -2576,6 +2576,7 @@ VOID int_openscreen(struct OpenScreenActionMsg *msg,
         screen->Screen.LeftEdge = screen->Screen.ViewPort.DxOffset;
         screen->Screen.TopEdge = screen->Screen.ViewPort.DyOffset;
 
+        AddScreenViewPort(&screen->Screen, IntuitionBase);
         rmsg.lock = FALSE;
         int_RethinkDisplay(&rmsg,IntuitionBase);
     }

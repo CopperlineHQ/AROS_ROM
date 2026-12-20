@@ -23,6 +23,30 @@ struct ClassicPointerSprite
     UWORD data[];
 };
 
+/* Amiga Intuition publishes the newest viewport first, even when the
+ * screen opens behind another one. FirstScreen retains display order. */
+void AddScreenViewPort(struct Screen *screen, struct IntuitionBase *IntuitionBase)
+{
+    screen->ViewPort.Next = IntuitionBase->ViewLord.ViewPort;
+    IntuitionBase->ViewLord.ViewPort = &screen->ViewPort;
+}
+
+void RemoveScreenViewPort(struct Screen *screen, struct IntuitionBase *IntuitionBase)
+{
+    struct ViewPort **link = &IntuitionBase->ViewLord.ViewPort;
+
+    while (*link && *link != &screen->ViewPort)
+        link = &(*link)->Next;
+    if (*link)
+        *link = screen->ViewPort.Next;
+    screen->ViewPort.Next = NULL;
+}
+
+void BuildScreenViewPorts(struct IntuitionBase *IntuitionBase)
+{
+    /* Screen depth changes leave the public chain in opening order. */
+}
+
 void InitDefaultPreferences(struct Preferences *prefs)
 {
     prefs->ViewInitX = STANDARD_VIEW_X;

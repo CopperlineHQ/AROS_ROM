@@ -39,6 +39,7 @@
 #include <string.h>
 
 #include "graphics_intern.h"
+#include <graphics_platform.h>
 #include "graphics_display.h"
 #include "gfxfuncsupport.h"
 #include "dispinfo.h"
@@ -630,9 +631,10 @@ BOOL display_SetBMCompositable(struct BitMap *bitmap, DisplayInfoHandle handle, 
 /* Find the first visible ViewPortData for the specified monitor in the View */
 struct HIDD_ViewPortData *display_FindViewPorts(struct monitor_displaydata *mdd, struct View *view, struct GfxBase *GfxBase)
 {
+    struct DisplayOrder order = GetDisplayOrder(view, GfxBase);
     struct ViewPort *vp;
 
-    for (vp = view->ViewPort; vp; vp = vp->Next)
+    for (vp = order.first; vp; vp = NextDisplayViewPort(&order, vp))
     {
 	if (!(vp->Modes & VP_HIDE))
 	{

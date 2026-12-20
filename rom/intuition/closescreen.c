@@ -370,6 +370,7 @@ static VOID int_closescreen(struct CloseScreenActionMsg *msg,
 
             /* Unlink it */
             parent->NextScreen = screen->NextScreen;
+            RemoveScreenViewPort(screen, IntuitionBase);
 
             /* Check ActiveScreen */
             if (IntuitionBase->ActiveScreen == screen)
