@@ -28,7 +28,7 @@ static int Exec_init_bootstack(struct ExecBase *SysBase)
     {
         ml->ml_NumEntries      = 1;
         ml->ml_ME[0].me_Addr   = pd->BootStack;
-        ml->ml_ME[0].me_Length = pd->BootStackSize;
+        ml->ml_ME[0].me_Length = AROS_STACKSIZE;
         AddTail(&SysBase->ThisTask->tc_MemEntry, &ml->ml_Node);
     }
     pd->BootStack = NULL;

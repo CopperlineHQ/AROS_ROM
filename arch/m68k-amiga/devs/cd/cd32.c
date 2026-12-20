@@ -52,6 +52,12 @@ static inline VOID writeb(UBYTE value, ULONG addr)
     *((volatile UBYTE *)addr) = value;
 }
 
+/* Arm only slots backed by the allocated DMA ring. Each slot occupies
+ * 4 KiB, even for 2 KiB data sectors. Ten slots save 24 KiB of Chip
+ * RAM so the complete CDVDFS cache can stay below fixed game loads. */
+#define CD32_DATA_SLOTS 10
+#define CD32_PBX_MASK ((1U << CD32_DATA_SLOTS) - 1)
+
 struct CD32Mode1 {
     ULONG cs_Sector;
     UBYTE cs_Reserved[8];
@@ -92,7 +98,7 @@ struct CD32Unit {
     struct CD32Data {
         UBYTE Data[0xc00];
         UBYTE Error[0x400];
-    } *cu_Data; /* x16 of these */
+    } *cu_Data; /* CD32_DATA_SLOTS entries */
     struct CD32Misc {
         UBYTE Response[0x100];
         UBYTE Subcode[0x100];
@@ -234,7 +240,7 @@ static int CD32_FirstSectorSlot(struct CD32Unit *cu, UWORD pending)
     int first = -1;
     int i;
 
-    for (i = 15; i >= 0; i--) {
+    for (i = CD32_DATA_SLOTS - 1; i >= 0; i--) {
         ULONG position;
         UWORD mask = (UWORD)(1U << i);
 
@@ -253,7 +259,7 @@ static int CD32_FirstSectorSlot(struct CD32Unit *cu, UWORD pending)
 static VOID CD32_ProcessXL(struct CD32Unit *cu)
 {
     UWORD pbx = readw(AKIKO_CDPBX);
-    UWORD pending = (UWORD)~pbx;
+    UWORD pending = CD32_PBX_MASK & ~pbx;
     UWORD consumed = 0;
 
     while (pending != 0 && cu->cu_ReadXLActive) {
@@ -829,7 +835,7 @@ static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
 
         track_end = bcdmsf2sec(&cu->cu_CDTOC[1].Entry.Position.MSF) +
             cu->cu_TotalSectors;
-        cu->cu_ReadEnd = sect_start + sectors + 16;
+        cu->cu_ReadEnd = sect_start + sectors + CD32_DATA_SLOTS;
         if (cu->cu_ReadEnd > track_end)
             cu->cu_ReadEnd = track_end;
         cu->cu_ReadNext = sect_start;
@@ -844,7 +850,7 @@ static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
         cmd[10] = 0x04;  /* 0x04 to enable the motor */
         cmd[11] = 0x00;
 
-        writew(0xffff, AKIKO_CDPBX);
+        writew(CD32_PBX_MASK, AKIKO_CDPBX);
         CD32_Led(cu, TRUE);
         CD32_Cmd(cu, cmd_unpause, 1, resp, sizeof(resp));
         err = CD32_Cmd(cu, cmd, sizeof(cmd), resp, sizeof(resp));
@@ -863,14 +869,14 @@ static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
     }
 
     do {
-        pending = (UWORD)~readw(AKIKO_CDPBX);
+        pending = CD32_PBX_MASK & ~readw(AKIKO_CDPBX);
         if (pending == 0) {
             CD32_IntEnable(cu, AKIKO_CDINT_PBX);
             cd32TimeoutStart(cu, CD32_CMD_TIMEOUT_MS);
             Wait(SIGF_SINGLE);
             cd32TimeoutEnd(cu);
             CD32_IntDisable(cu, AKIKO_CDINT_PBX);
-            pending = (UWORD)~readw(AKIKO_CDPBX);
+            pending = CD32_PBX_MASK & ~readw(AKIKO_CDPBX);
             if (pending == 0) {
                 err = CDERR_NotSpecified;
                 goto failed;
@@ -1055,7 +1061,7 @@ static LONG CD32_CmdReadXL(struct CD32Unit *cu, struct IOStdReq *io,
     cmd[10] = 0x04;
     cmd[11] = 0;
 
-    writew(0xffff, AKIKO_CDPBX);
+    writew(CD32_PBX_MASK, AKIKO_CDPBX);
     CD32_Led(cu, TRUE);
     CD32_Cmd(cu, cmd_unpause, 1, resp, sizeof(resp));
     err = CD32_Cmd(cu, cmd, sizeof(cmd), resp, sizeof(resp));
@@ -1741,7 +1747,7 @@ static VOID CD32_Expunge(APTR priv)
     struct CD32Unit *cu = priv;
     RemIntServer(INTB_PORTS, &cu->cu_Interrupt);
     FreeMem(cu->cu_Misc, sizeof(struct CD32Misc));
-    FreeMem(cu->cu_Data, sizeof(struct CD32Data) * 16);
+    FreeMem(cu->cu_Data, sizeof(struct CD32Data) * CD32_DATA_SLOTS);
     FreeVec(cu);
 }
 
@@ -1773,20 +1779,10 @@ static const struct DosEnvec CD32Envec = {
     .de_Interleave = 0,
     .de_LowCyl = 0,
     .de_HighCyl = 0,
-    /*
-     * CDVDFS sizes its sector cache as de_NumBuffers 16-sector (32 KB)
-     * prefetch chunks. A CD32 without expansion RAM backs MEMF_24BITDMA
-     * with its only 2 MB of chip RAM, so keep a single readahead chunk.  Some
-     * CD32 titles require a contiguous block just over 1 MiB at startup; a
-     * second chunk consumes the last 32 KiB of headroom they need.
-     * The Akiko data ring already buffers incoming sectors below this
-     * filesystem cache.
-     */
+    /* Keep the complete split cache low. Beavers claims RAM from
+     * $31200 and F17 loads through $1fbb37 without reserving it. */
     .de_NumBuffers = 1,
-    /* Allocate the CDVDFS buffers from the high end of DMA-capable RAM.
-     * On a 2 MiB CD32 this leaves room below $31200 for the Beavers
-     * loader and stack when it claims $31200..$14ffff with AllocAbs. */
-    .de_BufMemType = MEMF_24BITDMA | MEMF_REVERSE,
+    .de_BufMemType = MEMF_24BITDMA,
     .de_MaxTransfer = 32 * 2048,
     .de_Mask = 0x00fffffe,
     .de_DosType = AROS_MAKE_ID('C', 'D', 'V', 'D'),
@@ -1807,15 +1803,17 @@ static int CD32_InitLib(LIBBASETYPE *cb)
     writeb(readb(AKIKO_CDRESET) | 0x80, AKIKO_CDRESET);
     writeb(readb(AKIKO_CDRESET) & ~0x80, AKIKO_CDRESET);
 
-    /* Disable the CD32 interface for the moment */
-    priv = AllocVec(sizeof(*priv), MEMF_ANY | MEMF_CLEAR);
+    /* Keep the small unit and command buffers high, above the F17 load
+     * range on a stock CD32. This leaves the boot stack below $31200
+     * without moving the filesystem cache or shrinking the DMA ring. */
+    priv = AllocVec(sizeof(*priv), MEMF_ANY | MEMF_CLEAR | MEMF_REVERSE);
     if (priv) {
         priv->cu_CDBase = cb;
         NEWLIST(&priv->cu_FrameInts);
         priv->cu_Misc = LibAllocAligned(sizeof(struct CD32Misc),
-            MEMF_24BITDMA | MEMF_CLEAR, 1024);
+            MEMF_24BITDMA | MEMF_CLEAR | MEMF_REVERSE, 1024);
         if (priv->cu_Misc) {
-            priv->cu_Data = LibAllocAligned(sizeof(struct CD32Data) * 16,
+            priv->cu_Data = LibAllocAligned(sizeof(struct CD32Data) * CD32_DATA_SLOTS,
                 MEMF_24BITDMA | MEMF_CLEAR, 4096);
             if (priv->cu_Data) {
                 priv->cu_Interrupt.is_Node.ln_Pri = 0;
@@ -1857,7 +1855,7 @@ static int CD32_InitLib(LIBBASETYPE *cb)
 
                 RemIntServer(INTB_PORTS, &priv->cu_Interrupt);
 
-                FreeMem(priv->cu_Data, sizeof(struct CD32Data) * 16);
+                FreeMem(priv->cu_Data, sizeof(struct CD32Data) * CD32_DATA_SLOTS);
             }
             FreeMem(priv->cu_Misc, sizeof(struct CD32Misc));
         }

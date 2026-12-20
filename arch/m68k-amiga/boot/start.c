@@ -892,6 +892,13 @@ void exec_boot(ULONG *membanks, ULONG *cpupcr)
 
     SysBase->AttnFlags = attnflags;
 
+    /* Floppy boot blocks expect low Chip RAM to be free. CD32 loaders
+     * such as F17 instead load through $1fbb37 without reserving it.
+     * Sample Akiko once before allocating the boot and service stacks. */
+    PrivExecBase(SysBase)->PlatformData.StackMemFlags =
+        (attnflags & AFF_68020) && *(volatile UWORD *)0xb80002 == 0xcafe
+            ? 0 : MEMF_REVERSE;
+
     /* Inject code for GetCC, depending on CPU model */
     if (SysBase->AttnFlags & AFF_68010) {
         /* move.w %ccr,%d0; rts; nop */
@@ -1052,16 +1059,12 @@ void exec_boot(ULONG *membanks, ULONG *cpupcr)
         const ULONG entries = size / sizeof(IPTR);
         IPTR *usp;
 
-        /* Only the CPU uses this stack. Take it from the top of RAM, below
-         * the supervisor stack, so that Chip RAM above Kickstart's own
-         * boot-time use stays free when a bootblock runs on this task. */
-        usp = AllocMem(size, MEMF_PUBLIC | MEMF_REVERSE);
+        usp = AllocMem(size, MEMF_PUBLIC | PrivExecBase(SysBase)->PlatformData.StackMemFlags);
         if (usp == NULL) {
             DEBUGPUTS(("PANIC! Can't allocate a new stack for Exec!\n"));
             Early_Alert(CODE_ALLOC_FAIL);
         }
         PrivExecBase(SysBase)->PlatformData.BootStack = usp;
-        PrivExecBase(SysBase)->PlatformData.BootStackSize = size;
 
         /* Leave supervisor mode, switch power led on */
         asm volatile (
