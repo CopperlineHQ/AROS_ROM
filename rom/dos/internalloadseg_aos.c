@@ -122,8 +122,11 @@ static int read_block_buffered(BPTR file, APTR buffer, ULONG size, SIPTR * funca
     }
     if (!srb->buffer) {
         srb->buffer = ilsAllocMem(LOADSEG_HUNK_BUFFER, 0);
-        if (!srb->buffer)
+        if (!srb->buffer) {
+            if (DOSBase)
+                SetIoErr(ERROR_NO_FREE_STORE);
             return 1;
+        }
         srb->avail = 0;
     }
     while (size) {
