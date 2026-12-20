@@ -23,6 +23,7 @@
 #include "amiga_irq.h"
 
 #include "exec_intern.h"
+#include "intservers.h"
 
 /** Interrupts */
 #define INTENAR			0x1c
@@ -203,10 +204,15 @@ BOOL Amiga_Level_1(VOID)
 
     PAULA_IRQ_CHECK(INTF_SOFTINT | INTF_DSKBLK | INTF_TBE);
 
-    /* SOFTINT is cleared by SOFTINT handler, we can't clear it
-     * here anymore because SOFTINT handler may call Cause() internally
-     */
-    PAULA_IRQ_ACK(INTF_DSKBLK | INTF_TBE);
+    /* A replacement TBE vector reads INTREQR and acknowledges its own
+     * request. Only the default Exec chain needs an early acknowledgement,
+     * before a serial server can send the next byte. Never clear a new
+     * request raised by the vector. SoftIntDispatch handles SOFTINT. */
+    UWORD ack = mask & INTF_DSKBLK;
+    if ((mask & INTF_TBE) && SysBase->IntVects[INTB_TBE].iv_Code == (VOID_FUNC)IntServer)
+        ack |= INTF_TBE;
+    if (ack)
+        custom_w(INTREQ, ack);
 
     PAULA_IRQ_HANDLE(INTB_TBE);
     PAULA_IRQ_HANDLE(INTB_DSKBLK);

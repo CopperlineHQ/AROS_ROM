@@ -5,6 +5,8 @@ include $(SRCDIR)/$(CURDIR)/make.opts
 
 #MM- test-graphics-amiga-m68k : test-graphics-spriteviewport
 #MM- test-graphics-amiga-m68k-quick : test-graphics-spriteviewport-quick
+#MM- test-graphics-amiga-m68k : test-graphics-beamalarms
+#MM- test-graphics-amiga-m68k-quick : test-graphics-beamalarms-quick
 #MM- test-graphics-amiga-m68k : test-graphics-blitterregisters
 #MM- test-graphics-amiga-m68k-quick : test-graphics-blitterregisters-quick
 #MM- test-graphics-amiga-m68k : test-graphics-gfxlookup
