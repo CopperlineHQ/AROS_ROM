@@ -71,10 +71,12 @@ static inline const struct DeferredResidentPolicy *PrepareResidentPolicy(struct 
     struct DeferredResidentPolicy *policy;
     BOOL plain_machine;
 
-    /* A reset-persistent module may need one of these residents at cold start. */
+    /* A reset-persistent module may need one of these residents at cold start.
+     * Both 512 KiB Chip + 512 KiB Slow and 1 MiB Chip-only machines
+     * need the memory saved by deferral. */
     if (SysBase->KickTagPtr ||
         (SysBase->AttnFlags & (AFF_68020 | AFF_68030 | AFF_68040 | AFF_68060)) ||
-        SysBase->MaxLocMem > 512 * 1024 || AvailMem(MEMF_PUBLIC | MEMF_TOTAL) > 1024 * 1024 ||
+        AvailMem(MEMF_PUBLIC | MEMF_TOTAL) > 1024 * 1024 ||
         (UBYTE)ReadGayle())
         return NULL;
 

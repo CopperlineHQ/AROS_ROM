@@ -1,10 +1,11 @@
 /*
     Copyright (C) 2026, The AROS Development Team. All rights reserved.
 
-    Boot block of the bootchipfree test disks; make_adf.py sets the span to
-    check, adds the checksum and fills the other blocks with a known
-    pattern. Run on an Amiga with 2 MiB Chip RAM and no Fast RAM: boot
-    bootchipfree.adf in DF0: from power-on, or insert bootchipfree-late.adf
+    make_adf.py selects the test, adds the boot block checksum and fills
+    the other blocks with a known pattern.
+
+    For the fixed-address tests, use 2 MiB Chip RAM and no Fast RAM.
+    Boot bootchipfree.adf in DF0: from power-on, or insert bootchipfree-late.adf
     once the screen asking for a disk shows.
 
     When Kickstart 3.1 runs a boot block from power-on, one free Chip RAM
@@ -21,6 +22,12 @@
     and checks the data. If the span is not free it reads nothing, since
     the reads would overwrite live memory.
 
+    For bootchipfree-alloc.adf, cold boot a PAL A500 or A500 Plus with
+    1 MiB Chip RAM, no other RAM, one drive and no expansion boards
+    (identify = false in Copperline). The boot block instead requests
+    928 KiB of contiguous Chip RAM before DOS starts. Starting optional
+    residents eagerly leaves too little room for this allocation.
+
     Every line of output starts with "BOOT CHIP FREE" and goes through
     RawPutChar(). The last one is "BOOT CHIP FREE TEST: <n> failures".
     The boot block then waits forever.
@@ -35,6 +42,9 @@
         .equ    MemList, 322
         .equ    LVOForbid, -132
         .equ    LVOPermit, -138
+        .equ    LVOAllocMem, -198
+        .equ    LVOFreeMem, -210
+        .equ    LVOAvailMem, -216
         .equ    LVOWait, -318
         .equ    LVODoIO, -456
         .equ    LVORawPutChar, -516
@@ -45,6 +55,8 @@
         .equ    mh_Upper, 24
         .equ    mc_Bytes, 4
         .equ    MEMB_CHIP, 1
+        .equ    MEMF_CHIP, (1<<MEMB_CHIP)
+        .equ    MEMF_LARGEST, 0x20000
 
         /* trackdisk.device */
         .equ    io_Command, 28
@@ -67,7 +79,8 @@ entry:
         bra.s   start
 
 /* The span to check, set by make_adf.py. An end of 0 stands for TOP_KEPT
-   below the top of Chip RAM. */
+   below the top of Chip RAM. A start of 0 requests an allocation
+   of span_end bytes instead. */
 span_low:
         .long   0x12000
 span_end:
@@ -75,8 +88,10 @@ span_end:
 
 start:
         move.l  %a1,%a5
-        move.l  span_low(%pc),%a4
         moveq   #0,%d7          /* failures */
+        move.l  span_low(%pc),%d0
+        beq     allocate
+        move.l  %d0,%a4
         moveq   #0,%d6          /* the span is free */
 
         jsr     LVOForbid(%a6)
@@ -141,6 +156,31 @@ done:
 5:      moveq   #0,%d0
         jsr     LVOWait(%a6)
         bra.s   5b
+
+/* Measure before allocating or printing. The allocation itself determines
+   success, since Exec can release memory when servicing the request. */
+allocate:
+        move.l  #MEMF_LARGEST+MEMF_CHIP,%d1
+        jsr     LVOAvailMem(%a6)
+        move.l  %d0,%d5
+        move.l  span_end(%pc),%d6
+        move.l  %d6,%d0
+        moveq   #MEMF_CHIP,%d1
+        jsr     LVOAllocMem(%a6)
+        tst.l   %d0
+        beq.s   1f
+        move.l  %d0,%a1
+        move.l  %d6,%d0
+        jsr     LVOFreeMem(%a6)
+        bra.s   2f
+1:      addq.l  #1,%d7
+2:      move.l  %d6,-(%sp)
+        move.l  %d5,-(%sp)
+        move.l  %sp,%a1
+        lea     msg_alloc(%pc),%a0
+        bsr     print
+        addq.l  #8,%sp
+        bra     done
 
 /* Find the free chunk of the Chip RAM MemHeader that holds A4, the start
    of the span. Returns D3/D4 = chunk start/end (0 if A4 is not free) and
@@ -253,6 +293,8 @@ putch:
         movem.l (%sp)+,%d0-%d1/%a0-%a1/%a6
 1:      rts
 
+msg_alloc:
+        .asciz  "BOOT CHIP FREE: largest %ld, request %ld\n"
 msg_chunk:
         .asciz  "BOOT CHIP FREE: chunk %08lx-%08lx, need %08lx-%08lx\n"
 msg_ioerr:
