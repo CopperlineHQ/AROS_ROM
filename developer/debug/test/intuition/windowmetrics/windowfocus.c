@@ -34,6 +34,17 @@ static void send(struct IOStdReq *io, struct InputEvent *event)
     check(!DoIO((struct IORequest *)io), "send input");
 }
 
+static BOOL resized(struct Window *w)
+{
+    struct IntuiMessage *msg;
+    BOOL seen = FALSE;
+    while ((msg = (struct IntuiMessage *)GetMsg(w->UserPort))) {
+        if (msg->Class == IDCMP_NEWSIZE) seen = TRUE;
+        ReplyMsg((struct Message *)msg);
+    }
+    return seen;
+}
+
 static void exercise(struct IOStdReq *io, struct Screen *s, struct Window *w)
 {
     struct RastPort *rp = &s->RastPort;
@@ -135,6 +146,62 @@ static void exercise(struct IOStdReq *io, struct Screen *s, struct Window *w)
     Delay(10);
     check(w->LeftEdge == x - 60 + 28 && w->TopEdge == y + 16,
           "real drag moves the window");
+
+    /* A click alone should only press the size gadget. A real resize
+     * must still draw its outline and notify the application. */
+    if (ModifyIDCMP(w, IDCMP_NEWSIZE)) {
+        WORD width = w->Width, height = w->Height;
+        pos.iepp_Position.X = w->LeftEdge + width - 6;
+        pos.iepp_Position.Y = w->TopEdge + height - 4;
+        move.ie_Qualifier = 0;
+        send(io, &move);
+        edge = ReadPixel(rp, w->LeftEdge + 60, w->TopEdge);
+        button.ie_Code = IECODE_LBUTTON;
+        button.ie_Qualifier |= IEQUALIFIER_LEFTBUTTON;
+        send(io, &button);
+        Delay(5);
+        check(ReadPixel(rp, w->LeftEdge + 60, w->TopEdge) == edge, "no size outline on press");
+        button.ie_Code |= IECODE_UP_PREFIX;
+        button.ie_Qualifier = IEQUALIFIER_RELATIVEMOUSE;
+        send(io, &button);
+        Delay(12);
+        check(!resized(w) && w->Width == width && w->Height == height, "ignore a stationary size click");
+
+        button.ie_Code = IECODE_LBUTTON;
+        button.ie_Qualifier |= IEQUALIFIER_LEFTBUTTON;
+        send(io, &button);
+        pos.iepp_Position.X += 12;
+        pos.iepp_Position.Y += 8;
+        move.ie_Qualifier = IEQUALIFIER_LEFTBUTTON;
+        send(io, &move);
+        Delay(5);
+        check(ReadPixel(rp, w->LeftEdge + 60, w->TopEdge) == (edge ^ 3), "outline on resize");
+        button.ie_Code |= IECODE_UP_PREFIX;
+        button.ie_Qualifier = IEQUALIFIER_RELATIVEMOUSE;
+        send(io, &button);
+        Delay(20);
+        check(resized(w) && w->Width == width + 12 && w->Height == height + 8,
+              "resize and notify after movement");
+        /* An application waiting for size verification still needs
+         * a completion event after replying to the request. */
+        if (ModifyIDCMP(w, IDCMP_SIZEVERIFY | IDCMP_NEWSIZE)) {
+            struct IntuiMessage *verify;
+            button.ie_Code = IECODE_LBUTTON;
+            button.ie_Qualifier |= IEQUALIFIER_LEFTBUTTON;
+            send(io, &button);
+            Delay(5);
+            verify = (struct IntuiMessage *)GetMsg(w->UserPort);
+            check(verify && verify->Class == IDCMP_SIZEVERIFY, "request size verification");
+            if (verify) ReplyMsg((struct Message *)verify);
+            Delay(5);
+            button.ie_Code |= IECODE_UP_PREFIX;
+            button.ie_Qualifier = IEQUALIFIER_RELATIVEMOUSE;
+            send(io, &button);
+            Delay(20);
+            check(resized(w), "complete verified size click");
+        } else check(FALSE, "subscribe to size verification");
+        ModifyIDCMP(w, 0);
+    } else check(FALSE, "subscribe to size changes");
 }
 
 int main(void)
@@ -148,6 +215,7 @@ int main(void)
     if (s && io && !OpenDevice("input.device", 0, (struct IORequest *)io, 0)) {
         a = OpenWindowTags(NULL, WA_CustomScreen, (IPTR)s, WA_Left, 20, WA_Top, 30,
             WA_Width, 200, WA_Height, 90, WA_DragBar, TRUE, WA_Activate, TRUE,
+            WA_MaxWidth, 500, WA_MaxHeight, 160,
             WA_CloseGadget, TRUE, WA_DepthGadget, TRUE, WA_SizeGadget, TRUE,
             WA_SizeBRight, TRUE, WA_SizeBBottom, TRUE,
             WA_Title, (IPTR)"One", WA_ScreenTitle, (IPTR)"Chip", TAG_DONE);

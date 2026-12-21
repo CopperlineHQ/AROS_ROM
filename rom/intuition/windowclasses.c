@@ -1150,12 +1150,9 @@ IPTR SizeButtonClass__GM_GOACTIVE(Class *cl, struct Gadget *g, struct gpInput *m
 
             SetDrMd(data->rp, COMPLEMENT);
 
-        #ifndef DELAYEDSIZE
-            if(!OPAQUESIZE)
-                sizebutton_drawframe(data, w, IntuitionBase);
-
-            data->isrendered = TRUE;
-        #endif
+            /* The first change of size draws the outline. A press
+             * alone only selects the size gadget. */
+            data->isrendered = FALSE;
 
             data->lasteventtime = EventTicks(ie);
 
@@ -1476,13 +1473,6 @@ IPTR SizeButtonClass__GM_GOINACTIVE(Class *cl, struct Gadget *g, struct gpGoInac
             sizebutton_drawframe(data, w, IntuitionBase);
 
     }
-    else
-    {
-        if (!OPAQUESIZE)
-        {
-            data->drag_canceled = TRUE;
-        }
-    }
     data->isrendered = FALSE;
 
     sizebutton_releaselocks(data, w, IntuitionBase);
@@ -1496,11 +1486,14 @@ IPTR SizeButtonClass__GM_GOINACTIVE(Class *cl, struct Gadget *g, struct gpGoInac
         {
             DoMoveSizeWindow(w,data->LeftEdge,data->TopEdge,data->Width,data->Height,TRUE,IntuitionBase);
         }
-        else
+        /* A verified resize needs its completion message even if the
+         * user did not move. Leave programmatic sizing semantics alone. */
+        else if (OPAQUESIZE || data->left != data->LeftEdge || data->top != data->TopEdge ||
+                 data->width != data->Width || data->height != data->Height ||
+                 (w->IDCMPFlags & IDCMP_SIZEVERIFY))
         {
             DoMoveSizeWindow(w,data->left,data->top,data->width,data->height,TRUE,IntuitionBase);
         }
-        //ChangeWindowBox(w,data->left,data->top,data->width,data->height);
     }
     data->drag_canceled = TRUE;
     
