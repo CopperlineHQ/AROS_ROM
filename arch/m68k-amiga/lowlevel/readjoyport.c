@@ -269,14 +269,14 @@ AROS_LH1(ULONG, ReadJoyPort,
 
 //  D(bug("%s: Port %d\n", __func__, port));
 
-  if (port < 4) {
+  /* Akira reads the second connector as port 3. Port 2 has no
+   * independent pad on a stock CD32 and must not duplicate port 0. */
+  if (port == 3)
+      port = 1;
+  if (port < 2) {
       ULONG state, type;
       UWORD potbits;
       BOOL polling = LowLevelBase->ll_Arch.llad_Keys != NULL;
-
-      /* In the default CD32 configuration, logical ports 2 and 3
-       * sample the same connectors as 0 and 1 respectively. */
-      port &= 1;
 
       /* Do not interleave application reads with the VBlank pad clock. */
       if (polling)

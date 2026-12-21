@@ -28,19 +28,22 @@ int main(void)
 {
     const ULONG first = JP_TYPE_GAMECTLR | JPF_JOY_LEFT | JPF_BUTTON_BLUE;
     const ULONG second = JP_TYPE_GAMECTLR | JPF_JOY_RIGHT | JPF_BUTTON_RED;
-    BOOL pressed = FALSE, released = FALSE;
+    BOOL pressed = FALSE, released = FALSE, unavailable = TRUE;
     unsigned int i;
 
     LowLevelBase = OpenLibrary("lowlevel.library", 40);
     if (!LowLevelBase)
         return RETURN_FAIL;
 
+    ReadJoyPort(2); /* The CD32 ROM may answer its first probe. */
     bug("JOYPORTS READY\n");
     for (i = 0; i < 300; i++)
     {
-        ULONG left = ReadJoyPort(2);
+        ULONG left = ReadJoyPort(0);
         ULONG right = ReadJoyPort(3);
 
+        if (ReadJoyPort(2) != JP_TYPE_NOTAVAIL)
+            unavailable = FALSE;
         if (left == first && right == second)
             pressed = TRUE;
         if (pressed && left == JP_TYPE_GAMECTLR && right == JP_TYPE_GAMECTLR)
@@ -50,7 +53,8 @@ int main(void)
         }
         Delay(1);
     }
-    check(pressed, "ports 2 and 3 report distinct pad directions and buttons");
+    check(unavailable, "port 2 does not duplicate the first pad");
+    check(pressed, "ports 0 and 3 report distinct pad directions and buttons");
     check(released, "both pads return to idle after release");
     check(ReadJoyPort(0) == JP_TYPE_GAMECTLR, "first pad remains available");
     check(ReadJoyPort(1) == JP_TYPE_GAMECTLR, "second pad remains available");
