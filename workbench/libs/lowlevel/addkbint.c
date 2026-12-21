@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2025, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc:
 */
@@ -10,10 +10,9 @@
 #include <exec/types.h>
 #include <libraries/lowlevel.h>
 
-AROS_UFH1(void, KBEventWrapper,
-          AROS_UFHA(struct llKBInterrupt *,      kbInt,       A0))
+static AROS_INTH1(KBEventWrapper, struct llKBInterrupt *, kbInt)
 {
-    AROS_USERFUNC_INIT
+    AROS_INTFUNC_INIT
 
     D(
         bug("[lowlevel] %s()\n", __func__);
@@ -27,7 +26,8 @@ AROS_UFH1(void, KBEventWrapper,
       AROS_UFCA(APTR, kbInt->llkbi_Data, A1),
       AROS_UFCA(APTR, kbInt->llkbi_Code, A5));
 
-    AROS_USERFUNC_EXIT
+    return FALSE;
+    AROS_INTFUNC_EXIT
 }
 
 /*****************************************************************************
@@ -68,17 +68,18 @@ AROS_UFH1(void, KBEventWrapper,
     struct llKBInterrupt *kbInt = (struct llKBInterrupt *)AllocVec(sizeof(struct llKBInterrupt), MEMF_CLEAR);
     if (kbInt)
     {
+        kbInt->llkbi_Interrupt.is_Node.ln_Type = NT_INTERRUPT;
         kbInt->llkbi_Interrupt.is_Code = (VOID_FUNC)KBEventWrapper;
         kbInt->llkbi_Code = intRoutine;
         kbInt->llkbi_Data = intData;
         kbInt->llkbi_Interrupt.is_Data = kbInt;
         ObtainSemaphore(&LowLevelBase->ll_Lock);
-        AddTail(&LowLevelBase->ll_KBInterrupts, &kbInt->llkbi_Interrupt.is_Node);
+        AddTail(&LowLevelBase->ll_KBInterrupts, &kbInt->llkbi_Node);
         ReleaseSemaphore(&LowLevelBase->ll_Lock);
         return kbInt;
     }
 
-    return NULL; // return failure until implemented
+    return NULL;
 
   AROS_LIBFUNC_EXIT
 } /* AddKBInt */

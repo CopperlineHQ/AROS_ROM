@@ -27,6 +27,8 @@ struct llArchData
 
 struct llKBInterrupt
 {
+    /* Cause() queues the interrupt node on Exec's software interrupt list. */
+    struct Node                 llkbi_Node;
     struct Interrupt        	llkbi_Interrupt;
     ULONG                       llkbi_KeyData;
     APTR                        llkbi_Data;
