@@ -460,19 +460,24 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
 
     minearly = 1 << fetchunits[csd->fmode_bpl * 4 + bm->res];
     if (x & (fmodewidth - 1)) {
+        /* Fine delay wraps relative to the display origin. An earlier
+         * DMA start consumes another fetch unit independently of that
+         * wrap. Both corrections can be needed on the same scanline. */
+        WORD bytes = (minearly << bm->res) / 4;
+        WORD units = xdelay < (x & (fmodewidth - 1)) ? 1 : 0;
+
         /* An overscan View may already start at the first usable fetch
          * slot ($18). Extend the other end by one unit in that case.
          * Subtracting $20 here would wrap the AGA start to $fff8. */
         if (ddfstrt - minearly < 0x18 && ddfstop + minearly <= 0xd8)
             ddfstop += minearly;
         else
+        {
             ddfstrt -= minearly;
-        modulo -= (minearly << bm->res) / 4;
-        /* The delay wraps at the display origin, not at LeftEdge zero.
-         * Before that boundary the coarse pointer already addresses the
-         * preceding fetch unit. Do not subtract it a second time. */
-        if ((x & (fmodewidth - 1)) + bm->diwstartx >= csd->startx)
-            offset -= (minearly << bm->res) / 4;
+            ++units;
+        }
+        modulo -= bytes;
+        offset -= units * bytes;
     }
 
     // DIWSTRT
