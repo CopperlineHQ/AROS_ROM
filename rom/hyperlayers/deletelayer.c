@@ -54,6 +54,7 @@
     INTERNALS
 
     HISTORY
+        21-12-26    Restore just the area uncovered by a frontmost popup.
         27-11-96    digulla automatically created from
                             layers_lib.fd and clib/layers_protos.h
 
@@ -77,15 +78,41 @@
   /* A blended layer hid nothing: nothing to show or backfill behind it */
   if (IS_VISIBLE(l) && !IS_TRANSLUCENT(l))
   {
-    struct Region r;
-    InitRegion(&r);
-
-    SetRegion(l->VisibleRegion, &r);
-    lparent = _ShowLayersBehind(l, &r, l->shape,
-        (IL(l)->intflags & INTFLAG_BACKUP_SIMPLE) ? &l->bounds : &r.bounds,
-        NULL, FALSE, LayersBase);
-
-    ClearRegion(&r);
+    if ((IL(l)->intflags & INTFLAG_BACKUP_SIMPLE) && !l->front &&
+        l->parent && IS_ROOTLAYER(l->parent) && !l->shaperegion)
+    {
+      /* Only the area under this topmost popup can be exposed. Each
+       * layer gains the part left over after the ones above it, until
+       * the whole area is accounted for. Keep unrelated regions intact. */
+      struct Layer *below;
+      lparent = l->parent;
+      AndRegionRegion(l->VisibleRegion, l->shape);
+      for (below = l->back; below && !IS_EMPTYREGION(l->shape); below = below->back)
+      {
+        if (IS_VISIBLE(below) && DO_OVERLAP(&l->shape->bounds, &below->bounds))
+        {
+          IL(below)->intflags |= INTFLAG_SAVE_COVERED;
+          _ShowPartsOfLayer(below, l->shape, LayersBase);
+          IL(below)->intflags &= ~INTFLAG_SAVE_COVERED;
+        }
+        else
+          OrRegionRegion(l->shape, below->VisibleRegion);
+        if (below == lparent)
+          break;
+        if (IS_VISIBLE(below))
+          ClearRegionRegion(OCCLUDESHAPE(below), l->shape);
+      }
+    }
+    else
+    {
+      struct Region r;
+      InitRegion(&r);
+      SetRegion(l->VisibleRegion, &r);
+      lparent = _ShowLayersBehind(l, &r, l->shape,
+          (IL(l)->intflags & INTFLAG_BACKUP_SIMPLE) ? &l->bounds : &r.bounds,
+          NULL, FALSE, LayersBase);
+      ClearRegion(&r);
+    }
 
     if (!IS_EMPTYREGION(l->shape))
     {

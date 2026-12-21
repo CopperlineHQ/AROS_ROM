@@ -494,11 +494,18 @@ static BOOL allocClipBitmap(struct ClipRect *cr, struct BitMap *display_bm,
    * object and its palette. Keep friend allocation for other formats. */
   BOOL plain = temporary && (display_bm->Flags & BMF_STANDARD) && display_bm->Depth <= 8;
 
-  cr->BitMap = AllocBitMap(cr->bounds.MaxX - cr->bounds.MinX + 1 + ALIGN_CLIPRECT,
-                           cr->bounds.MaxY - cr->bounds.MinY + 1,
-                           display_bm->Depth,
-                           0,
-                           plain ? NULL : display_bm);
+  ULONG width = cr->bounds.MaxX - cr->bounds.MinX + 1 + ALIGN_CLIPRECT;
+  ULONG height = cr->bounds.MaxY - cr->bounds.MinY + 1;
+
+  /* Interleaving permits one allocation for the planes. Round the
+   * per-plane stride before interleaving and allow fragmented memory. */
+  cr->BitMap = NULL;
+  if (plain && display_bm->Depth > 1)
+    cr->BitMap = AllocBitMap((width + 15) & ~15UL, height, display_bm->Depth,
+                             BMF_INTERLEAVED, NULL);
+  if (!cr->BitMap)
+    cr->BitMap = AllocBitMap(width, height, display_bm->Depth, 0,
+                             plain ? NULL : display_bm);
   CR_SETBMOFF(cr, ALIGN_OFFSET(cr->bounds.MinX + aligndx), 0);
   cr->Flags &= ~CR_SHAREDBITMAP;
   return (NULL != cr->BitMap);
@@ -1597,6 +1604,119 @@ kprintf("\t\t%s: Show cliprect: %d/%d-%d/%d; blitting to %d/%d _cr->lobs: %d\n",
   return TRUE;
 }
 
+/* A rectangular popup changes only previously visible pixels. Keep older
+ * hidden ClipRects intact: recreating their bitmaps copies unrelated
+ * windows and can merge a simple-refresh hole with a saved menu area.
+ * Build the replacement list before transferring any ownership. */
+static BOOL popupClipRects(struct Layer *l, struct Region *visible,
+                            struct Region *hide, struct LayersBase *LayersBase)
+{
+  struct ClipRect *cr, *next, *fresh = NULL, *kept = NULL;
+  struct RegionRectangle *rr;
+
+  if (!(IL(l)->intflags & INTFLAG_SAVE_COVERED) || IL(l)->surface ||
+      IS_SUPERREFRESH(l) || IS_ROOTLAYER(l) || (l->Flags & LAYERUPDATING) ||
+      !IS_EMPTYREGION(l->DamageList) || l->_cliprects || l->shaperegion || !l->ClipRect ||
+      (hide && (!hide->RegionRectangle || hide->RegionRectangle->Next)))
+    return FALSE;
+
+  for (rr = visible->RegionRectangle; rr; rr = rr->Next)
+  {
+    cr = _AllocClipRect(l, LayersBase);
+    if (!cr) goto fallback;
+    cr->bounds = rr->bounds;
+    _TranslateRect(&cr->bounds, visible->bounds.MinX, visible->bounds.MinY);
+    cr->Next = fresh;
+    fresh = cr;
+  }
+
+  for (cr = l->ClipRect; cr; cr = cr->Next)
+  {
+    struct Rectangle part;
+    if (!cr->lobs && cr->BitMap)
+      goto fallback;
+    if (hide && !cr->lobs && AndRectRect(&cr->bounds, &hide->bounds, &part))
+    {
+      struct ClipRect *saved = _AllocClipRect(l, LayersBase);
+      if (!saved) goto fallback;
+      saved->bounds = part;
+      saved->lobs = (struct Layer *)(IPTR)TRUE;
+      saved->Next = fresh;
+      fresh = saved;
+      if (!allocClipBitmap(saved, l->rp->BitMap, 0, TRUE, LayersBase))
+        goto fallback;
+    }
+    else if (!hide && cr->lobs)
+    {
+      /* A moved or reshaped layer may expose just part of a backup.
+       * Leave those splits to the general rebuild. */
+      struct ClipRect *v;
+      LONG exposed = 0;
+      for (v = fresh; v; v = v->Next)
+        if (AndRectRect(&v->bounds, &cr->bounds, &part))
+          exposed += RECTAREA(&part);
+      if (exposed && (exposed != RECTAREA(&cr->bounds) || !cr->BitMap))
+        goto fallback;
+    }
+  }
+
+  /* Only the newly covered or exposed rectangles need a copy. */
+  for (cr = l->ClipRect; cr; cr = next)
+  {
+    struct ClipRect *v;
+    next = cr->Next;
+    if (!cr->lobs)
+    {
+      _FreeClipRect(cr, l, LayersBase);
+      continue;
+    }
+    if (!hide)
+    {
+      for (v = fresh; v; v = v->Next)
+        if (DO_OVERLAP(&cr->bounds, &v->bounds))
+          break;
+      if (v)
+      {
+        BltBitMap(cr->BitMap, CR_BMOFFX(cr), CR_BMOFFY(cr),
+                  l->rp->BitMap, cr->bounds.MinX, cr->bounds.MinY,
+                  cr->bounds.MaxX - cr->bounds.MinX + 1,
+                  cr->bounds.MaxY - cr->bounds.MinY + 1, 0xc0, 0xff, NULL);
+        if (!(cr->Flags & CR_SHAREDBITMAP)) FreeBitMap(cr->BitMap);
+        _FreeClipRect(cr, l, LayersBase);
+        continue;
+      }
+    }
+    cr->Next = kept;
+    kept = cr;
+  }
+
+  while (fresh)
+  {
+    cr = fresh;
+    fresh = cr->Next;
+    if (cr->lobs)
+      BltBitMap(l->rp->BitMap, cr->bounds.MinX, cr->bounds.MinY,
+                cr->BitMap, CR_BMOFFX(cr), CR_BMOFFY(cr),
+                cr->bounds.MaxX - cr->bounds.MinX + 1,
+                cr->bounds.MaxY - cr->bounds.MinY + 1, 0xc0, 0xff, NULL);
+    cr->Next = kept;
+    kept = cr;
+  }
+  l->ClipRect = kept;
+  l->Flags &= ~LAYERREFRESH;  /* DamageList was empty on entry. */
+  return TRUE;
+
+fallback:
+  while (fresh)
+  {
+    cr = fresh;
+    fresh = cr->Next;
+    if (cr->BitMap) FreeBitMap(cr->BitMap);
+    _FreeClipRect(cr, l, LayersBase);
+  }
+  return FALSE;
+}
+
 /*
  * Backup any parts of the layer that overlap with the backup_region
  * and that are not already backed up. Create the cliprects and
@@ -1634,6 +1754,12 @@ int _BackupPartsOfLayer(struct Layer * l,
   else
     r = AndRegionRegionND(l->visibleshape, l->VisibleRegion);
   
+  if (r && !clipregion && !dx && !backupsimplerefresh &&
+      popupClipRects(l, r, hide_region, LayersBase))
+  {
+    DisposeRegion(r);
+    return TRUE;
+  }
   if (r)
   {
      newcr = _CreateClipRectsFromRegion(r,l,FALSE,NULL,dx,NULL,LayersBase);
@@ -1706,6 +1832,11 @@ int _ShowPartsOfLayer(struct Layer * l,
   }
   else
     r = AndRegionRegionND(l->visibleshape, l->VisibleRegion);
+  if (r && !clipregion && popupClipRects(l, r, NULL, LayersBase))
+  {
+    DisposeRegion(r);
+    return TRUE;
+  }
   if (r != NULL)
   {
       newcr = _CreateClipRectsFromRegion(r,l,FALSE,NULL,0,NULL,LayersBase);
@@ -1852,6 +1983,22 @@ int _ShowLayer(struct Layer * l, struct LayersBase *LayersBase)
       DisposeRegion(all);
     }
     return TRUE;
+  }
+
+  /* A fully visible rectangular popup needs just one ClipRect. */
+  if ((IL(l)->intflags & INTFLAG_BACKUP_SIMPLE) && !l->front &&
+      !l->shaperegion && IS_ROOTLAYER(l->parent) &&
+      l->bounds.MinX >= l->parent->bounds.MinX && l->bounds.MinY >= l->parent->bounds.MinY &&
+      l->bounds.MaxX <= l->parent->bounds.MaxX && l->bounds.MaxY <= l->parent->bounds.MaxY)
+  {
+    struct ClipRect *cr = _AllocClipRect(l, LayersBase);
+    if (cr)
+    {
+      cr->bounds = l->bounds;
+      l->ClipRect = cr;
+      _ExposeRect(l, &cr->bounds, LayersBase);
+      return TRUE;
+    }
   }
 
   r = AndRegionRegionND(l->shape, l->VisibleRegion);

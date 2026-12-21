@@ -89,15 +89,29 @@ int main(void)
           "restore fill across both popups");
     check(ReadPixel(app->rp, 125, 24) == 1, "honor application clipping");
 
-    /* Ordinary layers must still use simple-refresh damage notification. */
+    /* The ordinary window has no saved pixels behind it. A popup
+     * touching its edge must still back up the adjacent visible pixels. */
     first = CreateUpfrontLayer(&s->LayerInfo, s->RastPort.BitMap,
                                 22, 23, 101, 62, LAYERSMART, NULL);
-    if (check(first != NULL, "open ordinary layer"))
-    {
-        DeleteLayer(0, first);
-        first = NULL;
-        check((app->Flags & LAYERREFRESH) != 0, "ordinary exposure requests refresh");
-    }
+    if (!check(first != NULL, "open ordinary neighbour"))
+        goto done;
+    SetRast(first->rp, 2);
+    second = popup(s, 102, 23);
+    if (!check(second != NULL, "open adjacent popup"))
+        goto done;
+    SetRast(second->rp, 3);
+    SetAPen(app->rp, 2);
+    WritePixel(app->rp, 120, 22);
+    check(ReadPixel(&s->RastPort, 129, 42) == 3, "popup stays in front");
+    DeleteLayer(0, second);
+    second = NULL;
+    check(ReadPixel(&s->RastPort, 129, 42) == 2, "restore new drawing beside ordinary window");
+    check(ReadPixel(&s->RastPort, 140, 42) == 1, "restore original pixels beside ordinary window");
+    check(!(app->Flags & LAYERREFRESH), "popup needs no application damage");
+    check(ReadPixel(&s->RastPort, 90, 42) == 2, "ordinary neighbour intact");
+    DeleteLayer(0, first);
+    first = NULL;
+    check((app->Flags & LAYERREFRESH) != 0, "ordinary exposure requests refresh");
 
 done:
     if (second) DeleteLayer(0, second);
