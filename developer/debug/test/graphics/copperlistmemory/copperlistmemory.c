@@ -182,13 +182,14 @@ static BOOL test_wide_pointer(struct Screen *screen)
 
 /* A wide, left-shifted six-plane selector like Emerald Mines. Check the
  * actual DMA window and the distance between successive bitmap rows. */
-static BOOL test_aga_scroll(void)
+static BOOL check_scroll(WORD left, LONG expectedOffset)
 {
     struct NewScreen ns = {0};
     struct Screen *screen;
     struct CopList *list;
     WORD i, modulo = -1, evenModulo = -1, fmode = -1;
     UWORD start = 0, stop = 0;
+    ULONG address = 0;
     BOOL ok;
     struct BitMap bitmap;
     UBYTE *planes;
@@ -203,7 +204,7 @@ static BOOL test_aga_scroll(void)
         bitmap.Planes[i] = planes + i * planeSize;
     ns.CustomBitMap = &bitmap;
     ns.Type = CUSTOMSCREEN | CUSTOMBITMAP | SCREENQUIET;
-    ns.LeftEdge = -9;
+    ns.LeftEdge = left;
     ns.TopEdge = 21;
     ns.Width = 384;
     ns.Height = 240;
@@ -225,6 +226,8 @@ static BOOL test_aga_scroll(void)
             UWORD *move = &list->CopLStart[2 * i];
             switch (move[0])
             {
+                case 0x00e0: address |= (ULONG)move[1] << 16; break;
+                case 0x00e2: address |= move[1]; break;
                 case 0x0092: start = move[1]; break;
                 case 0x0094: stop = move[1]; break;
                 case 0x0108: modulo = (WORD)move[1]; break;
@@ -234,11 +237,20 @@ static BOOL test_aga_scroll(void)
         }
     bug("COPPER STORAGE: scrolled AGA fetch %lx..%lx, modulo %ld, FMODE %ld\n",
         (ULONG)start, (ULONG)stop, (LONG)modulo, (LONG)fmode);
-    ok = ok && screen->LeftEdge == -9 && fmode == 3 && start >= 0x18 &&
+    bug("COPPER STORAGE: left %ld, plane offset %ld\n", (LONG)left, (LONG)(address - (IPTR)planes));
+    ok = ok && screen->LeftEdge == left && address == (IPTR)planes + expectedOffset && fmode == 3 && start >= 0x18 &&
          stop <= 0xd8 && stop >= start + 5 * 32 && modulo == evenModulo &&
          (stop - start + 32) / 4 + modulo == screen->RastPort.BitMap->BytesPerRow;
     CloseScreen(screen);
     FreeMem(planes, bitmap.Depth * planeSize);
+    return ok;
+}
+
+static BOOL test_aga_scroll(void)
+{
+    BOOL ok = check_scroll(-9, 0);
+    ok &= check_scroll(4, 0);
+    ok &= check_scroll(-57, 8);
     return ok;
 }
 
