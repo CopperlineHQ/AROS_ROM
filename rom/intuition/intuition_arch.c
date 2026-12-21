@@ -34,6 +34,12 @@ void BuildScreenViewPorts(struct IntuitionBase *IntuitionBase)
     *tail = NULL;
 }
 
+BOOL DrawDragFrame(struct RastPort *rp, WORD left, WORD top, WORD right, WORD bottom,
+                   struct IntuitionBase *IntuitionBase)
+{
+    return FALSE;
+}
+
 BOOL RefreshFocusFrame(struct Window *window, struct IntuitionBase *IntuitionBase)
 {
     return FALSE;

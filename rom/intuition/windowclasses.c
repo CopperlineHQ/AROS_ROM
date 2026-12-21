@@ -236,6 +236,11 @@ static void drawwindowframe(struct Screen *scr, struct RastPort *rp,
     }
     else
     {
+        if (x1 >= 0 && y1 >= 0 && x2 < scr->Width && y2 < scr->Height &&
+            DWF_THICK_X == 2 && DWF_THICK_Y == 2 &&
+            DrawDragFrame(rp, x1, y1, x2, y2, IntuitionBase))
+            return;
+
         cliprectfill(scr, rp, x1, y1, x2, y1 + DWF_THICK_Y - 1, IntuitionBase);
         cliprectfill(scr, rp, x2 - DWF_THICK_X + 1, y1 + DWF_THICK_Y, x2, y2, IntuitionBase);
         cliprectfill(scr, rp, x1, y2 - DWF_THICK_Y + 1, x2 - DWF_THICK_X, y2, IntuitionBase);

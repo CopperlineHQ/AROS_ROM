@@ -104,9 +104,29 @@ static void exercise(struct IOStdReq *io, struct Screen *s, struct Window *w)
     button.ie_Code = IECODE_LBUTTON;
     button.ie_Qualifier |= IEQUALIFIER_LEFTBUTTON;
     send(io, &button);
-    pos.iepp_Position.X += 28;
-    pos.iepp_Position.Y += 16;
-    move.ie_Qualifier = IEQUALIFIER_LEFTBUTTON;
+    /* The left rail at x=47 and the right rail at x=240 each
+     * straddle a word boundary on their respective moves. */
+    {
+        WORD left = w->LeftEdge + 27, right = w->LeftEdge + w->Width - 1 + 21;
+        WORD row = w->TopEdge + w->Height + 4;
+        LONG a = ReadPixel(rp, left, row), b = ReadPixel(rp, left + 1, row);
+        LONG c = ReadPixel(rp, right - 1, row), d = ReadPixel(rp, right, row);
+        pos.iepp_Position.X += 27;
+        pos.iepp_Position.Y += 16;
+        move.ie_Qualifier = IEQUALIFIER_LEFTBUTTON;
+        send(io, &move);
+        Delay(5);
+        check(ReadPixel(rp, left, row) == (a ^ 3) && ReadPixel(rp, left + 1, row) == (b ^ 3),
+              "both pixels of left outline");
+        pos.iepp_Position.X -= 6;
+        send(io, &move);
+        Delay(5);
+        check(ReadPixel(rp, left, row) == a && ReadPixel(rp, left + 1, row) == b,
+              "erase previous outline");
+        check(ReadPixel(rp, right - 1, row) == (c ^ 3) && ReadPixel(rp, right, row) == (d ^ 3),
+              "both pixels of right outline");
+    }
+    pos.iepp_Position.X += 7;
     send(io, &move);
     Delay(5);
     button.ie_Code = IECODE_LBUTTON | IECODE_UP_PREFIX;

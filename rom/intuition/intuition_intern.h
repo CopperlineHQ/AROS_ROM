@@ -1099,6 +1099,8 @@ struct ExtSprite;
 extern void AddScreenViewPort(struct Screen *screen, struct IntuitionBase *IntuitionBase);
 extern void RemoveScreenViewPort(struct Screen *screen, struct IntuitionBase *IntuitionBase);
 extern void BuildScreenViewPorts(struct IntuitionBase *IntuitionBase);
+extern BOOL DrawDragFrame(struct RastPort *rp, WORD left, WORD top, WORD right, WORD bottom,
+                   struct IntuitionBase *IntuitionBase);
 extern BOOL RefreshFocusFrame(struct Window *window, struct IntuitionBase *IntuitionBase);
 extern BOOL DrawMenuBackground(struct Window *win, struct DrawInfo *dri,
                         BOOL bar, struct IntuitionBase *IntuitionBase);

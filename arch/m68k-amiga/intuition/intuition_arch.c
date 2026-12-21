@@ -53,6 +53,71 @@ void BuildScreenViewPorts(struct IntuitionBase *IntuitionBase)
     /* Screen depth changes leave the public chain in opening order. */
 }
 
+/* A two-pixel rail can straddle two adjacent words. */
+static void invertRail(UWORD *row, WORD x, UWORD stride, UWORD height)
+{
+    UWORD mask = 0xc000U >> (x & 15);
+
+    row += x >> 4;
+    if ((x & 15) == 15) {
+        while (height--) {
+            row[0] ^= 1;
+            row[1] ^= 0x8000;
+            row += stride;
+        }
+    } else {
+        while (height--) {
+            *row ^= mask;
+            row += stride;
+        }
+    }
+}
+
+/* Complement a two-pixel drag outline on the unlayered screen. The
+ * horizontal edges own the corners so each bit changes exactly once. */
+BOOL DrawDragFrame(struct RastPort *rp, WORD left, WORD top, WORD right, WORD bottom,
+                   struct IntuitionBase *IntuitionBase)
+{
+    struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
+    struct BitMap *bm = rp->BitMap;
+    UWORD stride, first, last, firstMask, lastMask, height;
+    WORD plane, y;
+
+    if (!bm || rp->Layer || rp->DrawMode != COMPLEMENT || rp->AreaPtrn ||
+        !(bm->Flags & BMF_STANDARD) || (bm->Flags & BMF_INTERLEAVED) ||
+        bm->Depth != 2 || rp->Mask != 0xff || bottom >= bm->Rows ||
+        right >= bm->BytesPerRow * 8 || (left >> 4) == (right >> 4))
+        return FALSE;
+    for (plane = 0; plane < 2; ++plane)
+        if (!bm->Planes[plane] || bm->Planes[plane] == (PLANEPTR)-1)
+            return FALSE;
+
+    stride = bm->BytesPerRow / 2;
+    first = left >> 4;
+    last = right >> 4;
+    firstMask = 0xffffU >> (left & 15);
+    lastMask = 0xffffU << (15 - (right & 15));
+    height = bottom - top - 3;
+    WaitBlit();
+    for (plane = 0; plane < 2; ++plane) {
+        UWORD *row = (UWORD *)bm->Planes[plane] + (ULONG)top * stride;
+        for (y = 0; y < 4; ++y) {
+            UWORD i;
+            if (y == 2) {
+                invertRail(row, left, stride, height);
+                invertRail(row, right - 1, stride, height);
+                row += (ULONG)height * stride;
+            }
+            row[first] ^= firstMask;
+            for (i = first + 1; i < last; ++i)
+                row[i] ^= 0xffff;
+            row[last] ^= lastMask;
+            row += stride;
+        }
+    }
+    return TRUE;
+}
+
 /* Classic planar displays can blit a complete menu in one operation. */
 BOOL UseLayerMenus(struct Screen *screen)
 {
