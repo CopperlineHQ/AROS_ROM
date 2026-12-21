@@ -229,7 +229,21 @@ struct Layer *CreateLayerTagList(struct Layer_Info *li, struct BitMap *bm, LONG 
   /* Make shape region relative to screen */
   _TranslateRect(&shape->bounds, x0, y0);
   
-  l  = AllocMem(sizeof(struct IntLayer), MEMF_CLEAR|MEMF_PUBLIC);
+  l = NULL;
+  if (tv[LATAG_BackupSimple])
+  {
+    struct PopupLayer *popup = AllocMem(sizeof(*popup), MEMF_CLEAR | MEMF_PUBLIC);
+    if (popup)
+    {
+      l = &popup->layer.lay;
+      IL(l)->intflags |= INTFLAG_INLINE_REGIONS;
+      l->DamageList = &popup->damage;
+      l->VisibleRegion = &popup->visible;
+      l->visibleshape = &popup->outline;
+    }
+  }
+  if (!l)
+    l = AllocMem(sizeof(struct IntLayer), MEMF_CLEAR | MEMF_PUBLIC);
   if (l)
   {
     IL(l)->shapehook = shapehook;
@@ -324,12 +338,15 @@ struct Layer *CreateLayerTagList(struct Layer_Info *li, struct BitMap *bm, LONG 
 #endif
     LockLayer(0, l);
     
-    if (NULL == (l->DamageList = NewRegion()))
-      goto failexit;
-    if (NULL == (l->VisibleRegion = NewRegion()))
-      goto failexit;
-    if (NULL == (l->visibleshape = NewRegion()))
-      goto failexit;
+    if (!(IL(l)->intflags & INTFLAG_INLINE_REGIONS))
+    {
+      if (NULL == (l->DamageList = NewRegion()))
+        goto failexit;
+      if (NULL == (l->VisibleRegion = NewRegion()))
+        goto failexit;
+      if (NULL == (l->visibleshape = NewRegion()))
+        goto failexit;
+    }
     /* what the layer hides from those behind: its visible shape, or nothing when blended */
     if (IS_TRANSLUCENT(l))
     {
@@ -435,9 +452,8 @@ struct Layer *CreateLayerTagList(struct Layer_Info *li, struct BitMap *bm, LONG 
     
     
     SetRegion(l->shape, l->visibleshape);
-    if (l->parent)
+    if (l->parent && !RectInsideRegion(&l->shape->bounds, l->parent->shape))
       AndRegionRegion(l->parent->shape, l->visibleshape);
-
 
     if (IS_VISIBLE(l))
     {
@@ -493,6 +509,7 @@ struct Layer *CreateLayerTagList(struct Layer_Info *li, struct BitMap *bm, LONG 
   return l;
   
 failexit:
+  DisposeRegion(shape);
   if (l)
   {
     if (IL(l)->inputshape)
@@ -504,13 +521,7 @@ failexit:
     }
     if (IL(l)->occludeshape && IL(l)->occludeshape != l->visibleshape)
       DisposeRegion(IL(l)->occludeshape);
-    if (l->VisibleRegion)
-      DisposeRegion(l->VisibleRegion);
-    if (l->DamageList)
-      DisposeRegion(l->DamageList);
-    if (l->visibleshape)
-      DisposeRegion(l->visibleshape);
-    FreeMem(l, sizeof(struct IntLayer));
+    _FreeLayerStorage(l, LayersBase);
   }
 
   return NULL;

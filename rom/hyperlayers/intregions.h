@@ -36,6 +36,14 @@ do                                   \
     (rect)->MaxY += _trdy;           \
 } while(0)
 
+/* A region's bounds alone do not rule out holes. */
+static inline BOOL RectInsideRegion(const struct Rectangle *rect, const struct Region *region)
+{
+    return region->RegionRectangle && !region->RegionRectangle->Next &&
+           rect->MinX >= region->bounds.MinX && rect->MaxX <= region->bounds.MaxX &&
+           rect->MinY >= region->bounds.MinY && rect->MaxY <= region->bounds.MaxY;
+}
+
 /* Empty a region: clear its bounds and its rectangle list */
 #define InitRegion(region)                \
 do                                        \

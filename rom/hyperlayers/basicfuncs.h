@@ -65,6 +65,7 @@ struct Layer * internal_WhichLayer(struct Layer * l, WORD x, WORD y);
 struct Layer *CreateLayerTagList(struct Layer_Info *li, struct BitMap *bm, LONG x0, LONG y0, 
 				 LONG x1, LONG y1, LONG flags, int priority, struct TagItem *tagList,
 				 struct LayersBase *LayersBase);
+void _FreeLayerStorage(struct Layer *l, struct LayersBase *LayersBase);
 void _FreeLayer(struct Layer * l, struct LayersBase *LayersBase);
 struct Layer *GetFirstFamilyMember(struct Layer *l);
 

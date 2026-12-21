@@ -54,6 +54,7 @@
     INTERNALS
 
     HISTORY
+        21-12-26    Skip redundant clipping for fully visible popups.
         21-12-26    Restore intact popup backing in one blit.
         21-12-26    Restore just the area uncovered by a frontmost popup.
         27-11-96    digulla automatically created from
@@ -88,7 +89,8 @@
       struct Layer *below;
       lparent = l->parent;
       RestorePopup(l, LayersBase);
-      AndRegionRegion(l->VisibleRegion, l->shape);
+      if (!RectInsideRegion(&l->shape->bounds, l->VisibleRegion))
+        AndRegionRegion(l->VisibleRegion, l->shape);
       for (below = l->back; below && !IS_EMPTYREGION(l->shape); below = below->back)
       {
         if (IS_VISIBLE(below) && DO_OVERLAP(&l->shape->bounds, &below->bounds))

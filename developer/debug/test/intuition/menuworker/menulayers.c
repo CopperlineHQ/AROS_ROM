@@ -89,6 +89,22 @@ int main(void)
           "restore fill across both popups");
     check(ReadPixel(app->rp, 125, 24) == 1, "honor application clipping");
 
+    /* The popup owns its damage and visibility regions until close.
+     * Moving it must expose the old contents and clip the resized image. */
+    first = popup(s, 22, 23);
+    if (!check(first != NULL, "open a movable popup"))
+        goto done;
+    SetRast(first->rp, 3);
+    check(MoveSizeLayer(first, 77, 45, -15, 5), "move and resize popup");
+    SetRast(first->rp, 2);
+    check(ReadPixel(&s->RastPort, 29, 30) == 1, "restore old popup position");
+    check(ReadPixel(&s->RastPort, 163, 112) == 2 &&
+          ReadPixel(&s->RastPort, 164, 112) == 1,
+          "resized popup ends at its new edge");
+    DeleteLayer(0, first);
+    first = NULL;
+    check(ReadPixel(&s->RastPort, 163, 112) == 1, "restore resized popup area");
+
     /* The popup spans two surfaces. Both must accept hidden drawing at
      * independent offsets, even if the nearer window closes first. */
     first = CreateUpfrontLayer(&s->LayerInfo, s->RastPort.BitMap,

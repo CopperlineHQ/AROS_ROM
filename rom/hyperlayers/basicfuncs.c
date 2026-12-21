@@ -377,11 +377,26 @@ void _FreeLayer(struct Layer * l, struct LayersBase *LayersBase)
     DisposeRegion(IL(l)->compshape);
   if (IL(l)->inputshape)
     DisposeRegion(IL(l)->inputshape);
-  DisposeRegion(l->DamageList);
-  DisposeRegion(l->VisibleRegion);
   DisposeRegion(l->shape);
-  DisposeRegion(l->visibleshape);
-  FreeMem(l, sizeof(struct IntLayer));
+  _FreeLayerStorage(l, LayersBase);
+}
+
+void _FreeLayerStorage(struct Layer *l, struct LayersBase *LayersBase)
+{
+  if (IL(l)->intflags & INTFLAG_INLINE_REGIONS)
+  {
+    ClearRegion(l->DamageList);
+    ClearRegion(l->VisibleRegion);
+    ClearRegion(l->visibleshape);
+    FreeMem(l, sizeof(struct PopupLayer));
+  }
+  else
+  {
+    if (l->DamageList) DisposeRegion(l->DamageList);
+    if (l->VisibleRegion) DisposeRegion(l->VisibleRegion);
+    if (l->visibleshape) DisposeRegion(l->visibleshape);
+    FreeMem(l, sizeof(struct IntLayer));
+  }
 }
 
 
