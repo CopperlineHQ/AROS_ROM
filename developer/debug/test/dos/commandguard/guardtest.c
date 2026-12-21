@@ -124,6 +124,14 @@ static void checkCarnage(CONST_STRPTR path)
     hold = largest > STACK_BYTES ? AllocMem(largest - STACK_BYTES, MEMF_CHIP) : NULL;
     check(hold && AvailMem(MEMF_CHIP | MEMF_LARGEST) < 480000,
           "constrain free Chip RAM for allocation failure");
+    /* Only call the public entry point when the replacement cannot fit.
+     * Exec reports the failed AllocMem through the process's IoErr. */
+    if (hold && AvailMem(MEMF_CHIP | MEMF_LARGEST) < 480000)
+    {
+        SetIoErr(0);
+        check(RunCommand(seg, STACK_BYTES, "\n", 1) == -1 && IoErr() == ERROR_NO_FREE_STORE,
+              "RunCommand reports insufficient memory for the replacement");
+    }
     stack = dos_AllocCommandStack(seg, STACK_BYTES);
     check(!stack && lastSegment(seg) == last &&
           *(ULONG *)(code + 0x24) == original,

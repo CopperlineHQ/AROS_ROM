@@ -47,6 +47,13 @@ AROS_UFH2(struct InputEvent *, LowLevelInputHandler,
             {
                 struct llKBInterrupt *kbInt;
 
+                /* IND_WRITEEVENT forwards the original event. Do not feed
+                 * our controller translations back into the keyboard APIs. */
+                if (LowLevelBase->ll_InputIO->io_Command == IND_WRITEEVENT &&
+                    LowLevelBase->ll_InputIO->io_Data == next_ie)
+                    break;
+
+
                 D(bug("[lowlevel] %s: IECLASS_RAWKEY\n", __func__));
                 if (!(next_ie->ie_Code & IECODE_UP_PREFIX))
                 {
