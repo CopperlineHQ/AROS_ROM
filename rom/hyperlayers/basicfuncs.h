@@ -113,7 +113,8 @@ struct ClipRect * _AllocClipRect(struct Layer * L, struct LayersBase *LayersBase
 void _FreeClipRect(struct ClipRect * CR, struct Layer * L, struct LayersBase *LayersBase);
 void _FreeClipRectListBM(struct Layer * L, struct ClipRect * CR, struct LayersBase *LayersBase);
 
-void FreeCRBitMap(struct ClipRect *   cr);
+void RestorePopup(struct Layer *l, struct LayersBase *LayersBase);
+void FreeCRBitMap(struct ClipRect *cr, struct LayersBase *LayersBase);
 
 void * AllocLayerStruct(ULONG                Size,
                         ULONG                Flags,

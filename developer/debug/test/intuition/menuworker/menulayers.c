@@ -89,6 +89,35 @@ int main(void)
           "restore fill across both popups");
     check(ReadPixel(app->rp, 125, 24) == 1, "honor application clipping");
 
+    /* The popup spans two surfaces. Both must accept hidden drawing at
+     * independent offsets, even if the nearer window closes first. */
+    first = CreateUpfrontLayer(&s->LayerInfo, s->RastPort.BitMap,
+                                32, 24, 96, 95, LAYERSMART, NULL);
+    if (!check(first != NULL, "open a second window"))
+        goto done;
+    SetRast(first->rp, 2);
+    second = popup(s, 75, 43);
+    if (!check(second != NULL, "cover both windows"))
+        goto done;
+    SetRast(second->rp, 3);
+    SetAPen(first->rp, 1);
+    WritePixel(first->rp, 50, 27);
+    SetAPen(app->rp, 2);
+    WritePixel(app->rp, 112, 31);
+    check(ReadPixel(first->rp, 50, 27) == 1 && ReadPixel(app->rp, 112, 31) == 2,
+          "each window can read its own hidden pixels");
+    check(ReadPixel(&s->RastPort, 82, 51) == 3 && ReadPixel(&s->RastPort, 121, 51) == 3,
+          "neither drawing overwrites the popup");
+    DeleteLayer(0, first);
+    first = NULL;
+    check(ReadPixel(&s->RastPort, 121, 51) == 3, "popup survives closing covered window");
+    DeleteLayer(0, second);
+    second = NULL;
+    check(ReadPixel(&s->RastPort, 121, 51) == 2, "surviving window retains its update");
+    BeginUpdate(app);
+    EndUpdate(app, TRUE);
+    app->Flags &= ~LAYERREFRESH;
+
     /* The ordinary window has no saved pixels behind it. A popup
      * touching its edge must still back up the adjacent visible pixels. */
     first = CreateUpfrontLayer(&s->LayerInfo, s->RastPort.BitMap,

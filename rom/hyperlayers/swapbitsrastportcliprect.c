@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2007, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc:
 */
@@ -7,6 +7,7 @@
 #include <proto/layers.h>
 #include <proto/graphics.h>
 #include "layers_intern.h"
+#include "basicfuncs.h"
 
 /*****************************************************************************
 
@@ -38,6 +39,7 @@
     INTERNALS
 
     HISTORY
+        21-12-26    Release shared popup backing on exchange.
 
 *****************************************************************************/
 {
@@ -54,6 +56,7 @@
                       GetBitMapAttr(cr->BitMap, BMA_DEPTH),
                       0,
                       rp->BitMap);
+  if (!NewBM) return;
   /*
      Save the displayed bitmap area to the new BitMap
    */
@@ -92,8 +95,7 @@
      Free the 'old' BitMap of the ClipRect and hang the new BitMap into
      the ClipRect structure.
    */
-  if (!(cr->Flags & CR_SHAREDBITMAP))
-    FreeBitMap(cr->BitMap);
+  FreeCRBitMap(cr, LayersBase);
   cr->BitMap = NewBM;
   CR_SETBMOFF(cr, ALIGN_OFFSET(cr->bounds.MinX), 0);
   cr->Flags &= ~CR_SHAREDBITMAP;

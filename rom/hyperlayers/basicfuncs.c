@@ -212,6 +212,128 @@ void _CallLayerHook(struct Hook * h,
 /*                                 LAYER                                   */
 /***************************************************************************/
 
+/* A popup can cover several windows and many ClipRects. Save the
+ * rectangle once. Each covered piece owns a reference so windows can
+ * still be moved, closed or redrawn before the popup goes away. */
+#define CR_POPUP_STORE 8
+struct PopupStore
+{
+  struct BitMap bitmap;
+  struct SignalSemaphore lock;
+  ULONG refs;
+  UWORD words;
+  BOOL restored;
+};
+
+static struct PopupStore *savePopup(struct Layer *l, struct Region *hide,
+                                    struct LayersBase *LayersBase)
+{
+  struct BitMap *bm = l->rp->BitMap;
+  const struct Rectangle *r = &hide->bounds;
+  struct PopupStore *store;
+  ULONG width, height, plane, bytes;
+  unsigned i;
+
+  if (IL(l)->popupStore || l->front || !l->parent || !IS_ROOTLAYER(l->parent) ||
+      hide != l->visibleshape || !hide->RegionRectangle || hide->RegionRectangle->Next ||
+      !(bm->Flags & BMF_STANDARD) || !bm->Depth || bm->Depth > 8 ||
+      r->MinX < 0 || r->MinY < 0 || r->MaxX >= GetBitMapAttr(bm, BMA_WIDTH) ||
+      r->MaxY >= bm->Rows)
+    return NULL;
+
+  width = r->MaxX - r->MinX + 1 + ALIGN_OFFSET(r->MinX);
+  height = r->MaxY - r->MinY + 1;
+  plane = RASSIZE(width, height);
+  if (plane > (65535UL * 2 - sizeof(*store)) / bm->Depth)
+    return NULL;
+  bytes = sizeof(*store) + plane * bm->Depth;
+  /* One word per row lets AllocRaster and FreeRaster use identical
+   * dimensions for both the header and the word-aligned plane data. */
+  store = (struct PopupStore *)AllocRaster(16, bytes / 2);
+  if (!store) return NULL;
+  store->words = bytes / 2;
+  store->refs = 1;
+  store->bitmap = (struct BitMap){0};
+  store->restored = FALSE;
+  InitSemaphore(&store->lock);
+  InitBitMap(&store->bitmap, bm->Depth, width, height);
+  for (i = 0; i < bm->Depth; ++i)
+    store->bitmap.Planes[i] = (UBYTE *)(store + 1) + i * plane;
+  /* Mixed driver/planar blits can report the full plane mask count
+   * even when a shallower bitmap is being copied. */
+  if (BltBitMap(bm, r->MinX, r->MinY, &store->bitmap, ALIGN_OFFSET(r->MinX), 0,
+                r->MaxX - r->MinX + 1, height, 0xc0, 0xff, NULL) < bm->Depth)
+  {
+    WaitBlit();
+    FreeRaster((PLANEPTR)store, 16, store->words);
+    return NULL;
+  }
+  return store;
+}
+
+static void releasePopup(struct PopupStore *store, struct LayersBase *LayersBase)
+{
+  /* _FreeLayer can release its ClipRects after dropping the screen lock. */
+  ULONG refs;
+  ObtainSemaphore(&store->lock);
+  refs = --store->refs;
+  ReleaseSemaphore(&store->lock);
+  if (!refs)
+  {
+    WaitBlit();
+    FreeRaster((PLANEPTR)store, 16, store->words);
+  }
+}
+
+/* A popup at the front can uncover all its saved pixels at once if
+ * the original views still tile the rectangle. Check the live lists:
+ * a layer might have moved or been deleted while the menu was open. */
+void RestorePopup(struct Layer *l, struct LayersBase *LayersBase)
+{
+  const struct Rectangle *r = &l->bounds;
+  struct Layer *below;
+  struct PopupStore *store = IL(l)->popupStore;
+  ULONG area = 0;
+
+  if (!store) return;
+  for (below = l->back; below && below != l->parent; below = below->back)
+  {
+    struct ClipRect *cr;
+    for (cr = below->ClipRect; cr; cr = cr->Next)
+    {
+      if (!(cr->Flags & CR_POPUP_STORE) || cr->BitMap != &store->bitmap)
+        continue;
+      if (cr->bounds.MinX < r->MinX ||
+          cr->bounds.MaxX > r->MaxX || cr->bounds.MinY < r->MinY ||
+          cr->bounds.MaxY > r->MaxY ||
+          CR_BMOFFX(cr) != cr->bounds.MinX - r->MinX + ALIGN_OFFSET(r->MinX) ||
+          CR_BMOFFY(cr) != cr->bounds.MinY - r->MinY)
+        return;
+      area += RECTAREA(&cr->bounds);
+    }
+  }
+  if (area == RECTAREA(r))
+  {
+    store->restored =
+        BltBitMap(&store->bitmap, ALIGN_OFFSET(r->MinX), 0, l->rp->BitMap,
+                  r->MinX, r->MinY, l->Width, l->Height, 0xc0, 0xff, NULL)
+        >= store->bitmap.Depth;
+  }
+}
+
+void FreeCRBitMap(struct ClipRect *cr, struct LayersBase *LayersBase)
+{
+  if (cr->BitMap && !(cr->Flags & CR_SHAREDBITMAP))
+  {
+    if (cr->Flags & CR_POPUP_STORE)
+      releasePopup((struct PopupStore *)cr->BitMap, LayersBase);
+    else
+      FreeBitMap(cr->BitMap);
+  }
+  cr->BitMap = NULL;
+  cr->Flags &= ~(CR_POPUP_STORE | CR_SHAREDBITMAP);
+}
+
 /*
  * Free a layer and all its associated structures
  */
@@ -221,8 +343,7 @@ void _FreeLayer(struct Layer * l, struct LayersBase *LayersBase)
   
   while (cr)
   {
-    if (cr->BitMap && !(cr->Flags & CR_SHAREDBITMAP))
-      FreeBitMap(cr->BitMap);
+    FreeCRBitMap(cr, LayersBase);
     _cr = cr->Next;
 
     FreePooled(LayersBase->lb_ClipRectPool, cr, sizeof(struct ClipRect));
@@ -243,6 +364,8 @@ void _FreeLayer(struct Layer * l, struct LayersBase *LayersBase)
     cr = _cr;
   }
 
+  if (IL(l)->popupStore)
+    releasePopup(IL(l)->popupStore, LayersBase);
   if (IL(l)->surface)
   {
     _AccountSurface(l, 0, LayersBase);
@@ -443,12 +566,8 @@ void _FreeClipRectListBM(struct Layer * L,
   
   while (TRUE)
   {
-    if (NULL != _CR->BitMap && TRUE == isSmart)
-    {
-      if (!(_CR->Flags & CR_SHAREDBITMAP))
-        FreeBitMap(_CR->BitMap);
-      _CR->BitMap = NULL;
-    }
+    if (isSmart || (_CR->Flags & CR_POPUP_STORE))
+      FreeCRBitMap(_CR, LayersBase);
     if (NULL != _CR->Next)
     {
       L->SuperSaveClipRectCounter++;
@@ -1542,8 +1661,7 @@ kprintf("\t\t%s: Show cliprect: %d/%d-%d/%d; blitting to %d/%d _cr->lobs: %d\n",
     if (TRUE == freelist)
     {
       _cr = oldcr->Next;
-      if (oldcr->BitMap && !(oldcr->Flags & CR_SHAREDBITMAP))
-        FreeBitMap(oldcr->BitMap);
+      FreeCRBitMap(oldcr, LayersBase);
       _FreeClipRect(oldcr, l, LayersBase);
       oldcr = _cr;
     }
@@ -1609,7 +1727,8 @@ kprintf("\t\t%s: Show cliprect: %d/%d-%d/%d; blitting to %d/%d _cr->lobs: %d\n",
  * windows and can merge a simple-refresh hole with a saved menu area.
  * Build the replacement list before transferring any ownership. */
 static BOOL popupClipRects(struct Layer *l, struct Region *visible,
-                            struct Region *hide, struct LayersBase *LayersBase)
+                            struct Region *hide, struct PopupStore *store,
+                            struct LayersBase *LayersBase)
 {
   struct ClipRect *cr, *next, *fresh = NULL, *kept = NULL;
   struct RegionRectangle *rr;
@@ -1620,12 +1739,16 @@ static BOOL popupClipRects(struct Layer *l, struct Region *visible,
       (hide && (!hide->RegionRectangle || hide->RegionRectangle->Next)))
     return FALSE;
 
+  if (!l->visibleshape->RegionRectangle || l->visibleshape->RegionRectangle->Next)
+    return FALSE;
   for (rr = visible->RegionRectangle; rr; rr = rr->Next)
   {
+    struct Rectangle bounds = rr->bounds, part;
+    _TranslateRect(&bounds, visible->bounds.MinX, visible->bounds.MinY);
+    if (!AndRectRect(&bounds, &l->visibleshape->bounds, &part)) continue;
     cr = _AllocClipRect(l, LayersBase);
     if (!cr) goto fallback;
-    cr->bounds = rr->bounds;
-    _TranslateRect(&cr->bounds, visible->bounds.MinX, visible->bounds.MinY);
+    cr->bounds = part;
     cr->Next = fresh;
     fresh = cr;
   }
@@ -1643,7 +1766,15 @@ static BOOL popupClipRects(struct Layer *l, struct Region *visible,
       saved->lobs = (struct Layer *)(IPTR)TRUE;
       saved->Next = fresh;
       fresh = saved;
-      if (!allocClipBitmap(saved, l->rp->BitMap, 0, TRUE, LayersBase))
+      if (store)
+      {
+        saved->BitMap = &store->bitmap;
+        saved->Flags |= CR_POPUP_STORE;
+        CR_SETBMOFF(saved, part.MinX - hide->bounds.MinX + ALIGN_OFFSET(hide->bounds.MinX),
+                    part.MinY - hide->bounds.MinY);
+        ++store->refs;
+      }
+      else if (!allocClipBitmap(saved, l->rp->BitMap, 0, TRUE, LayersBase))
         goto fallback;
     }
     else if (!hide && cr->lobs)
@@ -1677,11 +1808,12 @@ static BOOL popupClipRects(struct Layer *l, struct Region *visible,
           break;
       if (v)
       {
-        BltBitMap(cr->BitMap, CR_BMOFFX(cr), CR_BMOFFY(cr),
-                  l->rp->BitMap, cr->bounds.MinX, cr->bounds.MinY,
-                  cr->bounds.MaxX - cr->bounds.MinX + 1,
-                  cr->bounds.MaxY - cr->bounds.MinY + 1, 0xc0, 0xff, NULL);
-        if (!(cr->Flags & CR_SHAREDBITMAP)) FreeBitMap(cr->BitMap);
+        if (!(cr->Flags & CR_POPUP_STORE) || !((struct PopupStore *)cr->BitMap)->restored)
+          BltBitMap(cr->BitMap, CR_BMOFFX(cr), CR_BMOFFY(cr),
+                    l->rp->BitMap, cr->bounds.MinX, cr->bounds.MinY,
+                    cr->bounds.MaxX - cr->bounds.MinX + 1,
+                    cr->bounds.MaxY - cr->bounds.MinY + 1, 0xc0, 0xff, NULL);
+        FreeCRBitMap(cr, LayersBase);
         _FreeClipRect(cr, l, LayersBase);
         continue;
       }
@@ -1694,7 +1826,7 @@ static BOOL popupClipRects(struct Layer *l, struct Region *visible,
   {
     cr = fresh;
     fresh = cr->Next;
-    if (cr->lobs)
+    if (cr->lobs && !(cr->Flags & CR_POPUP_STORE))
       BltBitMap(l->rp->BitMap, cr->bounds.MinX, cr->bounds.MinY,
                 cr->BitMap, CR_BMOFFX(cr), CR_BMOFFY(cr),
                 cr->bounds.MaxX - cr->bounds.MinX + 1,
@@ -1711,7 +1843,7 @@ fallback:
   {
     cr = fresh;
     fresh = cr->Next;
-    if (cr->BitMap) FreeBitMap(cr->BitMap);
+    FreeCRBitMap(cr, LayersBase);
     _FreeClipRect(cr, l, LayersBase);
   }
   return FALSE;
@@ -1726,11 +1858,9 @@ fallback:
  *
  * This function MUST not manipulate hide_region!!!!
  */
-int _BackupPartsOfLayer(struct Layer * l,
-                        struct Region * hide_region,
-                        int dx,
-                        int backupsimplerefresh,
-                        struct LayersBase * LayersBase)
+static int backupParts(struct Layer *l, struct Region *hide_region, int dx,
+                       int backupsimplerefresh, struct PopupStore *store,
+                       struct LayersBase *LayersBase)
 {
   struct ClipRect * newcr;
   struct Region *r, * clipregion;
@@ -1745,6 +1875,10 @@ int _BackupPartsOfLayer(struct Layer * l,
 
   ClearRegionRegion(hide_region,l->VisibleRegion);
 
+  if (!clipregion && !dx && !backupsimplerefresh &&
+      popupClipRects(l, l->VisibleRegion, hide_region, store, LayersBase))
+    return TRUE;
+
   if (IS_COMPOSITED(l))
   {
     /* nothing to copy: the layer lives in its surface, the display composes it */
@@ -1754,12 +1888,6 @@ int _BackupPartsOfLayer(struct Layer * l,
   else
     r = AndRegionRegionND(l->visibleshape, l->VisibleRegion);
   
-  if (r && !clipregion && !dx && !backupsimplerefresh &&
-      popupClipRects(l, r, hide_region, LayersBase))
-  {
-    DisposeRegion(r);
-    return TRUE;
-  }
   if (r)
   {
      newcr = _CreateClipRectsFromRegion(r,l,FALSE,NULL,dx,NULL,LayersBase);
@@ -1790,6 +1918,71 @@ int _BackupPartsOfLayer(struct Layer * l,
     _InternalInstallClipRegion(l, clipregion, dx, LayersBase);
 
   return TRUE;
+}
+
+int _BackupPartsOfLayer(struct Layer *l, struct Region *hide_region, int dx,
+                        int backupsimplerefresh, struct LayersBase *LayersBase)
+{
+  return backupParts(l, hide_region, dx, backupsimplerefresh, NULL, LayersBase);
+}
+
+/* When an ordinary window closes behind a popup, the new hidden area
+ * can contain both unsaved simple-refresh pixels and valid popup data.
+ * Split it along the old boundaries, so only the holes request refresh. */
+static void preservePopupPixels(struct Layer *l, struct ClipRect **list,
+                                struct LayersBase *LayersBase)
+{
+  struct ClipRect *old, *dst;
+
+  if (!IS_SIMPLEREFRESH(l)) return;
+  for (old = l->ClipRect; old; old = old->Next)
+    if (old->lobs && old->BitMap) break;
+  if (!old) return;
+
+  while ((dst = *list))
+  {
+    struct ClipRect *parts = NULL;
+    if (dst->lobs && !dst->BitMap)
+    {
+      for (old = l->ClipRect; old; old = old->Next)
+      {
+        struct Rectangle rect;
+        struct ClipRect *part;
+        if (!old->lobs || !AndRectRect(&dst->bounds, &old->bounds, &rect))
+          continue;
+        part = _AllocClipRect(l, LayersBase);
+        if (!part) break;
+        part->bounds = rect;
+        part->lobs = (struct Layer *)(IPTR)TRUE;
+        part->Next = parts;
+        parts = part;
+        if (old->BitMap)
+          allocClipBitmap(part, l->rp->BitMap, 0, TRUE, LayersBase);
+      }
+      if (!old && parts)
+      {
+        *list = dst->Next;
+        _FreeClipRect(dst, l, LayersBase);
+        while (parts)
+        {
+          struct ClipRect *part = parts;
+          parts = part->Next;
+          part->Next = *list;
+          *list = part;
+          list = &part->Next;
+        }
+        continue;
+      }
+      while (parts)
+      {
+        struct ClipRect *part = parts;
+        parts = part->Next;
+        FreeCRBitMap(part, LayersBase);
+        _FreeClipRect(part, l, LayersBase);
+      }
+    }
+    list = &dst->Next;
+  }
 }
 
 /*
@@ -1825,6 +2018,9 @@ int _ShowPartsOfLayer(struct Layer * l,
 
   OrRegionRegion(show_region,l->VisibleRegion);
 
+  if (!clipregion && popupClipRects(l, l->VisibleRegion, NULL, NULL, LayersBase))
+    return TRUE;
+
   if (IS_COMPOSITED(l))
   {
     _SetCompositedClipRects(l, LayersBase);
@@ -1832,15 +2028,11 @@ int _ShowPartsOfLayer(struct Layer * l,
   }
   else
     r = AndRegionRegionND(l->visibleshape, l->VisibleRegion);
-  if (r && !clipregion && popupClipRects(l, r, NULL, LayersBase))
-  {
-    DisposeRegion(r);
-    return TRUE;
-  }
   if (r != NULL)
   {
       newcr = _CreateClipRectsFromRegion(r,l,FALSE,NULL,0,NULL,LayersBase);
       DisposeRegion(r);
+      preservePopupPixels(l, &newcr, LayersBase);
       _CopyClipRectsToClipRects(l,
                                 l->ClipRect /* source */,
                                 newcr /* destination */,
@@ -1886,6 +2078,9 @@ void _HideLayersBehind(struct Layer *l, struct Region *hide, struct Rectangle *o
   struct Layer * lparent = l->parent;
   struct Layer * _l = l->back;
 
+  struct PopupStore *store = (IL(l)->intflags & INTFLAG_BACKUP_SIMPLE) ?
+      savePopup(l, hide, LayersBase) : NULL;
+
   while (1)
   {
     if (IS_VISIBLE(_l) && !IS_TRANSLUCENT(l) && DO_OVERLAP(ovl, &_l->shape->bounds) &&
@@ -1893,7 +2088,8 @@ void _HideLayersBehind(struct Layer *l, struct Region *hide, struct Rectangle *o
     {
       if (IL(l)->intflags & INTFLAG_BACKUP_SIMPLE)
         IL(_l)->intflags |= INTFLAG_SAVE_COVERED;
-      _BackupPartsOfLayer(_l, hide, 0, FALSE, LayersBase);
+      backupParts(_l, hide, 0, FALSE,
+                  _l->rp->BitMap == l->rp->BitMap ? store : NULL, LayersBase);
       IL(_l)->intflags &= ~INTFLAG_SAVE_COVERED;
     }
     else
@@ -1907,6 +2103,13 @@ void _HideLayersBehind(struct Layer *l, struct Region *hide, struct Rectangle *o
         lparent = lparent->parent;
     }
     _l = _l->back;
+  }
+  if (store)
+  {
+    if (store->refs > 1)
+      IL(l)->popupStore = store;
+    else
+      releasePopup(store, LayersBase);
   }
 }
 

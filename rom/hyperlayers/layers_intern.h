@@ -83,6 +83,9 @@ struct IntLayer
     ULONG	    alphaformat;	/* cybergraphics PIXFMT_#? of an alpha surface (for reallocation) */
     ULONG	    surfbytes;	/* bytes of the surface counted in lie_SurfaceBytes (composited only) */
 
+    /* The popup and all covered ClipRects have independent lifetimes. */
+    struct PopupStore *popupStore;
+
     /* LA_InputShape: own copy, layer relative; NULL: input where it is seen */
     struct Region  *inputshape;
 };
