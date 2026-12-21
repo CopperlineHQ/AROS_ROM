@@ -1100,6 +1100,8 @@ extern void AddScreenViewPort(struct Screen *screen, struct IntuitionBase *Intui
 extern void RemoveScreenViewPort(struct Screen *screen, struct IntuitionBase *IntuitionBase);
 extern void BuildScreenViewPorts(struct IntuitionBase *IntuitionBase);
 extern BOOL RefreshFocusFrame(struct Window *window, struct IntuitionBase *IntuitionBase);
+extern BOOL DrawMenuText(struct RastPort *rp, CONST_STRPTR text, WORD len,
+                  WORD x, WORD y, UBYTE pen, struct IntuitionBase *IntuitionBase);
 extern BOOL UseLayerMenus(struct Screen *screen);
 extern void InitDefaultPreferences(struct Preferences *prefs);
 extern ULONG FindLegacyScreenMode(const struct NewScreen *screen,

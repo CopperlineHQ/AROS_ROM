@@ -61,6 +61,63 @@ BOOL UseLayerMenus(struct Screen *screen)
     return bm && (bm->Flags & BMF_STANDARD);
 }
 
+/* The private menu bitmap is not layered. Stamp aligned, fixed-width
+ * glyphs straight into its two planes instead of allocating and blitting
+ * a temporary template for every label and shortcut. */
+BOOL DrawMenuText(struct RastPort *rp, CONST_STRPTR text, WORD len,
+                  WORD x, WORD y, UBYTE pen, struct IntuitionBase *IntuitionBase)
+{
+    struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
+    struct BitMap *bm = rp->BitMap;
+    struct TextFont *font = rp->Font;
+    UWORD shift = x & 7;
+    ULONG offset;
+    WORD i;
+
+    if (rp->Layer || !bm || !(bm->Flags & BMF_STANDARD) ||
+        (bm->Flags & BMF_INTERLEAVED) || bm->Depth != 2 || rp->Mask != 0xff ||
+        !font || !font->tf_CharData || !font->tf_CharLoc || font->tf_XSize != 8 || font->tf_YSize != 8 ||
+        font->tf_CharKern || font->tf_CharSpace || rp->TxSpacing ||
+        rp->AlgoStyle || (font->tf_Style & FSF_COLORFONT) ||
+        len <= 0 || x < 0 || y < 0 || y + 8 > bm->Rows ||
+        x + 8 * len > bm->BytesPerRow * 8 || pen > 3)
+        return FALSE;
+    for (i = 0; i < len; ++i) {
+        UBYTE ch = text[i];
+        ULONG loc;
+        if (ch < font->tf_LoChar || ch > font->tf_HiChar)
+            return FALSE;
+        loc = ((ULONG *)font->tf_CharLoc)[ch - font->tf_LoChar];
+        if ((loc & 0xffff) != 8 || ((loc >> 16) & 7))
+            return FALSE;
+    }
+
+    offset = (ULONG)y * bm->BytesPerRow + (x >> 3);
+    WaitBlit();
+    for (i = 0; i < len; ++i, ++offset) {
+        ULONG loc = ((ULONG *)font->tf_CharLoc)[(UBYTE)text[i] - font->tf_LoChar];
+        UBYTE *glyph = (UBYTE *)font->tf_CharData + (loc >> 19);
+        UBYTE *a = bm->Planes[0] + offset;
+        UBYTE *b = bm->Planes[1] + offset;
+        WORD row;
+        for (row = 0; row < 8; ++row) {
+            UBYTE bits = *glyph >> shift;
+            if (pen & 1) a[0] |= bits; else a[0] &= ~bits;
+            if (pen & 2) b[0] |= bits; else b[0] &= ~bits;
+            if (shift) {
+                bits = *glyph << (8 - shift);
+                if (pen & 1) a[1] |= bits; else a[1] &= ~bits;
+                if (pen & 2) b[1] |= bits; else b[1] &= ~bits;
+            }
+            glyph += font->tf_Modulo;
+            a += bm->BytesPerRow;
+            b += bm->BytesPerRow;
+        }
+    }
+    Move(rp, x + 8 * len, y + rp->TxBaseline);
+    return TRUE;
+}
+
 struct FocusHook
 {
     struct Hook hook;

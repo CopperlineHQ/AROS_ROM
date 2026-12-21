@@ -235,6 +235,7 @@ BOOL InitDefaultMenuHandler(struct IntuitionBase *IntuitionBase)
 
     task = NewCreateTask(TASKTAG_NAME, "Intuition menu handler",
                  TASKTAG_PC  , DefaultMenuHandler,
+                 TASKTAG_PRI , MENUTASK_PRIORITY,
 #ifdef __mc68000
                  /*
                   * Menu rendering peaks well under 1 KB of stack on
@@ -350,9 +351,11 @@ static void HandleMouseMove(struct MenuHandlerData *mhd, struct IntuitionBase *I
 
                 if (mhd->activemenunum != -1)
                 {
-                    HighlightMenuTitle(mhd->activemenu, mhd, IntuitionBase);
+                    /* Expose the entire title before inverting it. The
+                     * classic popup overlaps the bar by one row. */
                     KillSubMenuWin(mhd, IntuitionBase);
                     KillMenuWin(mhd, IntuitionBase);
+                    HighlightMenuTitle(mhd->activemenu, mhd, IntuitionBase);
                 }
 
                 mhd->activemenunum = new_activemenunum;
@@ -927,9 +930,29 @@ static void PaintMenuSurface(struct Window *win, struct MenuHandlerData *mhd,
 
     if (mhd->layerMenus)
     {
+        /* One short-lived raster for all planes, with the original
+         * separate-plane allocation as a low-memory fallback. */
+        struct BitMap bitmap = {0};
+        UWORD depth = GetBitMapAttr(target->BitMap, BMA_DEPTH);
+        ULONG width = (win->Width + 15) & ~15UL;
+        ULONG rows = win->Height * depth;
+        PLANEPTR data = NULL;
+
         InitRastPort(&rp);
-        rp.BitMap = AllocBitMap(win->Width, win->Height,
-            GetBitMapAttr(target->BitMap, BMA_DEPTH), BMF_CLEAR, NULL);
+        if (depth && depth <= 8 && rows <= 65535)
+            data = AllocRaster(width, rows);
+        if (data)
+        {
+            ULONG stride = (width >> 3) * win->Height;
+            UWORD i;
+            InitBitMap(&bitmap, depth, width, win->Height);
+            BltClear(data, stride * depth, 1);
+            for (i = 0; i < depth; ++i)
+                bitmap.Planes[i] = data + stride * i;
+            rp.BitMap = &bitmap;
+        }
+        else
+            rp.BitMap = AllocBitMap(win->Width, win->Height, depth, BMF_CLEAR, NULL);
         if (rp.BitMap)
         {
             win->RPort = &rp;
@@ -939,7 +962,10 @@ static void PaintMenuSurface(struct Window *win, struct MenuHandlerData *mhd,
             BltBitMapRastPort(rp.BitMap, 0, 0, target, 0, 0,
                               win->Width, win->Height, 0xc0);
             WaitBlit();
-            FreeBitMap(rp.BitMap);
+            if (data)
+                FreeRaster(data, width, rows);
+            else
+                FreeBitMap(rp.BitMap);
             return;
         }
     }
@@ -1207,8 +1233,11 @@ static void RenderMenuTitle(struct Menu *menu, struct MenuHandlerData *mhd,
                 SetAPen(rp, mhd->dri->dri_Pens[(menu->Flags & HIGHITEM) ? FILLTEXTPEN : TEXTPEN]);
             }
 
-            Move(rp, x, y + rp->TxBaseline);
-            Text(rp, menu->MenuName, len);
+            if (!DrawMenuText(rp, menu->MenuName, len, x, y, rp->FgPen, IntuitionBase))
+            {
+                Move(rp, x, y + rp->TxBaseline);
+                Text(rp, menu->MenuName, len);
+            }
         }
 
         if (MENUS_UNDERMOUSE(IntuitionBase))
@@ -1524,7 +1553,12 @@ static void PrintMenuItemText(struct MenuItem *item, struct IntuiText *it, struc
         it->FrontPen = mhd->dri->dri_Pens[pen];
         it->DrawMode = JAM1;
     }
-    PrintIText(rp, it, offx + item->LeftEdge, offy + item->TopEdge);
+    if (!mhd->layerMenus || it->ITextFont || it->NextText || !it->IText ||
+        it->DrawMode != JAM1 ||
+        !DrawMenuText(rp, it->IText, strlen(it->IText),
+                      offx + item->LeftEdge + it->LeftEdge,
+                      offy + item->TopEdge + it->TopEdge, it->FrontPen, IntuitionBase))
+        PrintIText(rp, it, offx + item->LeftEdge, offy + item->TopEdge);
 
     if (item->SubItem)
     {
@@ -1788,9 +1822,12 @@ static void RenderAmigaKey(struct MenuItem *item, WORD itemtype, struct MenuHand
             SetAPen(rp, mhd->dri->dri_Pens[(item->Flags & HIGHITEM) ? FILLTEXTPEN : TEXTPEN]);
         }
         
-        Move(rp, x1, item->TopEdge + offy + (item->Height - rp->TxHeight) / 2 +
-             rp->TxBaseline);
-        Text(rp, &item->Command, 1);
+        y1 = item->TopEdge + offy + (item->Height - rp->TxHeight) / 2;
+        if (!DrawMenuText(rp, &item->Command, 1, x1, y1, rp->FgPen, IntuitionBase))
+        {
+            Move(rp, x1, y1 + rp->TxBaseline);
+            Text(rp, &item->Command, 1);
+        }
 
         if (newfont)
         {
@@ -1944,9 +1981,16 @@ static WORD CalcMaxCommKeyWidth(struct Window *win, struct MenuHandlerData *mhd,
     struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
     struct TextExtent te;
     WORD maxwidth;
+    struct TextFont *base = mhd->dri->dri_Font;
 
-    FontExtent(mhd->dri->dri_Font, &te);
-    maxwidth = te.te_Width;
+    /* With no kerning or advance table every character has this width. */
+    if (!base->tf_CharKern && !base->tf_CharSpace && !(base->tf_Flags & FPF_REVPATH))
+        maxwidth = base->tf_XSize;
+    else
+    {
+        FontExtent(base, &te);
+        maxwidth = te.te_Width;
+    }
     
     if (win)
     {

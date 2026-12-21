@@ -151,6 +151,28 @@ int main(void)
         }
         check(gap && ink, "selected menu title leaves space below the descender");
     }
+    /* Compare an unaligned label crossing two word boundaries with
+     * the same string rendered by graphics.library next to the popup. */
+    {
+        struct Screen *s = window->WScreen;
+        struct RastPort *rp = window->RPort;
+        WORD x = s->BarHBorder + menu.LeftEdge;
+        WORD y = s->BarHeight + 1 - menu.JazzY;
+        WORD col, row;
+        BOOL match = TRUE;
+
+        SetABPenDrMd(rp, text.FrontPen, ReadPixel(&s->RastPort, x - 1, y), JAM2);
+        Move(rp, 128, 40 + rp->TxBaseline);
+        Text(rp, "Item", 4);
+        for (row = 0; row < rp->TxHeight && match; ++row)
+            for (col = 0; col < 4 * rp->TxWidth; ++col)
+                if (ReadPixel(&s->RastPort, x + col, y + row) !=
+                    ReadPixel(rp, 128 + col, 40 + row)) {
+                    match = FALSE;
+                    break;
+                }
+        check(match, "menu item matches ordinary text across word boundaries");
+    }
     check(ReadPixel(&window->WScreen->RastPort, 54, 22) != 1,
           "item obscures the mark");
     SetAPen(window->RPort, 2);

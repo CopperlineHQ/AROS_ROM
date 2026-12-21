@@ -39,6 +39,12 @@ BOOL RefreshFocusFrame(struct Window *window, struct IntuitionBase *IntuitionBas
     return FALSE;
 }
 
+BOOL DrawMenuText(struct RastPort *rp, CONST_STRPTR text, WORD len,
+                  WORD x, WORD y, UBYTE pen, struct IntuitionBase *IntuitionBase)
+{
+    return FALSE;
+}
+
 BOOL UseLayerMenus(struct Screen *screen)
 {
     return FALSE;
