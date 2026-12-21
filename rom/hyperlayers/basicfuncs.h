@@ -185,6 +185,8 @@ struct Layer *_ShowLayersBehind(struct Layer *l, struct Region *r, struct Region
                                 struct Rectangle *ovl1, struct Rectangle *ovl2, int visshape,
                                 struct LayersBase *LayersBase);
 
+BOOL _MoveFrontLayer(struct Layer *l, struct Region *dest, struct LayersBase *LayersBase);
+void _RevealBehind(struct Layer *l, struct Region *exposed, struct LayersBase *LayersBase);
 void _HideLayersBehind(struct Layer *l, struct Region *hide, struct Rectangle *ovl, struct LayersBase *LayersBase);
 
 

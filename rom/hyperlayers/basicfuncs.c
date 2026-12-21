@@ -2088,20 +2088,21 @@ static BOOL touchesVisible(const struct Region *region, const struct Rectangle *
  * (only where 'ovl' overlaps their shape) or just take it out of their
  * VisibleRegion.
  */
-void _HideLayersBehind(struct Layer *l, struct Region *hide, struct Rectangle *ovl, struct LayersBase *LayersBase)
+static void hideLayersBehind(struct Layer *l, struct Region *hide, struct Rectangle *ovl,
+                             BOOL moving, struct LayersBase *LayersBase)
 {
   struct Layer * lparent = l->parent;
   struct Layer * _l = l->back;
 
-  struct PopupStore *store = (IL(l)->intflags & INTFLAG_BACKUP_SIMPLE) ?
-      savePopup(l, hide, LayersBase) : NULL;
+  BOOL popup = (IL(l)->intflags & INTFLAG_BACKUP_SIMPLE) != 0;
+  struct PopupStore *store = popup ? savePopup(l, hide, LayersBase) : NULL;
 
   while (1)
   {
     if (IS_VISIBLE(_l) && !IS_TRANSLUCENT(l) && DO_OVERLAP(ovl, &_l->shape->bounds) &&
-        (!(IL(l)->intflags & INTFLAG_BACKUP_SIMPLE) || touchesVisible(_l->VisibleRegion, ovl)))
+        ((!moving && !popup) || touchesVisible(_l->VisibleRegion, ovl)))
     {
-      if (IL(l)->intflags & INTFLAG_BACKUP_SIMPLE)
+      if (popup || (moving && IS_SMARTREFRESH(_l)))
         IL(_l)->intflags |= INTFLAG_SAVE_COVERED;
       backupParts(_l, hide, 0, FALSE,
                   _l->rp->BitMap == l->rp->BitMap ? store : NULL, LayersBase);
@@ -2128,6 +2129,89 @@ void _HideLayersBehind(struct Layer *l, struct Region *hide, struct Rectangle *o
   }
 }
 
+
+void _HideLayersBehind(struct Layer *l, struct Region *hide, struct Rectangle *ovl,
+                       struct LayersBase *LayersBase)
+{
+  hideLayersBehind(l, hide, ovl, FALSE, LayersBase);
+}
+
+/* Only the area vacated by this topmost layer can be exposed. Each
+ * layer gains the part left over after the ones above it. Ordinary
+ * moves must still generate damage for simple-refresh windows. */
+void _RevealBehind(struct Layer *l, struct Region *exposed, struct LayersBase *LayersBase)
+{
+  struct Layer *below;
+
+  for (below = l->back; below && !IS_EMPTYREGION(exposed); below = below->back)
+  {
+    if (IS_VISIBLE(below) && DO_OVERLAP(&exposed->bounds, &below->bounds))
+    {
+      if ((IL(l)->intflags & INTFLAG_BACKUP_SIMPLE) || IS_SMARTREFRESH(below))
+        IL(below)->intflags |= INTFLAG_SAVE_COVERED;
+      _ShowPartsOfLayer(below, exposed, LayersBase);
+      IL(below)->intflags &= ~INTFLAG_SAVE_COVERED;
+    }
+    else
+      OrRegionRegion(exposed, below->VisibleRegion);
+    if (below == l->parent)
+      break;
+    if (IS_VISIBLE(below))
+      ClearRegionRegion(OCCLUDESHAPE(below), exposed);
+  }
+}
+
+/* A fully visible rectangular window can move in one overlapping blit.
+ * Its stacking order and VisibleRegion stay unchanged. Save the new
+ * background before copying, then reveal only old minus new. */
+BOOL _MoveFrontLayer(struct Layer *l, struct Region *dest, struct LayersBase *LayersBase)
+{
+  struct ClipRect *cr = l->ClipRect, temp = {0};
+  struct Rectangle old = l->bounds;
+  struct BitMap *bm = l->rp->BitMap;
+
+  if (!bm || !(bm->Flags & BMF_STANDARD) || !bm->Depth || bm->Depth > 8 ||
+      l->front || !l->parent || !IS_ROOTLAYER(l->parent) || !IS_VISIBLE(l) ||
+      !IS_SMARTREFRESH(l) || IL(l)->surface || IS_COMPOSITED(l) ||
+      (IL(l)->intflags & INTFLAG_BACKUP_SIMPLE) || (l->Flags & LAYERUPDATING) ||
+      l->shaperegion || l->_cliprects || !cr || cr->Next || cr->lobs || cr->BitMap ||
+      dest->bounds.MinX < 0 || dest->bounds.MinY < 0 ||
+      dest->bounds.MaxX < dest->bounds.MinX || dest->bounds.MaxY < dest->bounds.MinY ||
+      !RectInsideRegion(&old, l->visibleshape) ||
+      !RectInsideRegion(&dest->bounds, l->parent->visibleshape) ||
+      !RectInsideRegion(&dest->bounds, l->VisibleRegion))
+    return FALSE;
+
+  /* A same-scanline shift can force a per-pixel software copy. Stage
+   * overlapping horizontal moves through an aligned planar bitmap so
+   * both transfers are independent of the direction of the shift. */
+  if (old.MinY == dest->bounds.MinY && DO_OVERLAP(&old, &dest->bounds))
+  {
+    temp.bounds = old;
+    if (!allocClipBitmap(&temp, bm, 0, TRUE, LayersBase))
+      return FALSE;
+    BltBitMap(bm, old.MinX, old.MinY, temp.BitMap, CR_BMOFFX(&temp), 0,
+              l->Width, l->Height, 0xc0, 0xff, NULL);
+  }
+
+  hideLayersBehind(l, dest, &dest->bounds, TRUE, LayersBase);
+  if (temp.BitMap)
+  {
+    BltBitMap(temp.BitMap, CR_BMOFFX(&temp), 0, bm, dest->bounds.MinX, dest->bounds.MinY,
+              l->Width, l->Height, 0xc0, 0xff, NULL);
+    FreeCRBitMap(&temp, LayersBase);
+  }
+  else
+    BltBitMap(bm, old.MinX, old.MinY, bm, dest->bounds.MinX, dest->bounds.MinY,
+              l->Width, l->Height, 0xc0, 0xff, NULL);
+  l->bounds = cr->bounds = l->shape->bounds = l->visibleshape->bounds = dest->bounds;
+  dest->bounds = old;
+  ClearRectRegion(dest, &l->bounds);
+  _RevealBehind(l, dest, LayersBase);
+  if (!IS_EMPTYREGION(dest))
+    _BackFillRegion(l->parent, dest, TRUE, LayersBase);
+  return TRUE;
+}
 
 /*
  * A layer l stops hiding things from the layers behind it: walk from

@@ -176,6 +176,13 @@
   /* Now make newshape relative to old(!!) layer screen coords */
   _TranslateRect(&newshape->bounds, l->bounds.MinX+dx, l->bounds.MinY+dy);
   
+  if (!dw && !dh && (dx || dy) && !clipregion && !olddamage &&
+      _MoveFrontLayer(l, newshape, LayersBase))
+  {
+    DisposeRegion(newshape);
+    goto done;
+  }
+
   /* rectw and recth are now only needed for backfilling if layer got bigger -> see end of func */
   
   if (dw > 0)
@@ -401,6 +408,7 @@ kprintf("\t\t%s: SHOWING parts of THE LAYER TO BE MOVED (children)!\n",
   if (clipregion)
     _InternalInstallClipRegion(l, clipregion, 0, LayersBase);
 
+done:
   UPDATE_SURFACES(l->LayerInfo);
 
   UnlockLayers(l->LayerInfo);
