@@ -5,6 +5,9 @@
 #include <graphics/copper.h>
 #include <graphics/gfxbase.h>
 #include <graphics/modeid.h>
+#include <intuition/pointerclass.h>
+#include <intuition/screens.h>
+#include <proto/intuition.h>
 #include <proto/exec.h>
 #include <proto/graphics.h>
 #include <string.h>
@@ -65,7 +68,108 @@ static BOOL full_row(struct cprlist *list)
     return window == 0x2c81 && start == 0x38 && stop == 0xd8 && modulo == 0;
 }
 
-static void merged_view(BOOL lace)
+static UWORD *reg_word(struct cprlist *list, UWORD reg)
+{
+    WORD i;
+    if (list && list->start)
+        for (i = 0; i < list->MaxCount && list->start[i * 2] != 0xffff; ++i)
+            if (list->start[i * 2] == reg)
+                return &list->start[i * 2 + 1];
+    return NULL;
+}
+
+static ULONG plane_address(struct cprlist *list)
+{
+    UWORD *hi = reg_word(list, 0xe0), *lo = reg_word(list, 0xe2);
+    return hi && lo ? ((ULONG)*hi << 16) | *lo : 0;
+}
+
+static void check_scroll(struct View *view)
+{
+    struct ViewPort *vp = view->ViewPort;
+    UWORD *longStart = reg_word(view->LOFCprList, 0x8e);
+    UWORD *shortStart = reg_word(view->SHFCprList, 0x8e);
+    UWORD before = longStart ? *longStart : 0;
+    UWORD shortBefore = shortStart ? *shortStart : 0;
+
+    vp->DyOffset = view->SHFCprList ? 12 : 6;
+    ScrollVPort(vp);
+    WaitTOF();
+    WaitTOF();
+    check(longStart && *longStart == before + 0x600 &&
+          (!view->SHFCprList || (shortStart && *shortStart == shortBefore + 0x600)),
+          "ScrollVPort moves both displayed fields");
+    vp->DyOffset = 0;
+    ScrollVPort(vp);
+    WaitTOF();
+    WaitTOF();
+}
+
+static void check_flip(struct View *view, struct BitMap *original, WORD width)
+{
+    struct ViewPort *vp = view->ViewPort;
+    struct BitMap other = *original;
+    UWORD *color = reg_word(view->LOFCprList, 0x182);
+    UWORD *shortColor = reg_word(view->SHFCprList, 0x182);
+    ULONG address = plane_address(view->LOFCprList);
+    ULONG shortAddress = plane_address(view->SHFCprList);
+
+    other.Planes[0] = AllocRaster(width, vp->DHeight);
+    if (!other.Planes[0] || !color)
+    {
+        check(FALSE, "prepare second bitmap");
+        if (other.Planes[0]) FreeRaster(other.Planes[0], width, vp->DHeight);
+        return;
+    }
+    *color = 0xff0;
+    if (shortColor) *shortColor = 0x0ff;
+    ChangeVPBitMap(vp, &other, NULL);
+    WaitTOF();
+    WaitTOF();
+    check(find_move(view->LOFCprList, 0x182, 0xff0) &&
+          (!view->SHFCprList || find_move(view->SHFCprList, 0x182, 0x0ff)),
+          "bitmap flip preserves edited colors");
+    check(find_move(view->LOFCprList, 0x1fe, 0x4321) &&
+          (!view->SHFCprList || find_move(view->SHFCprList, 0x1fe, 0x5678)),
+          "bitmap flip preserves edited user instructions");
+    check(plane_address(view->LOFCprList) - (IPTR)other.Planes[0] == address - (IPTR)original->Planes[0] &&
+          (!view->SHFCprList || plane_address(view->SHFCprList) - (IPTR)other.Planes[0] ==
+           shortAddress - (IPTR)original->Planes[0]), "bitmap flip updates both plane addresses");
+    ChangeVPBitMap(vp, original, NULL);
+    WaitTOF();
+    WaitTOF();
+    FreeRaster(other.Planes[0], width, vp->DHeight);
+}
+
+static void check_sprite(struct View *view, struct Window *win)
+{
+    struct BitMap *image = AllocBitMap(64, 16, 2, BMF_CLEAR, NULL);
+    Object *pointer = image ? NewObject(NULL, "pointerclass", POINTERA_BitMap, (IPTR)image,
+                                        POINTERA_WordWidth, 4, TAG_DONE) : NULL;
+    UWORD *lof = reg_word(view->LOFCprList, 0x1fc);
+    UWORD *shf = reg_word(view->SHFCprList, 0x1fc);
+    if (pointer && win && lof)
+    {
+        UWORD planes = *lof & 3;
+        SetWindowPointer(win, WA_Pointer, (IPTR)pointer, TAG_DONE);
+        WaitTOF();
+        WaitTOF();
+        check(GfxBase->ActiView == view && (*lof & 15) == (planes | 12) &&
+              (!view->SHFCprList || (shf && (*shf & 15) == (planes | 12))),
+              "wide sprite reaches both merged fields without changing plane fetch");
+        SetWindowPointer(win, TAG_DONE);
+        WaitTOF();
+        WaitTOF();
+        check((*lof & 15) == planes && (!shf || (*shf & 15) == planes),
+              "restore normal sprite width in both fields");
+    }
+    else
+        check(FALSE, "prepare sprite width check");
+    if (pointer) DisposeObject(pointer);
+    if (image) FreeBitMap(image);
+}
+
+static void merged_view(BOOL lace, struct Window *win)
 {
     struct View view, *saved = GfxBase->ActiView;
     struct ViewPort vp;
@@ -132,6 +236,7 @@ static void merged_view(BOOL lace)
         marker[1] = 0x4321;
         if (shortMarker)
             shortMarker[1] = 0x5678;
+        SetRGB4(&vp, 1, 0, 0, 15);
         LoadView(&view);
         WaitTOF();
         WaitTOF();
@@ -139,13 +244,22 @@ static void merged_view(BOOL lace)
               "long field displays the caller's edit");
         check(lace ? GfxBase->SHFlist == view.SHFCprList->start && shortMarker[1] == 0x5678
                    : GfxBase->SHFlist == GfxBase->LOFlist, "short field preserves edits");
+        check(find_move(view.LOFCprList, 0x182, 0x00f) &&
+              (!lace || find_move(view.SHFCprList, 0x182, 0x00f)),
+              "color set between merge and first display");
+        if (GfxBase->ChipRevBits0 & GFXF_AA_LISA)
+            check_sprite(&view, win);
+        check_scroll(&view);
+        check(marker[1] == 0x4321, "scroll preserves user instructions");
+        check_flip(&view, &bitmap, width);
+        marker = find_move(view.LOFCprList, 0x01fe, 0x4321);
         SetRGB4(&vp, 1, 0x0a, 0x05, 0x0f);
         WaitTOF();
         WaitTOF();
         check(find_move(view.LOFCprList, 0x0182, 0x0a5f) &&
               (!lace || find_move(view.SHFCprList, 0x0182, 0x0a5f)),
               "palette changes reach the displayed fields");
-        check(marker[1] == 0x4321, "palette change leaves the user move intact");
+        check(marker && marker[1] == 0x4321, "palette change leaves the user move intact");
         check(!MrgCop(&view) && find_move(view.LOFCprList, 0x0182, 0x0a5f),
               "merging the displayed view preserves its current palette");
         LoadView(saved);
@@ -175,8 +289,14 @@ done:
 int main(void)
 {
     SetChipRev(SETCHIPREV_AA);
-    merged_view(FALSE);
-    merged_view(TRUE);
+    struct Screen *screen = OpenScreenTags(NULL, SA_Type, CUSTOMSCREEN,
+        SA_Depth, 2, SA_Quiet, TRUE, SA_ShowTitle, FALSE, TAG_DONE);
+    struct Window *win = screen ? OpenWindowTags(NULL, WA_CustomScreen, (IPTR)screen,
+        WA_Borderless, TRUE, WA_Activate, TRUE, TAG_DONE) : NULL;
+    merged_view(FALSE, win);
+    merged_view(TRUE, win);
+    if (win) CloseWindow(win);
+    if (screen) CloseScreen(screen);
     bug("MERGED VIEW TEST: %lu failures\n", failures);
     return failures ? 20 : 0;
 }

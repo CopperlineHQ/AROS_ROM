@@ -184,15 +184,48 @@ VOID new_resetsprite(struct amigavideo_staticdata *csd, int spritenum)
     csd->new_sprite_width[spritenum] = csd->new_sprite_height[spritenum] = 0;
 }
 
+/* Resolve the display copy only while this viewport owns the live
+ * merged program. Never retain a pointer to a caller-owned cprlist. */
+static SIPTR liveOffset(struct amigavideo_staticdata *csd, struct amigabm_data *bm, BOOL odd)
+{
+    struct GfxBase *GfxBase = (APTR)csd->cs_GfxBase;
+    struct View *view = GfxBase->ActiView;
+    struct cprlist *field;
+    UWORD *source;
+
+    if (!view || !bm->bmucl || !bm->bmcl || !bm->vis ||
+        view->ViewPort != bm->viewport || !bm->viewport || bm->viewport->Next)
+        return 0;
+    field = odd ? view->SHFCprList : view->LOFCprList;
+    source = odd ? bm->bmcl->CopSStart : bm->bmcl->CopLStart;
+    if (!source || !field || !field->start || field->MaxCount < bm->bmcl->Count ||
+        field->start != (odd ? GfxBase->SHFlist : GfxBase->LOFlist))
+        return 0;
+    return (IPTR)field->start - (IPTR)source;
+}
+
+static void spriteFetch(UWORD *word, SIPTR offset, UWORD fmode)
+{
+    if (word)
+    {
+        *word = fmode;
+        if (offset)
+        {
+            UWORD *live = (UWORD *)((IPTR)word + offset);
+            *live = (*live & ~0x000c) | (fmode & 0x000c);
+        }
+    }
+}
+
 VOID setfmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm)
 {
     UWORD fmode;
     fmode  =  csd->fmode_bpl == 2 ? 3 : csd->fmode_bpl;
     fmode |= (csd->fmode_spr == 2 ? 3 : csd->fmode_spr) << 2;
     if (bm && bm->copld.copper2_fmode) {
-        *bm->copld.copper2_fmode = fmode;
+        spriteFetch(bm->copld.copper2_fmode, liveOffset(csd, bm, FALSE), fmode);
         if (bm->interlace)
-            *bm->copsd.copper2_fmode = fmode;
+            spriteFetch(bm->copsd.copper2_fmode, liveOffset(csd, bm, TRUE), fmode);
     }
     // Update sprite fmode in copper list 1 so the control words
     // are read correctly.
@@ -406,24 +439,12 @@ VOID commitcopperchanges(struct amigavideo_staticdata *csd,
             Disable();
         if (!wait_for_safe || !copperchangedanger(bm))
         {
-            struct GfxBase *GfxBase = (APTR)csd->cs_GfxBase;
-            struct View *view = GfxBase->ActiView;
-            SIPTR lof = 0, shf = 0;
-
-            if (topmost && view && bm->bmucl && view->ViewPort == bm->viewport &&
-                bm->bmcl && view->LOFCprList && view->LOFCprList->start == GfxBase->LOFlist &&
-                view->LOFCprList->MaxCount >= bm->bmcl->Count)
-            {
-                lof = (IPTR)GfxBase->LOFlist - (IPTR)bm->bmcl->CopLStart;
+            SIPTR lof = topmost ? liveOffset(csd, bm, FALSE) : 0;
+            SIPTR shf = lof && bm->interlace ? liveOffset(csd, bm, TRUE) : 0;
+            if (lof)
                 offsetField(&bm->copld, lof);
-                if (bm->interlace && view->SHFCprList &&
-                    view->SHFCprList->start == GfxBase->SHFlist &&
-                    view->SHFCprList->MaxCount >= bm->bmcl->Count)
-                {
-                    shf = (IPTR)GfxBase->SHFlist - (IPTR)bm->bmcl->CopSStart;
-                    offsetField(&bm->copsd, shf);
-                }
-            }
+            if (shf)
+                offsetField(&bm->copsd, shf);
 
             if (bm->palette_changed)
             {
@@ -564,7 +585,7 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
     copptr[2] = (ystart << 8) | 0x05;
 
     copptr = c2d->copper2_tail;
-    if (copptr[0] != 0x0084)
+    if (copptr && copptr[0] != 0x0084)
     {
         /* adjust the screen end wait's ... */
         yend = y + (bm->displayheight >> bm->interlace) + yscroll;
@@ -577,6 +598,27 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
             copptr[0] = 0xffdf;
             copptr[1] = 0xfffe;
         }
+    }
+}
+
+/* Scroll the display registers, leaving the merged user instructions
+ * and terminating WAIT untouched. The intermediate tail has extra room
+ * for chaining that the published field does not have. */
+static void scrollMerged(struct amigavideo_staticdata *csd, struct amigabm_data *bm, BOOL odd)
+{
+    SIPTR offset = liveOffset(csd, bm, odd);
+    if (offset)
+    {
+        struct copper2data field = odd ? bm->copsd : bm->copld;
+        UWORD *start = odd ? bm->bmcl->CopSStart : bm->bmcl->CopLStart;
+
+        field.copper2_scroll = (APTR)((IPTR)field.copper2_scroll + offset);
+        field.copper2_diwstop = (APTR)((IPTR)field.copper2_diwstop + offset);
+        field.copper2_bpl = (APTR)((IPTR)field.copper2_bpl + offset);
+        if (field.copper2_fmode)
+            field.copper2_fmode = (APTR)((IPTR)field.copper2_fmode + offset);
+        field.copper2_tail = NULL;
+        setcopperscroll2(csd, bm, &field, (APTR)((IPTR)start + offset), odd);
     }
 }
 
@@ -1221,13 +1263,9 @@ BOOL setcolors(struct amigavideo_staticdata *csd, struct amigabm_data *bm, struc
         //bug("%d: %02x %02x %02x\n", i, red, green, blue);
     }
 
-    /*
-     * CopLStart belongs to the preliminary DspIns and may be detached after
-     * MrgCop(), while copld continues to point at the active merged list.
-     * Late SetRGB*() calls must therefore key off the live palette pointer,
-     * not the lifetime of the preliminary list storage.
-     */
-    if (bm->copld.copper2_palette && bm->vis)
+    /* A detached viewport can already have an application-owned merge.
+     * Defer its update until LoadView selects the live fields. */
+    if (bm->copld.copper2_palette && (bm->vis || bm->bmucl))
         bm->palette_changed = TRUE;
     Enable();
 
@@ -1873,6 +1911,9 @@ static BOOL gfx_vblank_doupdatescroll(struct amigavideo_staticdata *csd)
             if (bm->displayheight > 1)
             {
                 setcopperscrollbm(csd, csd->updatescroll);
+                scrollMerged(csd, bm, FALSE);
+                if (bm->interlace)
+                    scrollMerged(csd, bm, TRUE);
                 if (bm->bmucl)
                 {
                     AmigaVideo_ParseCopperlist(csd, bm, bm->bmucl);
