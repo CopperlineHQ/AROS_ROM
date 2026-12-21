@@ -177,7 +177,7 @@
   _TranslateRect(&newshape->bounds, l->bounds.MinX+dx, l->bounds.MinY+dy);
   
   if (!dw && !dh && (dx || dy) && !clipregion && !olddamage &&
-      _MoveFrontLayer(l, newshape, LayersBase))
+      _MoveRectangularLayer(l, newshape, LayersBase))
   {
     DisposeRegion(newshape);
     goto done;

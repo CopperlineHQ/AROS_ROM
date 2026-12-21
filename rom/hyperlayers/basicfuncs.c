@@ -1098,6 +1098,11 @@ struct ClipRect * _CreateClipRectsFromRegion(struct Region *r,
       }
 
       cr = _AllocClipRect(l, LayersBase);
+      if (!cr)
+      {
+        if (firstcr) _FreeClipRectListBM(l, firstcr, LayersBase);
+        return NULL;
+      }
       cr->bounds = bounds;
       cr->lobs   = (struct Layer *)(IPTR)invisible;
       if (TRUE == invisible && IS_SMARTREFRESH(l))
@@ -1737,6 +1742,46 @@ kprintf("\t\t%s: Show cliprect: %d/%d-%d/%d; blitting to %d/%d _cr->lobs: %d\n",
   return TRUE;
 }
 
+/* Keep the concealed part of a partially exposed smart-refresh bitmap.
+ * Allocate only its remaining pixels. Rebuilding the whole layer here
+ * would also copy every unrelated window covering the desktop. */
+static struct ClipRect *retainCovered(struct Layer *l, struct ClipRect *cr,
+                                      struct Region *visible, LONG area,
+                                      struct LayersBase *LayersBase)
+{
+  struct Rectangle *r = &cr->bounds;
+  struct Region *hidden = NewRectRegion(r->MinX, r->MinY, r->MaxX, r->MaxY);
+  struct ClipRect *part;
+
+  if (!hidden)
+    return NULL;
+  if (!ClearRegionRegion(visible, hidden) || !hidden->RegionRectangle ||
+      hidden->RegionRectangle->Next || RECTAREA(&hidden->bounds) != area)
+  {
+    DisposeRegion(hidden);
+    return NULL;
+  }
+
+  part = _AllocClipRect(l, LayersBase);
+  if (part)
+    part->bounds = hidden->bounds;
+  DisposeRegion(hidden);
+  if (!part)
+    return NULL;
+  part->lobs = (struct Layer *)(IPTR)TRUE;
+  if (!allocClipBitmap(part, l->rp->BitMap, 0, TRUE, LayersBase))
+  {
+    _FreeClipRect(part, l, LayersBase);
+    return NULL;
+  }
+  BltBitMap(cr->BitMap, CR_BMOFFX(cr) + part->bounds.MinX - r->MinX,
+            CR_BMOFFY(cr) + part->bounds.MinY - r->MinY,
+            part->BitMap, CR_BMOFFX(part), CR_BMOFFY(part),
+            part->bounds.MaxX - part->bounds.MinX + 1,
+            part->bounds.MaxY - part->bounds.MinY + 1, 0xc0, 0xff, NULL);
+  return part;
+}
+
 /* A rectangular popup changes only previously visible pixels. Keep older
  * hidden ClipRects intact: recreating their bitmaps copies unrelated
  * windows and can merge a simple-refresh hole with a saved menu area.
@@ -1747,6 +1792,8 @@ static BOOL popupClipRects(struct Layer *l, struct Region *visible,
 {
   struct ClipRect *cr, *next, *fresh = NULL, *kept = NULL;
   struct RegionRectangle *rr;
+  BOOL split = FALSE;
+  unsigned backups = 0, visibleCount = 0;
 
   if (!(IL(l)->intflags & INTFLAG_SAVE_COVERED) || IL(l)->surface ||
       IS_SUPERREFRESH(l) || IS_ROOTLAYER(l) || (l->Flags & LAYERUPDATING) ||
@@ -1766,6 +1813,7 @@ static BOOL popupClipRects(struct Layer *l, struct Region *visible,
     cr->bounds = part;
     cr->Next = fresh;
     fresh = cr;
+    ++visibleCount;
   }
 
   for (cr = l->ClipRect; cr; cr = cr->Next)
@@ -1794,15 +1842,32 @@ static BOOL popupClipRects(struct Layer *l, struct Region *visible,
     }
     else if (!hide && cr->lobs)
     {
-      /* A moved or reshaped layer may expose just part of a backup.
-       * Leave those splits to the general rebuild. */
       struct ClipRect *v;
       LONG exposed = 0;
       for (v = fresh; v; v = v->Next)
         if (AndRectRect(&v->bounds, &cr->bounds, &part))
           exposed += RECTAREA(&part);
-      if (exposed && (exposed != RECTAREA(&cr->bounds) || !cr->BitMap))
+      if (exposed && !cr->BitMap)
         goto fallback;
+      if (exposed == RECTAREA(&cr->bounds))
+        continue;
+      /* Repeated small moves can leave strips with a bitmap each.
+       * Rebuild before allocating another piece if the retained
+       * backups outnumber the current visible rectangles. */
+      ++backups;
+      if ((split || exposed) && backups > visibleCount)
+        goto fallback;
+      if (exposed)
+      {
+        struct ClipRect *saved;
+        if (!IS_SMARTREFRESH(l) || (cr->Flags & CR_POPUP_STORE))
+          goto fallback;
+        saved = retainCovered(l, cr, visible, RECTAREA(&cr->bounds) - exposed, LayersBase);
+        if (!saved) goto fallback;
+        saved->Next = kept;
+        kept = saved;
+        split = TRUE;
+      }
     }
   }
 
@@ -1823,7 +1888,17 @@ static BOOL popupClipRects(struct Layer *l, struct Region *visible,
           break;
       if (v)
       {
-        if (!(cr->Flags & CR_POPUP_STORE) || !((struct PopupStore *)cr->BitMap)->restored)
+        if (split && !(cr->Flags & CR_POPUP_STORE))
+        {
+          struct Rectangle part;
+          for (; v; v = v->Next)
+            if (AndRectRect(&v->bounds, &cr->bounds, &part))
+              BltBitMap(cr->BitMap, CR_BMOFFX(cr) + part.MinX - cr->bounds.MinX,
+                        CR_BMOFFY(cr) + part.MinY - cr->bounds.MinY, l->rp->BitMap,
+                        part.MinX, part.MinY, part.MaxX - part.MinX + 1,
+                        part.MaxY - part.MinY + 1, 0xc0, 0xff, NULL);
+        }
+        else if (!(cr->Flags & CR_POPUP_STORE) || !((struct PopupStore *)cr->BitMap)->restored)
           BltBitMap(cr->BitMap, CR_BMOFFX(cr), CR_BMOFFY(cr),
                     l->rp->BitMap, cr->bounds.MinX, cr->bounds.MinY,
                     cr->bounds.MaxX - cr->bounds.MinX + 1,
@@ -1854,6 +1929,7 @@ static BOOL popupClipRects(struct Layer *l, struct Region *visible,
   return TRUE;
 
 fallback:
+  if (kept) _FreeClipRectListBM(l, kept, LayersBase);
   while (fresh)
   {
     cr = fresh;
@@ -2136,7 +2212,7 @@ void _HideLayersBehind(struct Layer *l, struct Region *hide, struct Rectangle *o
   hideLayersBehind(l, hide, ovl, FALSE, LayersBase);
 }
 
-/* Only the area vacated by this topmost layer can be exposed. Each
+/* Only the visible area vacated by the layer can be exposed. Each
  * layer gains the part left over after the ones above it. Ordinary
  * moves must still generate damage for simple-refresh windows. */
 void _RevealBehind(struct Layer *l, struct Region *exposed, struct LayersBase *LayersBase)
@@ -2161,56 +2237,124 @@ void _RevealBehind(struct Layer *l, struct Region *exposed, struct LayersBase *L
   }
 }
 
-/* A fully visible rectangular window can move in one overlapping blit.
- * Its stacking order and VisibleRegion stay unchanged. Save the new
- * background before copying, then reveal only old minus new. */
-BOOL _MoveFrontLayer(struct Layer *l, struct Region *dest, struct LayersBase *LayersBase)
+/* Build the destination ClipRects in the old layer coordinates. If the
+ * layer is partly covered, the new hidden rectangles need their own
+ * storage. Do not disturb the old list until the new one is complete. */
+static struct ClipRect *moveClips(struct Layer *l, struct Region *dest,
+                                  struct LayersBase *LayersBase)
 {
-  struct ClipRect *cr = l->ClipRect, temp = {0};
+  struct Region *visible = AndRegionRegionND(dest, l->VisibleRegion);
+  struct ClipRect *list, *cr;
+  LONG remaining = RECTAREA(&l->bounds);
+  WORD dx = dest->bounds.MinX - l->bounds.MinX;
+  WORD dy = dest->bounds.MinY - l->bounds.MinY;
+
+  if (!visible)
+    return NULL;
+  _TranslateRect(&visible->bounds, -dx, -dy);
+  IL(l)->intflags |= INTFLAG_SAVE_COVERED;
+  list = _CreateClipRectsFromRegion(visible, l, FALSE, NULL, dx, NULL, LayersBase);
+  IL(l)->intflags &= ~INTFLAG_SAVE_COVERED;
+  DisposeRegion(visible);
+
+  for (cr = list; cr; cr = cr->Next)
+  {
+    if (cr->lobs && !cr->BitMap)
+      break;
+    remaining -= RECTAREA(&cr->bounds);
+    _TranslateRect(&cr->bounds, dx, dy);
+  }
+  if (list && (cr || remaining))
+  {
+    _FreeClipRectListBM(l, list, LayersBase);
+    return NULL;
+  }
+  return list;
+}
+
+/* Moving a rectangular window leaves its stacking order and VisibleRegion
+ * unchanged. Save the new background, then expose only the visible part
+ * of the old position outside the destination. */
+BOOL _MoveRectangularLayer(struct Layer *l, struct Region *dest, struct LayersBase *LayersBase)
+{
+  struct ClipRect *cr = l->ClipRect, *list = NULL, temp = {0};
   struct Rectangle old = l->bounds;
   struct BitMap *bm = l->rp->BitMap;
+  struct Region *exposed;
+  BOOL clipped;
 
   if (!bm || !(bm->Flags & BMF_STANDARD) || !bm->Depth || bm->Depth > 8 ||
-      l->front || !l->parent || !IS_ROOTLAYER(l->parent) || !IS_VISIBLE(l) ||
-      !IS_SMARTREFRESH(l) || IL(l)->surface || IS_COMPOSITED(l) ||
+      !l->parent || !IS_ROOTLAYER(l->parent) || !IS_VISIBLE(l) ||
+      GetFirstFamilyMember(l) != l || !IS_SMARTREFRESH(l) ||
+      IL(l)->surface || IS_COMPOSITED(l) ||
       (IL(l)->intflags & INTFLAG_BACKUP_SIMPLE) || (l->Flags & LAYERUPDATING) ||
-      l->shaperegion || l->_cliprects || !cr || cr->Next || cr->lobs || cr->BitMap ||
+      l->shaperegion || l->_cliprects || !cr ||
       dest->bounds.MinX < 0 || dest->bounds.MinY < 0 ||
       dest->bounds.MaxX < dest->bounds.MinX || dest->bounds.MaxY < dest->bounds.MinY ||
       !RectInsideRegion(&old, l->visibleshape) ||
-      !RectInsideRegion(&dest->bounds, l->parent->visibleshape) ||
-      !RectInsideRegion(&dest->bounds, l->VisibleRegion))
+      !RectInsideRegion(&dest->bounds, l->parent->visibleshape))
     return FALSE;
 
-  /* A same-scanline shift can force a per-pixel software copy. Stage
-   * overlapping horizontal moves through an aligned planar bitmap so
-   * both transfers are independent of the direction of the shift. */
-  if (old.MinY == dest->bounds.MinY && DO_OVERLAP(&old, &dest->bounds))
+  clipped = cr->Next || cr->lobs || !RectInsideRegion(&dest->bounds, l->VisibleRegion);
+  for (; cr; cr = cr->Next)
+    if ((cr->lobs != NULL) != (cr->BitMap != NULL))
+      return FALSE;
+
+  /* A foreground window must never be painted over, even if building
+   * the exposure region fails. Finish clipping before touching pixels. */
+  exposed = ClearRegionRegionND(dest, l->shape);
+  if (!exposed)
+    return FALSE;
+  if (l->front && !AndRegionRegion(l->VisibleRegion, exposed))
+    goto fallback;
+
+  /* A partial move must read concealed pixels from their backing store,
+   * never from a window in front. Staging also avoids a per-pixel software
+   * copy for overlapping shifts along the same scanline. */
+  if (clipped || (old.MinY == dest->bounds.MinY && DO_OVERLAP(&old, &dest->bounds)))
   {
     temp.bounds = old;
+    temp.lobs = (struct Layer *)(IPTR)TRUE;
     if (!allocClipBitmap(&temp, bm, 0, TRUE, LayersBase))
-      return FALSE;
-    BltBitMap(bm, old.MinX, old.MinY, temp.BitMap, CR_BMOFFX(&temp), 0,
-              l->Width, l->Height, 0xc0, 0xff, NULL);
+      goto fallback;
+    if (clipped)
+    {
+      list = moveClips(l, dest, LayersBase);
+      if (!list)
+        goto fallback;
+    }
+    _CopyClipRectsToClipRects(l, l->ClipRect, &temp, 0, TRUE, FALSE, FALSE, FALSE, LayersBase);
   }
 
   hideLayersBehind(l, dest, &dest->bounds, TRUE, LayersBase);
+  if (list)
+  {
+    _FreeClipRectListBM(l, l->ClipRect, LayersBase);
+    l->ClipRect = list;
+  }
+  else
+    l->ClipRect->bounds = dest->bounds;
+  l->bounds = l->shape->bounds = l->visibleshape->bounds = dest->bounds;
   if (temp.BitMap)
   {
-    BltBitMap(temp.BitMap, CR_BMOFFX(&temp), 0, bm, dest->bounds.MinX, dest->bounds.MinY,
-              l->Width, l->Height, 0xc0, 0xff, NULL);
+    temp.bounds = l->bounds;
+    _CopyClipRectsToClipRects(l, &temp, l->ClipRect, 0, FALSE, FALSE, FALSE, FALSE, LayersBase);
     FreeCRBitMap(&temp, LayersBase);
   }
   else
-    BltBitMap(bm, old.MinX, old.MinY, bm, dest->bounds.MinX, dest->bounds.MinY,
+    BltBitMap(bm, old.MinX, old.MinY, bm, l->bounds.MinX, l->bounds.MinY,
               l->Width, l->Height, 0xc0, 0xff, NULL);
-  l->bounds = cr->bounds = l->shape->bounds = l->visibleshape->bounds = dest->bounds;
-  dest->bounds = old;
-  ClearRectRegion(dest, &l->bounds);
-  _RevealBehind(l, dest, LayersBase);
-  if (!IS_EMPTYREGION(dest))
-    _BackFillRegion(l->parent, dest, TRUE, LayersBase);
+
+  _RevealBehind(l, exposed, LayersBase);
+  if (!IS_EMPTYREGION(exposed))
+    _BackFillRegion(l->parent, exposed, TRUE, LayersBase);
+  DisposeRegion(exposed);
   return TRUE;
+
+fallback:
+  FreeCRBitMap(&temp, LayersBase);
+  DisposeRegion(exposed);
+  return FALSE;
 }
 
 /*

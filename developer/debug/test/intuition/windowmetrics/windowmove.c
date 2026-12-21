@@ -88,6 +88,54 @@ int main(void)
         check(ReadPixel(base->rp, 89, 48) == 0, "retain drawing behind both windows");
     }
 
+    /* Move the middle window without bringing it to the front. Its
+     * concealed marker becomes visible, then passes back under the
+     * stationary window. The desktop has a different marker at the
+     * same screen position. */
+    check(MoveSizeLayer(middle, 64, 24, 0, 0), "move behind another window");
+    check(ReadPixel(&s->RastPort, 153, 87) == 0, "uncover the moving marker");
+    check(ReadPixel(&s->RastPort, 153, 88) == 2, "preserve adjacent content");
+    check(ReadPixel(&s->RastPort, 98, 80) == 3, "leave foreground in place");
+    check(ReadPixel(&s->RastPort, 73, 52) == 0, "leave foreground detail in place");
+    check(ReadPixel(&s->RastPort, 62, 45) == 1, "restore old background");
+    check(ReadPixel(&s->RastPort, 255, 115) == 2, "cover new background");
+
+    SetAPen(middle->rp, 1);
+    WritePixel(middle->rp, 5, 7);
+    check(ReadPixel(middle->rp, 5, 7) == 1, "write to newly hidden content");
+    check(MoveSizeLayer(middle, -58, 0, 0, 0), "horizontal move behind window");
+    check(ReadPixel(&s->RastPort, 60, 71) == 1, "reveal hidden write after shift");
+    check(ReadPixel(&s->RastPort, 61, 71) == 2, "horizontal move preserves neighbors");
+    check(ReadPixel(&s->RastPort, 95, 87) == 3, "foreground still covers marker");
+    check(ReadPixel(middle->rp, 40, 23) == 0, "read marker under foreground");
+    check(MoveSizeLayer(middle, 105, -40, 0, 0), "move completely clear");
+    check(ReadPixel(&s->RastPort, 200, 47) == 0, "uncover original marker again");
+    check(MoveSizeLayer(middle, -111, 16, 0, 0), "move back under window");
+    DeleteLayer(0, top);
+    top = NULL;
+    check(ReadPixel(&s->RastPort, 89, 63) == 0, "restore hidden marker on close");
+    check(ReadPixel(&s->RastPort, 90, 63) == 2, "restore covered window on close");
+    check(ReadPixel(&s->RastPort, 75, 100) == 1, "restore desktop below both windows");
+
+    /* Moving entirely out of sight produces an empty visible region.
+     * Writing while covered must survive another move and a close. */
+    top = CreateUpfrontLayer(&s->LayerInfo, s->RastPort.BitMap,
+                             40, 30, 230, 105, LAYERSMART, NULL);
+    if (!check(top != NULL, "cover whole middle window"))
+        goto done;
+    SetRast(top->rp, 3);
+    check(MoveSizeLayer(middle, 4, 6, 0, 0), "move while completely covered");
+    check(ReadPixel(&s->RastPort, 93, 69) == 3, "keep cover intact");
+    SetAPen(middle->rp, 0);
+    WritePixel(middle->rp, 125, 12);
+    check(ReadPixel(middle->rp, 125, 12) == 0, "write while completely covered");
+    check(MoveSizeLayer(middle, 70, 0, 0, 0), "emerge from behind cover");
+    check(ReadPixel(&s->RastPort, 248, 58) == 0, "reveal write outside cover");
+    check(ReadPixel(&s->RastPort, 249, 58) == 2, "reveal original pixels outside cover");
+    DeleteLayer(0, top);
+    top = NULL;
+    check(ReadPixel(&s->RastPort, 163, 69) == 0, "reveal marker inside cover");
+
 done:
     if (top) DeleteLayer(0, top);
     if (middle) DeleteLayer(0, middle);
