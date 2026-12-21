@@ -138,9 +138,14 @@ static void check_clipping(struct Screen *screen)
     check(w != NULL, "open populated drawer");
     if (w) {
         Delay(50);
+        /* A marker between the icons detects a clear even if all the
+         * icons look the same once the redraw has finished. */
+        SetAPen(w->RPort, 3);
+        WritePixel(w->RPort, 70, 40);
         SizeWindow(w, 155 - w->Width, 100 - w->Height);
         Delay(50);
         check(w->Width == 155 && w->Height == 100, "shrink populated drawer");
+        check(ReadPixel(w->RPort, 70, 40) == 3, "retain the unchanged area when shrinking");
         di = GetScreenDrawInfo(screen);
         check(di != NULL, "get screen pens");
         if (di) {
@@ -152,6 +157,17 @@ static void check_clipping(struct Screen *screen)
                   ReadPixel(w->RPort, 35, w->Height - 1) == di->dri_Pens[SHADOWPEN],
                   "shrinking preserves both sides of the bottom frame");
             FreeScreenDrawInfo(screen, di);
+        }
+        SizeWindow(w, 300 - w->Width, 185 - w->Height);
+        Delay(60);
+        check(ReadPixel(w->RPort, 70, 40) == 3, "retain the unchanged area when growing");
+        {
+            BOOL ink = FALSE;
+            WORD x, y;
+            for (y = 140; y < 158; ++y)
+                for (x = 224; x < 264; ++x)
+                    if (ReadPixel(w->RPort, x, y) == 1) ink = TRUE;
+            check(ink, "reveal icon outside the original viewport");
         }
     }
     if (w) CloseWorkbenchObjectA("RAM:FrameTest", NULL);

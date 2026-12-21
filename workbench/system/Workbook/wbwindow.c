@@ -229,9 +229,7 @@ static int wbwiIconCmp(Class *cl, Object *obj, Object *a, Object *b)
     return Stricmp(al, bl);
 }
 
-static void wbRedimension(Class *cl, Object *obj);
-
-static void wbProgressiveRedimension(Class *cl, Object *obj)
+static void wbUpdateGeometry(Class *cl, Object *obj)
 {
     struct WorkbookBase *wb = (APTR)cl->cl_UserData;
     struct wbWindow *my = INST_DATA(cl, obj);
@@ -336,7 +334,7 @@ static void wbwiAppend(Class *cl, Object *obj, Object *iobj)
         opmmsg.MethodID = OM_ADDMEMBER;
         opmmsg.opam_Object = iobj;
         DoMethodA(my->Set, (Msg)&opmmsg);
-        wbProgressiveRedimension(cl, obj);
+        wbUpdateGeometry(cl, obj);
 
         if (haveOldAutoBounds) {
             /* Erase the old images, then redraw the loaded set at its final
@@ -472,61 +470,15 @@ static void wbAddAppIcons(Class *cl, Object *obj)
     }
 }
 
-static void wbRedimension(Class *cl, Object *obj)
+/* Only erase stale icon positions after scrolling or reflow. Ordinary
+ * refreshes can draw over pixels preserved by the smart-refresh layer. */
+static void wbRepaintArea(struct WorkbookBase *wb, struct wbWindow *my)
 {
-    struct WorkbookBase *wb = (APTR)cl->cl_UserData;
-    struct wbWindow *my = INST_DATA(cl, obj);
     struct Window *win = my->Window;
-    struct IBox    real;     /* pos & size of the inner window area */
-    IPTR setWidth = 0, setHeight = 0;
-    WORD borderRight = win->BorderRight;
-    WORD borderBottom = win->BorderBottom;
 
-    real.Left = win->BorderLeft;
-    real.Top  = win->BorderTop;
-    real.Width = win->Width - (win->BorderLeft + borderRight);
-    real.Height= win->Height- (win->BorderTop  + borderBottom);
-
-    D(bug("%s: Real   (%d,%d) %dx%d\n", __func__,
-                real.Left, real.Top, real.Width, real.Height));
-    D(bug("%s: Border (%d,%d) %dx%d\n", __func__,
-                my->Window->BorderLeft, my->Window->BorderTop,
-                my->Window->BorderRight, my->Window->BorderBottom));
-
-    SetAttrs(my->Area, GA_Top, real.Top,
-                       GA_Left,  real.Left,
-                       GA_Width, real.Width,
-                       GA_Height, real.Height,
-                       TAG_END);
-
-    SetAttrs(my->ScrollH, PGA_Visible, real.Width, TAG_END);
-    SetAttrs(my->ScrollV, PGA_Visible, real.Height, TAG_END);
-
-    GetAttr(GA_Width, my->Set, &setWidth);
-    GetAttr(GA_Height, my->Set, &setHeight);
-    UpdateAttrs(obj, NULL, 0,
-                     WBVA_VirtWidth, setWidth,
-                     WBVA_VirtHeight, setHeight,
-                     TAG_END);
-
-    /* Clear the background to the right of the icons*/
-    if (setWidth < real.Width) {
-        SetAPen(win->RPort,0);
-        RectFill(win->RPort, win->BorderLeft + setWidth, win->BorderTop,
-                win->Width - borderRight - 1,
-                win->Height - borderBottom - 1);
-    } else {
-        setWidth = real.Width;
-    }
-
-    /* Clear the background beneath the icons*/
-    if (setHeight < real.Height) {
-        SetAPen(win->RPort,0);
-        RectFill(win->RPort, win->BorderLeft, win->BorderTop + setHeight,
-                setWidth - borderRight - 1,
-                win->Height - borderBottom - 1);
-    }
-
+    EraseRect(win->RPort, win->BorderLeft, win->BorderTop,
+              win->Width - win->BorderRight - 1, win->Height - win->BorderBottom - 1);
+    RefreshGList((struct Gadget *)my->Area, win, NULL, 1);
 }
 
 /* Rescan the Lock for new entries */
@@ -744,7 +696,7 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
     }
     ModifyIDCMP(my->Window, idcmp);
 
-    /* The gadgets' layout will be performed during wbRedimension
+    /* The gadgets' layout will be performed during wbUpdateGeometry
      */
     AddGadget(my->Window, (struct Gadget *)(my->Area = NewObject(WBVirtual, NULL,
                 WBVA_Gadget, (IPTR)my->Set,
@@ -829,8 +781,7 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
         }
     }
 
-    SetAttrs(my->Set, WBSA_MaxWidth,
-             my->Window->Width - (my->Window->BorderLeft + my->Window->BorderRight));
+    wbSetWidth(wb, my->Set, my->Window->Width - my->Window->BorderLeft - my->Window->BorderRight);
     RefreshGadgets(my->Window->FirstGadget, my->Window, NULL);
 
     wbRescan(cl, obj);
@@ -977,7 +928,7 @@ static IPTR WBWindowUpdate(Class *cl, Object *obj, struct opUpdate *opu)
 
     if (!(opu->opu_Flags & OPUF_INTERIM)) {
         if (areaChanged)
-            RefreshGList((struct Gadget *)my->Area, my->Window, NULL, 1);
+            wbRepaintArea(wb, my);
         if (refreshH)
             RefreshGList((struct Gadget *)my->ScrollH, my->Window, NULL, 1);
         if (refreshV)
@@ -993,15 +944,23 @@ static IPTR WBWindowNewSize(Class *cl, Object *obj, Msg msg)
     struct WorkbookBase *wb = (APTR)cl->cl_UserData;
     struct wbWindow *my = INST_DATA(cl, obj);
     struct Window *win = my->Window;
-    struct Region *clip;
+    struct Gadget *area = (struct Gadget *)my->Area;
+    struct Gadget *set = (struct Gadget *)my->Set;
+    WORD width = area->Width, height = area->Height;
+    WORD left = set->LeftEdge, top = set->TopEdge;
+    BOOL moved = wbSetWidth(wb, my->Set, win->Width - win->BorderLeft - win->BorderRight);
 
-    SetAttrs(my->Set, WBSA_MaxWidth,
-             win->Width - (win->BorderLeft + win->BorderRight));
-
-    /* Clip to the window for drawing */
-    clip = wbClipWindow(wb, win);
-    wbRedimension(cl, obj);
-    wbUnclipWindow(wb, win, clip);
+    wbUpdateGeometry(cl, obj);
+    if (moved || left != set->LeftEdge || top != set->TopEdge) {
+        /* Changing the viewport may also have clamped a scroll offset. */
+        wbRepaintArea(wb, my);
+    } else if ((area->Width > width && left + set->Width > area->LeftEdge + width) ||
+               (area->Height > height && top + set->Height > area->TopEdge + height)) {
+        /* Newly exposed icons need drawing. Keep the existing ones visible. */
+        RefreshGList(area, win, NULL, 1);
+    }
+    RefreshGList((struct Gadget *)my->ScrollH, win, NULL, 1);
+    RefreshGList((struct Gadget *)my->ScrollV, win, NULL, 1);
 
     return 0;
 }

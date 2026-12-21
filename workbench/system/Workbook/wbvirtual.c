@@ -236,6 +236,13 @@ static IPTR WBVirtualRender(Class *cl, Object *obj, struct gpRender *gpr)
     if (!ginfo || !ginfo->gi_Window)
         return FALSE;
 
+    /* Intuition can request a render using the previous size before
+     * IDCMP_NEWSIZE. Workbook will update the viewport and paint any
+     * newly visible icons once it has the final layout. */
+    if (gadget->Width != ginfo->gi_Window->Width - ginfo->gi_Window->BorderLeft - ginfo->gi_Window->BorderRight ||
+        gadget->Height != ginfo->gi_Window->Height - ginfo->gi_Window->BorderTop - ginfo->gi_Window->BorderBottom)
+        return FALSE;
+
     /* Redraw the child */
     struct Region *region, *old;
     if ((region = NewRegion())) {

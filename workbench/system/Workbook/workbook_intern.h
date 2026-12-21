@@ -8,7 +8,7 @@
 #define WORKBOOK_H
 
 #define WB_VERSION	1
-#define WB_REVISION	6
+#define WB_REVISION	7
 
 #include <dos/bptr.h>
 #include <intuition/classes.h>
@@ -59,6 +59,7 @@ extern struct ExecBase *SysBase;
 #include <string.h>
 #include <proto/exec.h>
 
+BOOL wbSetWidth(struct WorkbookBase *wb, Object *obj, WORD width);
 void wbWindowSelect(struct WorkbookBase *wb, Object *window, const struct IntuiMessage *click);
 void wbIconSelect(struct WorkbookBase *wb, Object *icon, struct Window *win,
                   const struct IntuiMessage *click, BOOL extend);

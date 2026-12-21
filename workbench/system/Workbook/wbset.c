@@ -77,13 +77,14 @@ static BOOL wbFixedCollision(struct WorkbookBase *wb, struct wbSet *my,
     return collision;
 }
 
-static void rearrange(Class *cl, Object *obj)
+static BOOL rearrange(Class *cl, Object *obj)
 {
     struct WorkbookBase *wb = (APTR)cl->cl_UserData;
     struct wbSet *my = INST_DATA(cl, obj);
     struct wbSetNode *node;
     struct IBox sbox;
     WORD CurrRight, CurrBottom, RowHeight;
+    BOOL moved = FALSE;
 
     /* First, remove all autoobjects from the superclass */
     ForeachNode(&my->AutoObjects, node) {
@@ -143,10 +144,26 @@ static void rearrange(Class *cl, Object *obj)
 
         D(bug("New icon position: @%d,%d\n", ibox.Left, ibox.Top));
 
-        SetAttrs(iobj, GA_Left, ibox.Left, GA_Top, ibox.Top, TAG_END);
+        /* OM_REMMEMBER converted these coordinates to group space. */
+        if (((struct Gadget *)iobj)->LeftEdge != ibox.Left ||
+            ((struct Gadget *)iobj)->TopEdge != ibox.Top) {
+            SetAttrs(iobj, GA_Left, ibox.Left, GA_Top, ibox.Top, TAG_END);
+            moved = TRUE;
+        }
 
         DoSuperMethod(cl, obj, OM_ADDMEMBER, iobj);
     }
+    return moved;
+}
+
+/* Return whether changing the row width actually relocated any icons. */
+BOOL wbSetWidth(struct WorkbookBase *wb, Object *obj, WORD width)
+{
+    struct wbSet *my = INST_DATA(WBSet, obj);
+
+    if (my->MaxWidth == width) return FALSE;
+    my->MaxWidth = width;
+    return rearrange(WBSet, obj);
 }
 
 // OM_ADDMEMBER
@@ -252,7 +269,6 @@ static IPTR WBSetGet(Class *cl, Object *obj, struct opGet *opg)
 static IPTR WBSetUpdate(Class *cl, Object *obj, struct opUpdate *opu)
 {
     struct WorkbookBase *wb = (APTR)cl->cl_UserData;
-    struct wbSet *my = INST_DATA(cl, obj);
     IPTR rc;
     struct TagItem *tag;
     struct TagItem *tstate;
@@ -266,8 +282,7 @@ static IPTR WBSetUpdate(Class *cl, Object *obj, struct opUpdate *opu)
     while ((tag = NextTagItem(&tstate))) {
         switch (tag->ti_Tag) {
         case WBSA_MaxWidth:
-            my->MaxWidth = (WORD)tag->ti_Data;
-            rearrange(cl, obj);
+            wbSetWidth(wb, obj, (WORD)tag->ti_Data);
             rc |= TRUE;
         default:
             break;
@@ -299,23 +314,6 @@ static IPTR WBSetDispose(Class *cl, Object *obj, Msg msg)
     return DoSuperMethodA(cl, obj, msg);
 }
 
-// GM_RENDER
-static IPTR WBSetRender(Class *cl, Object *obj, struct gpRender *gpr)
-{
-    struct WorkbookBase *wb = (APTR)cl->cl_UserData;
-    struct IBox box;
-
-    wbGABox(wb, obj, &box);
-
-    /* Clear the area first */
-    EraseRect(gpr->gpr_RPort, box.Left, box.Top,
-              box.Left + box.Width - 1,
-              box.Top  + box.Height - 1);
-
-    return DoSuperMethodA(cl, obj, (Msg)gpr);
-}
-
-
 static IPTR dispatcher(Class *cl, Object *obj, Msg msg)
 {
     IPTR rc = 0;
@@ -328,7 +326,6 @@ static IPTR dispatcher(Class *cl, Object *obj, Msg msg)
     case OM_UPDATE:     rc = WBSetUpdate(cl, obj, (APTR)msg); break;
     case OM_ADDMEMBER:  rc = WBSetAddMember(cl, obj, (APTR)msg); break;
     case OM_REMMEMBER:  rc = WBSetRemMember(cl, obj, (APTR)msg); break;
-    case GM_RENDER: rc = WBSetRender(cl, obj, (APTR)msg); break;
     default:        rc = DoSuperMethodA(cl, obj, msg); break;
     }
 
