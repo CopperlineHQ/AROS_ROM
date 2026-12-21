@@ -3,7 +3,7 @@
 
 /*
     Copyright  1995-2026, The AROS Development Team. All rights reserved.
-    Copyright  2001-2003, The MorphOS Development Team. All Rights Reserved.
+    Copyright  2001-2026, The MorphOS Development Team. All Rights Reserved.
     $Id$
 */
 
@@ -122,6 +122,7 @@ struct MenuHandlerData
     BOOL            	 keepmenuup;
     BOOL                 layerMenus;
     struct BitMap       *keyImage;
+    struct Window       *surfaces;
     BOOL                 TrueColor;
     ULONG           	 openseconds;
     ULONG           	 openmicros;

@@ -130,6 +130,9 @@ void DefaultMenuHandler(struct MenuTaskParams *taskparams)
     struct GfxBase          *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
     struct MenuHandlerData *mhd = AllocMem(sizeof(*mhd), MEMF_PUBLIC | MEMF_CLEAR);
     struct MsgPort *port = mhd ? CreateMsgPort() : NULL;
+    /* These private descriptors live only on the menu task's stack.
+     * They are never published as Intuition windows. */
+    struct Window surfaces[3] = {0};
 
     if (!port && mhd)
         FreeMem(mhd, sizeof(*mhd));
@@ -141,6 +144,7 @@ void DefaultMenuHandler(struct MenuTaskParams *taskparams)
     if (!port)
         return;
 
+    mhd->surfaces = surfaces;
     D(bug("DefaultMenuHandler: initialization ok. Now waiting for messages from Intuition.\n"));
 
     for(;;)
@@ -172,8 +176,12 @@ void DefaultMenuHandler(struct MenuTaskParams *taskparams)
                 mhd->layerMenus = !mhd->TrueColor && !MENUS_UNDERMOUSE(IntuitionBase) &&
                     UseLayerMenus(mhd->scr) &&
                     OCLASS(GetPrivScreen(mhd->scr)->MenuDecorObj) == GetPrivIBase(IntuitionBase)->MenuDecorClass;
+                mhd->activemenu = NULL;
                 MakeMenuBarWin(mhd, IntuitionBase);
-                HandleMouseMove(mhd, IntuitionBase);
+                if (mhd->activemenu)
+                    MakeMenuWin(mhd, IntuitionBase);
+                else
+                    HandleMouseMove(mhd, IntuitionBase);
                 mhd->active = TRUE;
                 break;
 
@@ -578,6 +586,7 @@ static inline BOOL CustomDrawBackground(struct RastPort *rp, struct Window *win,
 {
     struct mdpDrawBackground  msg;
 
+    if (mhd->layerMenus) return FALSE;
     msg.MethodID = MDM_DRAWBACKGROUND;
     msg.mdp_RPort = rp;
     msg.mdp_TrueColor = mhd->TrueColor;
@@ -836,6 +845,7 @@ static BOOL InitMenuDecor(struct MenuHandlerData *mhd, IPTR *buffer, struct TagI
     IPTR userbuffersize;
     struct mdpInitMenu  msg;
 
+    if (mhd->layerMenus) return TRUE;
     GetAttr(MDA_UserBuffer, ((struct IntScreen *)(mhd->scr))->MenuDecorObj, &userbuffersize);
 
     if (userbuffersize)
@@ -867,6 +877,7 @@ static void ExitMenuDecor(struct MenuHandlerData *mhd, IPTR *buffer, struct Intu
 {
     struct mdpExitMenu  msg;
 
+    if (mhd->layerMenus) return;
     msg.MethodID       = MDM_EXITMENU;
     msg.mdp_TrueColor  = mhd->TrueColor;
     msg.mdp_UserBuffer = *buffer;
@@ -881,12 +892,11 @@ static void ExitMenuDecor(struct MenuHandlerData *mhd, IPTR *buffer, struct Intu
 
 /* A popup only needs a clipped RastPort and geometry. Keep a private
  * descriptor for the renderers, without opening or activating a window. */
-static struct Window *OpenMenuSurface(struct TagItem *tags,
+static struct Window *OpenMenuSurface(struct TagItem *tags, struct Window *win,
     struct MenuHandlerData *mhd, struct IntuitionBase *IntuitionBase)
 {
     struct LayersBase *LayersBase = GetPrivIBase(IntuitionBase)->LayersBase;
     struct Screen *scr = mhd->scr;
-    struct Window *win;
     LONG x = tags[0].ti_Data, y = tags[1].ti_Data;
     LONG width = tags[2].ti_Data, height = tags[3].ti_Data;
 
@@ -898,9 +908,6 @@ static struct Window *OpenMenuSurface(struct TagItem *tags,
     width = min(width, scr->Width - x);
     height = min(height, scr->Height - y);
 
-    win = AllocMem(sizeof(*win), MEMF_PUBLIC | MEMF_CLEAR);
-    if (!win)
-        return NULL;
     win->LeftEdge = x;
     win->TopEdge = y;
     win->Width = width;
@@ -910,10 +917,7 @@ static struct Window *OpenMenuSurface(struct TagItem *tags,
         x, y, x + width - 1, y + height - 1, LAYERSMART,
         LA_BackfillHook, LAYERS_NOBACKFILL, LA_BackupSimple, TRUE, TAG_DONE);
     if (!win->WLayer)
-    {
-        FreeMem(win, sizeof(*win));
         return NULL;
-    }
     win->RPort = win->WLayer->rp;
     return win;
 }
@@ -946,7 +950,8 @@ static void PaintMenuSurface(struct Window *win, struct MenuHandlerData *mhd,
             ULONG stride = (width >> 3) * win->Height;
             UWORD i;
             InitBitMap(&bitmap, depth, width, win->Height);
-            BltClear(data, stride * depth, 1);
+            /* The default decorator paints the complete opaque surface.
+             * The final blit excludes any word-alignment padding. */
             for (i = 0; i < depth; ++i)
                 bitmap.Planes[i] = data + stride * i;
             rp.BitMap = &bitmap;
@@ -982,7 +987,6 @@ static void CloseMenuSurface(struct Window *win, struct MenuHandlerData *mhd,
         return;
     }
     DeleteLayer(0, win->WLayer);
-    FreeMem(win, sizeof(*win));
     CheckLayers(mhd->scr, IntuitionBase);
 }
 
@@ -1087,7 +1091,7 @@ static void MakeMenuBarWin(struct MenuHandlerData *mhd, struct IntuitionBase *In
     
     D(bug("MakeMenuBarWin: mhd 0x%lx\n", mhd));
 
-    mhd->menubarwin = OpenMenuSurface(win_tags, mhd, IntuitionBase);
+    mhd->menubarwin = OpenMenuSurface(win_tags, &mhd->surfaces[0], mhd, IntuitionBase);
     if (!mhd->menubarwin)
     {
         ExitMenuDecor(mhd, &mhd->BarDecorUserBuffer, IntuitionBase);
@@ -1099,6 +1103,15 @@ static void MakeMenuBarWin(struct MenuHandlerData *mhd, struct IntuitionBase *In
         menu->Flags &= ~HIGHITEM;
     }
 
+    /* Paint the initial highlight into the same offscreen image as the
+     * bar. Avoid publishing an unselected title and inverting it later. */
+    if (mhd->layerMenus && MENUS_AMIGALOOK(IntuitionBase))
+    {
+        mhd->scrmousex = mhd->scr->MouseX;
+        mhd->scrmousey = mhd->scr->MouseY;
+        if (MenuWindowAt(mhd, IntuitionBase) == mhd->menubarwin)
+            mhd->activemenu = FindMenu(&mhd->activemenunum, mhd, IntuitionBase);
+    }
     PaintMenuSurface(mhd->menubarwin, mhd, RenderMenuBar, IntuitionBase);
 }
 
@@ -1137,7 +1150,8 @@ static void RenderMenuBar(struct MenuHandlerData *mhd, struct IntuitionBase *Int
         }
         else
         {
-            if (!CustomDrawBackground(rp, win, 0, 0, win->Width - 1, win->Height - 1, 0, mhd, IntuitionBase))
+            if ((!mhd->layerMenus || !DrawMenuBackground(win, mhd->dri, TRUE, IntuitionBase)) &&
+                !CustomDrawBackground(rp, win, 0, 0, win->Width - 1, win->Height - 1, 0, mhd, IntuitionBase))
             {
                 if (MENUS_AMIGALOOK(IntuitionBase))
                 {
@@ -1168,6 +1182,8 @@ static void RenderMenuBar(struct MenuHandlerData *mhd, struct IntuitionBase *Int
         {
             RenderMenuTitle(menu, mhd, IntuitionBase);
         }
+        if (mhd->activemenu)
+            HighlightMenuTitle(mhd->activemenu, mhd, IntuitionBase);
     }
 }
 
@@ -1352,7 +1368,7 @@ static void MakeMenuWin(struct MenuHandlerData *mhd, struct IntuitionBase *Intui
 
             if (!InitMenuDecor(mhd, &mhd->DecorUserBuffer, win_tags, MDP_MDF_ITEM, IntuitionBase)) return;
 
-            mhd->menuwin = OpenMenuSurface(win_tags, mhd, IntuitionBase);
+            mhd->menuwin = OpenMenuSurface(win_tags, &mhd->surfaces[1], mhd, IntuitionBase);
             if (!mhd->menuwin)
             {
                 ExitMenuDecor(mhd, &mhd->DecorUserBuffer, IntuitionBase);
@@ -1474,7 +1490,7 @@ static void MakeSubMenuWin(struct MenuHandlerData *mhd, struct IntuitionBase *In
         }
 
         if (!InitMenuDecor(mhd, &mhd->SubDecorUserBuffer, win_tags, MDP_MDF_SUBITEM, IntuitionBase)) return;
-        mhd->submenuwin = OpenMenuSurface(win_tags, mhd, IntuitionBase);
+        mhd->submenuwin = OpenMenuSurface(win_tags, &mhd->surfaces[2], mhd, IntuitionBase);
         if (!mhd->submenuwin)
         {
             ExitMenuDecor(mhd, &mhd->SubDecorUserBuffer, IntuitionBase);
@@ -1656,7 +1672,8 @@ static void RenderMenuBG(struct Window *win, struct MenuHandlerData *mhd,
     struct RastPort *rp = win->RPort;
     WORD             borderx, bordery;
 
-    if (CustomDrawBackground(rp, win, 0, 0, win->Width - 1, win->Height - 1, 0, mhd, IntuitionBase)) return;
+    if ((mhd->layerMenus && DrawMenuBackground(win, mhd->dri, FALSE, IntuitionBase)) ||
+        CustomDrawBackground(rp, win, 0, 0, win->Width - 1, win->Height - 1, 0, mhd, IntuitionBase)) return;
 
     if (MENUS_AMIGALOOK(IntuitionBase))
     {

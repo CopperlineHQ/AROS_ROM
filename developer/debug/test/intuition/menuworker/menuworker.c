@@ -106,9 +106,18 @@ int main(void)
         .Flags = ITEMTEXT | ITEMENABLED | CHECKIT | CHECKED | COMMSEQ,
         .ItemFill = &text, .NextSelect = MENUNULL
     };
+    struct IntuiText secondText = { .LeftEdge = 3, .IText = "Other" };
+    struct MenuItem secondItem = {
+        .Width = 57, .Height = 16, .Flags = ITEMTEXT | ITEMENABLED,
+        .ItemFill = &secondText, .NextSelect = MENUNULL
+    };
+    struct Menu second = {
+        .LeftEdge = 82, .Width = 64, .Height = 11, .Flags = MENUENABLED,
+        .MenuName = "Second", .FirstItem = &secondItem
+    };
     struct Menu menu = {
         .LeftEdge = 12, .Width = 60, .Height = 11, .Flags = MENUENABLED,
-        .MenuName = "Gap", .FirstItem = &item
+        .MenuName = "Gap", .FirstItem = &item, .NextMenu = &second
     };
     struct MsgPort *port = CreateMsgPort();
     struct IOStdReq *io = NULL;
@@ -211,6 +220,21 @@ int main(void)
           "item obscures the mark");
     SetAPen(window->RPort, 2);
     RectFill(window->RPort, 60, 19, 70, 24);
+    /* Reuse the pull-down at a different width, then return to the
+     * first item. The old title and covered drawing must be restored. */
+    pointer.iepp_Position.X = 104;
+    move.ie_Qualifier = IEQUALIFIER_RBUTTON;
+    check(send_event(io, &move), "switch to second menu");
+    Delay(25);
+    check((second.Flags & MIDRAWN) && !(menu.Flags & MIDRAWN),
+          "only second menu is visible");
+    check(ReadPixel(&window->WScreen->RastPort, 62, 22) == 2,
+          "first menu revealed drawing behind it");
+    pointer.iepp_Position.X = 48;
+    check(send_event(io, &move), "switch back to first menu");
+    Delay(25);
+    check((menu.Flags & MIDRAWN) && !(second.Flags & MIDRAWN),
+          "first menu is visible again");
     pointer.iepp_Position.Y = 22;
     move.ie_Qualifier = IEQUALIFIER_RBUTTON;
     check(send_event(io, &move), "move to first item");

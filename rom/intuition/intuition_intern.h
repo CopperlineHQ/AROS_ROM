@@ -1100,6 +1100,8 @@ extern void AddScreenViewPort(struct Screen *screen, struct IntuitionBase *Intui
 extern void RemoveScreenViewPort(struct Screen *screen, struct IntuitionBase *IntuitionBase);
 extern void BuildScreenViewPorts(struct IntuitionBase *IntuitionBase);
 extern BOOL RefreshFocusFrame(struct Window *window, struct IntuitionBase *IntuitionBase);
+extern BOOL DrawMenuBackground(struct Window *win, struct DrawInfo *dri,
+                        BOOL bar, struct IntuitionBase *IntuitionBase);
 extern BOOL DrawMenuSymbol(struct RastPort *rp, struct DrawInfo *dri,
                     struct Image *im, WORD x, WORD y, struct IntuitionBase *IntuitionBase);
 extern BOOL DrawMenuText(struct RastPort *rp, CONST_STRPTR text, WORD len,

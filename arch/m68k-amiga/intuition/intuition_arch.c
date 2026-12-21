@@ -61,6 +61,49 @@ BOOL UseLayerMenus(struct Screen *screen)
     return bm && (bm->Flags & BMF_STANDARD);
 }
 
+/* On a two-plane classic menu the paper and ink masks are complements.
+ * Initialize the entire offscreen surface, including its trim, in one pass. */
+BOOL DrawMenuBackground(struct Window *win, struct DrawInfo *dri,
+                        BOOL bar, struct IntuitionBase *IntuitionBase)
+{
+    struct RastPort *rp = win->RPort;
+    struct BitMap *bm = rp->BitMap;
+    UWORD *ink, *paper;
+    WORD row, words;
+    UWORD right;
+    if (rp->Layer || !bm || !(bm->Flags & BMF_STANDARD) ||
+        (bm->Flags & BMF_INTERLEAVED) || bm->Depth != 2 || rp->Mask != 0xff ||
+        !MENUS_AMIGALOOK(IntuitionBase) || dri->dri_Pens[BARBLOCKPEN] != 2 ||
+        dri->dri_Pens[bar ? BARTRIMPEN : BARDETAILPEN] != 1 ||
+        win->WScreen->MenuHBorder != 4 || win->WScreen->MenuVBorder != 2 ||
+        win->Width < 16 || (win->Width & 15) == 1 ||
+        win->Height < 3 || win->Height > bm->Rows ||
+        bm->BytesPerRow != ((win->Width + 15) >> 4) * 2)
+        return FALSE;
+
+    words = bm->BytesPerRow / 2;
+    /* A two-pixel right edge split over two words uses the fallback. */
+    right = bar ? 0 : 3U << ((16 - win->Width) & 15);
+    ink = (UWORD *)bm->Planes[0];
+    paper = (UWORD *)bm->Planes[1];
+    for (row = 0; row < win->Height; ++row) {
+        BOOL rule = (!bar && !row) || row == win->Height - 1;
+        WORD count = words;
+        UWORD bits = rule ? 0xffff : 0;
+        while (count--) {
+            *ink++ = bits;
+            *paper++ = ~bits;
+        }
+        if (!bar && !rule) {
+            ink[-words] |= 0xc000;
+            paper[-words] &= ~0xc000;
+            ink[-1] |= right;
+            paper[-1] &= ~right;
+        }
+    }
+    return TRUE;
+}
+
 /* Opaque symbols in the classic two-plane menu surface. Each row
  * fits in at most two words. Leave layered or custom images alone. */
 BOOL DrawMenuSymbol(struct RastPort *rp, struct DrawInfo *dri,
@@ -134,7 +177,7 @@ BOOL DrawMenuText(struct RastPort *rp, CONST_STRPTR text, WORD len,
     struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
     struct BitMap *bm = rp->BitMap;
     struct TextFont *font = rp->Font;
-    UWORD shift = x & 7;
+    UWORD shift = x & 15;
     ULONG offset;
     WORD i;
 
@@ -156,27 +199,54 @@ BOOL DrawMenuText(struct RastPort *rp, CONST_STRPTR text, WORD len,
             return FALSE;
     }
 
-    offset = (ULONG)y * bm->BytesPerRow + (x >> 3);
+    offset = (ULONG)y * bm->BytesPerRow + (x >> 4) * 2;
     WaitBlit();
-    for (i = 0; i < len; ++i, ++offset) {
+    for (i = 0; i < len; ++i) {
         ULONG loc = ((ULONG *)font->tf_CharLoc)[(UBYTE)text[i] - font->tf_LoChar];
         UBYTE *glyph = (UBYTE *)font->tf_CharData + (loc >> 19);
         UBYTE *a = bm->Planes[0] + offset;
         UBYTE *b = bm->Planes[1] + offset;
         WORD row;
-        for (row = 0; row < 8; ++row) {
-            UBYTE bits = *glyph >> shift;
-            if (pen & 1) a[0] |= bits; else a[0] &= ~bits;
-            if (pen & 2) b[0] |= bits; else b[0] &= ~bits;
-            if (shift) {
-                bits = *glyph << (8 - shift);
-                if (pen & 1) a[1] |= bits; else a[1] &= ~bits;
-                if (pen & 2) b[1] |= bits; else b[1] &= ~bits;
+        /* Most labels use pen 1. Each glyph fits in one word or spans
+         * two adjacent words. Never touch the next word at a row end. */
+        if (pen == 1) {
+            if (shift <= 8) {
+                for (row = 0; row < 8; ++row) {
+                    UWORD bits = (UWORD)*glyph << (8 - shift);
+                    *(UWORD *)a |= bits;
+                    *(UWORD *)b &= ~bits;
+                    glyph += font->tf_Modulo;
+                    a += bm->BytesPerRow;
+                    b += bm->BytesPerRow;
+                }
+            } else {
+                for (row = 0; row < 8; ++row) {
+                    ULONG bits = (ULONG)*glyph << (24 - shift);
+                    *(ULONG *)a |= bits;
+                    *(ULONG *)b &= ~bits;
+                    glyph += font->tf_Modulo;
+                    a += bm->BytesPerRow;
+                    b += bm->BytesPerRow;
+                }
             }
-            glyph += font->tf_Modulo;
-            a += bm->BytesPerRow;
-            b += bm->BytesPerRow;
+        } else {
+            for (row = 0; row < 8; ++row) {
+                ULONG bits = (ULONG)*glyph << (24 - shift);
+                UWORD *lo = (UWORD *)a;
+                UWORD *hi = (UWORD *)b;
+                if (pen & 1) *lo |= bits >> 16; else *lo &= ~(bits >> 16);
+                if (pen & 2) *hi |= bits >> 16; else *hi &= ~(bits >> 16);
+                if ((UWORD)bits) {
+                    if (pen & 1) lo[1] |= bits; else lo[1] &= ~bits;
+                    if (pen & 2) hi[1] |= bits; else hi[1] &= ~bits;
+                }
+                glyph += font->tf_Modulo;
+                a += bm->BytesPerRow;
+                b += bm->BytesPerRow;
+            }
         }
+        if (shift >= 8) offset += 2;
+        shift ^= 8;
     }
     Move(rp, x + 8 * len, y + rp->TxBaseline);
     return TRUE;
