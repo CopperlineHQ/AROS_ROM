@@ -32,8 +32,6 @@ struct wbIcon {
     WORD               DrawOffsetX;
     WORD               DrawOffsetY;
     BOOL               Positioned;
-
-    struct timeval LastActive;
 };
 
 const struct TagItem wbIcon_DrawTags[] = {
@@ -159,6 +157,9 @@ static IPTR wbIconDispose(Class *cl, Object *obj, Msg msg)
     PutIconTagList(my->File, my->Icon, tags);
 #endif
 
+    if (wb->wb_LastIcon == obj)
+        wb->wb_LastIcon = NULL;
+
     /* If my->File is set, then we allocated it
      * and my->Icon. Otherwise, Icon was passed in
      * via WBIA_Icon, and its the caller's responsibility.
@@ -227,16 +228,20 @@ static IPTR wbIconRender(Class *cl, Object *obj, struct gpRender *gpr)
 void wbIconSelect(struct WorkbookBase *wb, Object *obj, struct Window *win,
                   const struct IntuiMessage *click, BOOL extend)
 {
-    struct wbIcon *my = INST_DATA(WBIcon, obj);
     struct Gadget *g = (struct Gadget *)obj;
     BOOL selected = (g->Flags & GFLG_SELECTED) != 0;
-    BOOL select = click && !(extend && selected);
-    BOOL open = selected && select &&
-        DoubleClick(my->LastActive.tv_secs, my->LastActive.tv_micro,
+    /* Recognise the second click before applying Shift's selection toggle.
+     * The first Shift-click may have selected or deselected this icon. */
+    BOOL open = click && wb->wb_LastIcon == obj &&
+        DoubleClick(wb->wb_ClickSeconds, wb->wb_ClickMicros,
                     click->Seconds, click->Micros);
+    BOOL select = click && (open || !extend || !selected);
 
-    my->LastActive.tv_secs = select && !open ? click->Seconds : 0;
-    my->LastActive.tv_micro = select && !open ? click->Micros : 0;
+    if (click) {
+        wb->wb_LastIcon = open ? NULL : obj;
+        wb->wb_ClickSeconds = click->Seconds;
+        wb->wb_ClickMicros = click->Micros;
+    }
     if (select != selected) {
         if (select)
             g->Flags |= GFLG_SELECTED;
@@ -262,6 +267,11 @@ static IPTR wbIconOpen(Class *cl, Object *obj, Msg msg)
         { NP_Seglist,     (IPTR)wb->wb_OpenerSegList },
         { NP_Arguments,   (IPTR)my->File },
         { NP_FreeSeglist, FALSE },
+        /* The opener gets an absolute path. Inheriting Workbook's
+         * PROGDIR lock can fail before the child starts if the boot
+         * disk was ejected. Let the child request missing media. */
+        { NP_HomeDir,     BNULL },
+        { NP_WindowPtr,   0 },
         { TAG_END, 0 },
     };
     CreateNewProc(tags);

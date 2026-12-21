@@ -1042,6 +1042,8 @@ void wbWindowSelect(struct WorkbookBase *wb, Object *obj, const struct IntuiMess
             wbIconSelect(wb, entry->wbwiObject, my->Window, NULL, FALSE);
         }
     }
+    if (!hit && click->IDCMPWindow == my->Window)
+        wb->wb_LastIcon = NULL;
 }
 
 static IPTR WBWindowForSelectedIcons(Class *cl, Object *obj, IPTR MethodID)

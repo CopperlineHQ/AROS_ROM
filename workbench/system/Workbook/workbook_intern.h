@@ -8,7 +8,7 @@
 #define WORKBOOK_H
 
 #define WB_VERSION	1
-#define WB_REVISION	1
+#define WB_REVISION	2
 
 #include <dos/bptr.h>
 #include <intuition/classes.h>
@@ -31,6 +31,8 @@ struct WorkbookBase {
     Class  *wb_WBSet;
 
     Object *wb_App;
+    Object *wb_LastIcon;
+    ULONG wb_ClickSeconds, wb_ClickMicros;
 
     /* Create a new task that simply OpenWorkbenchObject()'s
      * it's argment.
