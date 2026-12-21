@@ -12,6 +12,8 @@
 
 #include "lowlevel_intern.h"
 
+#define CONTROL_COUNT 11
+
 struct CreateKeys
 {
     struct Interrupt vblank;
@@ -20,11 +22,13 @@ struct CreateKeys
     UWORD users[2];
     UWORD sampled[2];
     UWORD sent[2];
+    UWORD repeat[2];
+    UBYTE held[2][CONTROL_COUNT];
     BOOL busy;
 };
 
 /* Low four bits are directions, followed by the seven controller buttons. */
-static const UBYTE codes[] = {
+static const UBYTE codes[CONTROL_COUNT] = {
     RAWKEY_PORT0_JOY_RIGHT, RAWKEY_PORT0_JOY_LEFT,
     RAWKEY_PORT0_JOY_DOWN, RAWKEY_PORT0_JOY_UP,
     RAWKEY_PORT0_BUTTON_PLAY, RAWKEY_PORT0_BUTTON_REVERSE,
@@ -33,9 +37,13 @@ static const UBYTE codes[] = {
     RAWKEY_PORT0_BUTTON_BLUE
 };
 
+/* The CD32 starts repeating after about 29 vertical blanks. Each held
+ * control then contributes at most one repeat per frame. */
+#define REPEAT_DELAY 29
+
 /* The input request and port are unused after installing the library's
  * input handler. Send one edge at a time. Its reply drives the remaining
- * edges of a chord without waiting in VBlank or starting key repeat. */
+ * edges of a chord without waiting in VBlank. */
 static void sendNext(struct LowLevelBase *LowLevelBase)
 {
     struct CreateKeys *keys = LowLevelBase->ll_Arch.llad_Keys;
@@ -51,19 +59,29 @@ static void sendNext(struct LowLevelBase *LowLevelBase)
         UWORD changed = keys->sampled[port] ^ keys->sent[port];
         UWORD bit, code;
 
+        BOOL repeat = !changed;
+        if (repeat)
+            changed = keys->repeat[port] & keys->sent[port];
         if (!changed)
             continue;
         for (bit = 0; !(changed & (1U << bit)); bit++)
             ;
         code = (port << 8) | codes[bit];
-        keys->sent[port] ^= 1U << bit;
-        if (!(keys->sent[port] & (1U << bit)))
-            code |= IECODE_UP_PREFIX;
+        if (repeat)
+            keys->repeat[port] &= ~(1U << bit);
+        else
+        {
+            keys->sent[port] ^= 1U << bit;
+            if (!(keys->sent[port] & (1U << bit)))
+                code |= IECODE_UP_PREFIX;
+        }
 
         keys->event.ie_Class = IECLASS_RAWKEY;
         keys->event.ie_Code = code;
         keys->event.ie_SubClass = 0;
         keys->event.ie_Qualifier = PeekQualifier() & ~IEQUALIFIER_REPEAT;
+        if (repeat)
+            keys->event.ie_Qualifier |= IEQUALIFIER_REPEAT;
         io->io_Command = IND_WRITEEVENT;
         io->io_Data = &keys->event;
         io->io_Length = sizeof(keys->event);
@@ -80,6 +98,7 @@ static AROS_INTH1(keyReply, struct LowLevelBase *, LowLevelBase)
     Disable();
     if (GetMsg(LowLevelBase->ll_InputMP))
     {
+        LowLevelBase->ll_InputIO->io_Data = NULL;
         LowLevelBase->ll_Arch.llad_Keys->busy = FALSE;
         sendNext(LowLevelBase);
     }
@@ -102,12 +121,28 @@ static AROS_INTH1(pollKeys, struct LowLevelBase *, LowLevelBase)
         {
             ULONG state = ReadJoyPort(port);
             ULONG type = state & JP_TYPE_MASK;
+            UWORD bit, down = keys->sampled[port];
 
             if (type == JP_TYPE_GAMECTLR || type == JP_TYPE_JOYSTK)
-                keys->sampled[port] = (state & JP_DIRECTION_MASK) |
+                down = (state & JP_DIRECTION_MASK) |
                     ((state & JP_BUTTON_MASK) >> (JPB_BUTTON_PLAY - 4));
             else if (type == JP_TYPE_MOUSE || type == JP_TYPE_NOTAVAIL)
-                keys->sampled[port] = 0;
+                down = 0;
+
+            keys->repeat[port] = 0;
+            for (bit = 0; bit < CONTROL_COUNT; bit++)
+            {
+                UWORD mask = 1U << bit;
+                if (!(down & mask))
+                    continue;
+                if (!(keys->sampled[port] & mask))
+                    keys->held[port][bit] = REPEAT_DELAY;
+                else if (keys->held[port][bit])
+                    keys->held[port][bit]--;
+                if (!keys->held[port][bit])
+                    keys->repeat[port] |= mask;
+            }
+            keys->sampled[port] = down;
         }
     }
     sendNext(LowLevelBase);
@@ -134,9 +169,9 @@ static void removeKeys(struct LowLevelBase *LowLevelBase, BOOL all, ULONG port)
 
     Disable();
     if (!keys->users[0])
-        keys->sampled[0] = 0;
+        keys->sampled[0] = keys->repeat[0] = 0;
     if (!keys->users[1])
-        keys->sampled[1] = 0;
+        keys->sampled[1] = keys->repeat[1] = 0;
     sendNext(LowLevelBase);
     Enable();
 

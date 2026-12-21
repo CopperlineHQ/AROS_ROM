@@ -1,6 +1,8 @@
 /* Copyright (C) 2026, The AROS Development Team. All rights reserved. */
 
 #include <aros/debug.h>
+#include <aros/asmcall.h>
+#include <devices/input.h>
 #include <devices/inputevent.h>
 #include <intuition/intuition.h>
 #include <intuition/screens.h>
@@ -12,6 +14,16 @@
 
 struct Library *LowLevelBase;
 static unsigned int checks, failures;
+static volatile ULONG keyboardCalls, keyCode;
+
+static AROS_UFH2(void, keyboard,
+    AROS_UFHA(ULONG, key, D0), AROS_UFHA(APTR, data, A1))
+{
+    AROS_USERFUNC_INIT
+    keyCode = key;
+    keyboardCalls++;
+    AROS_USERFUNC_EXIT
+}
 
 static void check(BOOL condition, CONST_STRPTR what)
 {
@@ -29,11 +41,41 @@ static ULONG control(ULONG tag, ULONG port)
     return SystemControlA(tags);
 }
 
+static void check_keyboard(void)
+{
+    struct MsgPort *mp = CreateMsgPort();
+    struct IOStdReq *io = mp ? (struct IOStdReq *)CreateIORequest(mp, sizeof(*io)) : NULL;
+    if (io && !OpenDevice("input.device", 0, (struct IORequest *)io, 0))
+    {
+        struct InputEvent event = {0};
+        unsigned i;
+        for (i = 0; i < 2; ++i)
+        {
+            event.ie_Class = IECLASS_RAWKEY;
+            event.ie_Code = 0x20 | (i ? IECODE_UP_PREFIX : 0);
+            io->io_Command = IND_WRITEEVENT;
+            io->io_Data = &event;
+            io->io_Length = sizeof(event);
+            DoIO((struct IORequest *)io);
+            Delay(2);
+            check(keyboardCalls == i + 1 && keyCode == (i ? 0xff : 0x20) &&
+                  GetKey() == keyCode, "keyboard press and release still reach both APIs");
+        }
+        CloseDevice((struct IORequest *)io);
+    }
+    else
+        check(FALSE, "open input.device");
+    if (io) DeleteIORequest((struct IORequest *)io);
+    if (mp) DeleteMsgPort(mp);
+}
+
 static void collect(struct Window *window, UWORD port, const UWORD *expected, unsigned int count)
 {
     struct IntuiMessage *msg;
     unsigned int got = 0, i;
-    BOOL match = TRUE;
+    BOOL match = TRUE, unchanged = TRUE;
+    ULONG initial = GetKey(), repeats = 0, pressed = 0, last = 0;
+    BOOL cadence = TRUE;
 
     for (i = 0; i < 300; i++)
     {
@@ -41,16 +83,42 @@ static void collect(struct Window *window, UWORD port, const UWORD *expected, un
         {
             if (msg->Class == IDCMP_RAWKEY)
             {
-                bug("CREATEKEYS event %04lx\n", (ULONG)msg->Code);
-                if (got >= count || msg->Code != ((port << 8) | expected[got]))
-                    match = FALSE;
-                got++;
+                ULONG now = msg->Seconds * 1000000UL + msg->Micros;
+                if (msg->Qualifier & IEQUALIFIER_REPEAT)
+                {
+                    /* A repeat queued before removal may precede the up
+                     * event, but none may follow it. */
+                    if ((count == 1 ? got != 0 : got != count) ||
+                        msg->Code != ((port << 8) | RAWKEY_PORT0_BUTTON_RED))
+                        match = FALSE;
+                    if (!repeats)
+                        cadence = now - pressed >= 540000 && now - pressed <= 620000;
+                    else if (now - last < 14000 || now - last > 26000)
+                        cadence = FALSE;
+                    last = now;
+                    repeats++;
+                }
+                else
+                {
+                    if (got >= count || msg->Code != ((port << 8) | expected[got]))
+                        match = FALSE;
+                    pressed = now;
+                    got++;
+                }
+                if (GetKey() != initial)
+                    unchanged = FALSE;
             }
             ReplyMsg((struct Message *)msg);
         }
         Delay(1);
     }
-    check(match && got == count, count > 1 ? "ordered presses and releases, no duplicates" :
+    check(unchanged, "controller events leave GetKey unchanged");
+    if (count > 1)
+    {
+        bug("CREATEKEYS repeats %lu\n", repeats);
+        check(repeats >= 5 && cadence, "held Red repeats after 29 PAL frames, then every frame");
+    }
+    check(match && got == count, count > 1 ? "ordered press and release edges" :
           "one final release and no more events after removal");
 }
 
@@ -109,6 +177,8 @@ int main(int argc, char **argv)
     check(window != NULL, "open raw key window");
     if (window)
     {
+        APTR handler = AddKBInt((APTR)keyboard, NULL);
+        check(handler != NULL, "register keyboard interrupt");
         check(control(SCON_AddCreateKeys, 4) == SCON_AddCreateKeys,
               "reject unsupported port");
         check(!SystemControlA(both), "enable both ports");
@@ -120,6 +190,29 @@ int main(int argc, char **argv)
         check(!control(SCON_RemCreateKeys, port), "remove remaining port");
         bug("CREATEKEYS REMOVED\n");
         collect(window, port, released, 1);
+        /* Without a raw-key window Intuition passes the event on to
+         * lowlevel's own handler. Hold Red once more in this interval. */
+        ModifyIDCMP(window, 0);
+        check(!control(SCON_AddCreateKeys, port), "enable without a raw-key window");
+        {
+            ULONG initial = GetKey();
+            BOOL unchanged = TRUE, sawRed = FALSE;
+            unsigned i;
+            bug("CREATEKEYS KEYBOARD CHECK\n");
+            for (i = 0; i < 200; ++i)
+            {
+                if (GetKey() != initial) unchanged = FALSE;
+                if (ReadJoyPort(port) & JPF_BUTTON_RED) sawRed = TRUE;
+                Delay(1);
+            }
+            check(sawRed, "pad pressed during keyboard check");
+            check(unchanged, "pad leaves GetKey unchanged without IDCMP");
+        }
+        check(!control(SCON_RemCreateKeys, port), "remove without a raw-key window");
+        check(!keyboardCalls, "pad events do not invoke keyboard interrupts");
+        check_keyboard();
+        if (handler)
+            RemKBInt(handler);
         check(!control(SCON_AddCreateKeys, port), "enable again");
         check(!control(SCON_RemCreateKeys, port), "remove again");
         /* Leave two registrations active, as a game may do on exit. */
