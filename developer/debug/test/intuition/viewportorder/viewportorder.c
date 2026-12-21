@@ -6,6 +6,7 @@
 #include <graphics/modeid.h>
 #include <intuition/intuitionbase.h>
 #include <intuition/screens.h>
+#include <proto/exec.h>
 #include <proto/graphics.h>
 #include <proto/intuition.h>
 
@@ -81,6 +82,16 @@ int main(void)
     ULONG rgb[3];
     BOOL startedEmpty = IntuitionBase->FirstScreen == NULL;
 
+    if (startedEmpty)
+    {
+        struct Screen *bootScreen = OpenScreenTags(NULL, SA_Type, CUSTOMSCREEN,
+            SA_Quiet, TRUE, SA_ShowTitle, FALSE, SA_Draggable, FALSE,
+            SA_BootScreen, TRUE, SA_Depth, 2, TAG_DONE);
+        check(bootScreen && CloseScreen(bootScreen), "close pre-DOS screen");
+        check(!IntuitionBase->FirstScreen, "boot screen close leaves no desktop");
+        if (IntuitionBase->FirstScreen)
+            CloseWorkBench();
+    }
     title = open_screen(FALSE);
     check(title && displayed(title), "display title");
     if (!title)

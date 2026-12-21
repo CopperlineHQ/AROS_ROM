@@ -3,7 +3,7 @@
 
 /*
     Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
-    Copyright (C) 2001-2013, The MorphOS Development Team. All Rights Reserved.
+    Copyright (C) 2001-2026, The MorphOS Development Team. All Rights Reserved.
     $Id$
 */
 #include <aros/config.h>
@@ -792,6 +792,7 @@ void UpdateScreenBitMap(struct Screen *s, struct IntuitionBase *IntuitionBase);
 #define SF_IsChild  	    (0x0002)
 #define SF_InvisibleBar     (0x0004)
 #define SF_AppearingBar     (0x0008)
+#define SF_BootScreen       (0x0010) /* Temporary dosboot display */
 #define SF_Draggable	    (0x0020) /* Screen can be dragged		     */
 /* The mode's COMPF_* composition flags, shifted up by eight (openscreen.c) */
 #define SF_ComposeAbove	    (COMPF_ABOVE << 8) /* Composition capabilities */
