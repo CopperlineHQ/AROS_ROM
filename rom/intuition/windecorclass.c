@@ -474,7 +474,8 @@ IPTR INTERNAL_WDM_DRAW_WINTITLE(Class *cl, Object *obj, struct wdpDrawWinBorder 
     struct RastPort      *rp = msg->wdp_RPort;
     struct Window        *window = msg->wdp_Window;
     UWORD                *pens = DRI(msg->wdp_Dri)->dri_Pens;
-    LONG                  right, left;
+    LONG                  right, left, available;
+    const LONG            padding = 3;
 
     findtitlearea(window, &left, &right);
 
@@ -482,7 +483,10 @@ IPTR INTERNAL_WDM_DRAW_WINTITLE(Class *cl, Object *obj, struct wdpDrawWinBorder 
     SetAPen(rp, pens[(window->Flags & WFLG_WINDOWACTIVE) ? FILLPEN : BACKGROUNDPEN]);
     CheckRectFill(rp, left + 1, 1, right - 1, window->BorderTop - 2, IntuitionBase);
 
-    if (right - left > (window->BorderLeft + window->BorderRight))
+    /* findtitlearea already excludes the title gadgets. Side borders
+     * and scrollbars occupy space below this inclusive span. */
+    available = right - left + 1 - 2 * padding;
+    if (available > 0)
     {
         ULONG                   textlen, titlelen;
         struct TextFont         *tf;
@@ -501,13 +505,12 @@ IPTR INTERNAL_WDM_DRAW_WINTITLE(Class *cl, Object *obj, struct wdpDrawWinBorder 
                           , &te
                           , NULL
                           , 1
-                          , right - left - (window->BorderLeft + window->BorderRight)
+                          , available
                           , window->BorderTop - (ypad << 1));
 
         if (textlen)
         {
-#define WINTITLEPAD 3
-            left = left + WINTITLEPAD;
+            left += padding;
 
             SetAPen(rp, pens[(window->Flags & WFLG_WINDOWACTIVE) ? FILLTEXTPEN : TEXTPEN]);
 

@@ -8,6 +8,7 @@
 #include <graphics/modeid.h>
 #include <intuition/screens.h>
 #include <proto/intuition.h>
+#include <proto/graphics.h>
 
 static int failures;
 
@@ -24,8 +25,8 @@ static void measure(ULONG id, BOOL tall)
         ++failures;
         return;
     }
-    w = OpenWindowTags(NULL, WA_CustomScreen, (IPTR)s, WA_Width, 220,
-        WA_Height, 100, WA_Title, (IPTR)"Test", WA_DragBar, TRUE,
+    w = OpenWindowTags(NULL, WA_CustomScreen, (IPTR)s, WA_Width, tall ? 129 : 220,
+        WA_Height, 100, WA_Title, (IPTR)"Prefs", WA_DragBar, TRUE,
         WA_DepthGadget, TRUE, WA_CloseGadget, TRUE, WA_SizeGadget, TRUE,
         WA_SizeBRight, TRUE, WA_SizeBBottom, TRUE, TAG_DONE);
     if (!w) {
@@ -59,6 +60,21 @@ static void measure(ULONG id, BOOL tall)
         if (!close || !depth || !zoom) {
             bug("WINDOW METRICS FAIL: title buttons %lx\n", id);
             ++failures;
+        }
+        /* The 129-pixel Prefs drawer has room for five characters
+         * between its close and zoom gadgets, even with a scrollbar. */
+        if (tall) {
+            WORD x, y;
+            BOOL ink = FALSE;
+            LONG paper = ReadPixel(w->RPort, 70, 3);
+            for (y = 1; y < w->BorderTop - 1; ++y)
+                for (x = 23 + 4 * 8; x < 23 + 5 * 8; ++x)
+                    if (ReadPixel(w->RPort, x, y) != paper)
+                        ink = TRUE;
+            if (!ink) {
+                bug("WINDOW METRICS FAIL: missing final title glyph\n");
+                ++failures;
+            }
         }
         CloseWindow(w);
     }
