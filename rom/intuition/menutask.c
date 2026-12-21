@@ -1728,7 +1728,9 @@ static void RenderCheckMark(struct MenuItem *item, WORD itemtype, struct MenuHan
 
         if (item->Flags & CHECKED)
         {
-            DrawImageState(rp, mhd->checkmark, x1, y1, state, mhd->dri);
+            if (!mhd->layerMenus || state != IDS_NORMAL ||
+                !DrawMenuSymbol(rp, mhd->dri, mhd->checkmark, x1, y1, IntuitionBase))
+                DrawImageState(rp, mhd->checkmark, x1, y1, state, mhd->dri);
         }
         else
         {
@@ -1788,28 +1790,32 @@ static void RenderAmigaKey(struct MenuItem *item, WORD itemtype, struct MenuHand
 
         SetDrMd(rp, JAM1);
 
-        /* The built-in shortcut glyph is opaque and identical for all
-         * normal items. Draw its lines once per menu session. */
-        if (mhd->layerMenus && mhd->amigakey == mhd->dri->dri_AmigaKey &&
-            state == IDS_NORMAL && !mhd->keyImage)
+        if (!mhd->layerMenus || state != IDS_NORMAL ||
+            !DrawMenuSymbol(rp, mhd->dri, mhd->amigakey, x1, y1, IntuitionBase))
         {
-            struct Image *key = mhd->amigakey;
-            struct RastPort tmp;
-
-            InitRastPort(&tmp);
-            tmp.BitMap = AllocBitMap(key->Width, key->Height, rp->BitMap->Depth,
-                                     BMF_CLEAR, NULL);
-            if (tmp.BitMap)
+            /* The built-in shortcut glyph is opaque and identical for all
+             * normal items. Draw its lines once per menu session. */
+            if (mhd->layerMenus && mhd->amigakey == mhd->dri->dri_AmigaKey &&
+                state == IDS_NORMAL && !mhd->keyImage)
             {
-                DrawImageState(&tmp, key, 0, 0, state, mhd->dri);
-                mhd->keyImage = tmp.BitMap;
+                struct Image *key = mhd->amigakey;
+                struct RastPort tmp;
+
+                InitRastPort(&tmp);
+                tmp.BitMap = AllocBitMap(key->Width, key->Height, rp->BitMap->Depth,
+                                         BMF_CLEAR, NULL);
+                if (tmp.BitMap)
+                {
+                    DrawImageState(&tmp, key, 0, 0, state, mhd->dri);
+                    mhd->keyImage = tmp.BitMap;
+                }
             }
+            if (mhd->keyImage && state == IDS_NORMAL)
+                BltBitMapRastPort(mhd->keyImage, 0, 0, rp, x1, y1,
+                                  mhd->amigakey->Width, mhd->amigakey->Height, 0xc0);
+            else
+                DrawImageState(rp, mhd->amigakey, x1, y1, state, mhd->dri);
         }
-        if (mhd->keyImage && state == IDS_NORMAL)
-            BltBitMapRastPort(mhd->keyImage, 0, 0, rp, x1, y1,
-                              mhd->amigakey->Width, mhd->amigakey->Height, 0xc0);
-        else
-            DrawImageState(rp, mhd->amigakey, x1, y1, state, mhd->dri);
 
         x1 += mhd->amigakey->Width + AMIGAKEY_KEY_SPACING;
 

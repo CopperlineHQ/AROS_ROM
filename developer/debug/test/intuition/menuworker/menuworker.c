@@ -11,6 +11,7 @@
 #include <dos/dos.h>
 #include <intuition/intuition.h>
 #include <intuition/screens.h>
+#include <intuition/imageclass.h>
 #include <proto/graphics.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
@@ -82,11 +83,27 @@ static BOOL wait_pick(struct Window *window, UWORD *code)
     return FALSE;
 }
 
+/* Compare the popup with the same system image drawn by Intuition
+ * outside it, including the corners on either side of a word boundary. */
+static BOOL symbol_matches(struct Window *w, struct DrawInfo *di,
+                           struct Image *im, WORD x, WORD y)
+{
+    WORD row, col;
+    DrawImageState(w->RPort, im, 160, 48, IDS_NORMAL, di);
+    for (row = 0; row < im->Height; ++row)
+        for (col = 0; col < im->Width; ++col)
+            if (ReadPixel(&w->WScreen->RastPort, x + col, y + row) !=
+                ReadPixel(w->RPort, 160 + col, 48 + row))
+                return FALSE;
+    return TRUE;
+}
+
 int main(void)
 {
-    struct IntuiText text = { .IText = "Item" };
+    struct IntuiText text = { .LeftEdge = 12, .IText = "Item" };
     struct MenuItem item = {
-        .Width = 72, .Height = 12, .Flags = ITEMTEXT | ITEMENABLED,
+        .Width = 96, .Height = 16, .Command = 'I',
+        .Flags = ITEMTEXT | ITEMENABLED | CHECKIT | CHECKED | COMMSEQ,
         .ItemFill = &text, .NextSelect = MENUNULL
     };
     struct Menu menu = {
@@ -156,7 +173,7 @@ int main(void)
     {
         struct Screen *s = window->WScreen;
         struct RastPort *rp = window->RPort;
-        WORD x = s->BarHBorder + menu.LeftEdge;
+        WORD x = s->BarHBorder + menu.LeftEdge + text.LeftEdge;
         WORD y = s->BarHeight + 1 - menu.JazzY;
         WORD col, row;
         BOOL match = TRUE;
@@ -172,6 +189,23 @@ int main(void)
                     break;
                 }
         check(match, "menu item matches ordinary text across word boundaries");
+    }
+    {
+        struct Screen *s = window->WScreen;
+        struct DrawInfo *di = GetScreenDrawInfo(s);
+        if (check(di != NULL, "obtain menu images")) {
+            struct Image *tick = di->dri_CheckMark, *key = di->dri_AmigaKey;
+            WORD x = s->BarHBorder + menu.LeftEdge;
+            WORD y = s->BarHeight + 1 - menu.JazzY;
+
+            check(symbol_matches(window, di, tick, x, y + (item.Height - tick->Height) / 2),
+                  "menu tick matches the system checkmark");
+            check(symbol_matches(window, di, key,
+                  x + item.Width - 6 - key->Width - di->dri_Font->tf_XSize,
+                  y + (item.Height - key->Height + 1) / 2),
+                  "menu shortcut matches the system keycap");
+            FreeScreenDrawInfo(s, di);
+        }
     }
     check(ReadPixel(&window->WScreen->RastPort, 54, 22) != 1,
           "item obscures the mark");

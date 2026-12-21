@@ -39,6 +39,12 @@ BOOL RefreshFocusFrame(struct Window *window, struct IntuitionBase *IntuitionBas
     return FALSE;
 }
 
+BOOL DrawMenuSymbol(struct RastPort *rp, struct DrawInfo *dri,
+                    struct Image *im, WORD x, WORD y, struct IntuitionBase *IntuitionBase)
+{
+    return FALSE;
+}
+
 BOOL DrawMenuText(struct RastPort *rp, CONST_STRPTR text, WORD len,
                   WORD x, WORD y, UBYTE pen, struct IntuitionBase *IntuitionBase)
 {

@@ -61,6 +61,70 @@ BOOL UseLayerMenus(struct Screen *screen)
     return bm && (bm->Flags & BMF_STANDARD);
 }
 
+/* Opaque symbols in the classic two-plane menu surface. Each row
+ * fits in at most two words. Leave layered or custom images alone. */
+BOOL DrawMenuSymbol(struct RastPort *rp, struct DrawInfo *dri,
+                    struct Image *im, WORD x, WORD y, struct IntuitionBase *IntuitionBase)
+{
+    struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
+    struct BitMap *bm = rp->BitMap;
+    struct TextFont *font = GfxBase->DefaultFont;
+    BOOL key = im == dri->dri_AmigaKey;
+    UBYTE *glyph = NULL;
+    UWORD width = key ? 14 : 8;
+    UWORD shift = x & 15;
+    ULONG offset, mask;
+    WORD row;
+
+    if (!im || rp->Layer || !bm || !(bm->Flags & BMF_STANDARD) ||
+        (bm->Flags & BMF_INTERLEAVED) || bm->Depth != 2 || rp->Mask != 0xff ||
+        !MENUS_AMIGALOOK(IntuitionBase) || dri->dri_Pens[BARDETAILPEN] != 1 ||
+        dri->dri_Pens[BARBLOCKPEN] != 2 || (!key && im != dri->dri_CheckMark) ||
+        im->Width != width || im->Height != width || im->LeftEdge || im->TopEdge ||
+        im->NextImage || x < 0 || y < 0 || x + width > bm->BytesPerRow * 8 ||
+        y >= bm->Rows)
+        return FALSE;
+    if (key) {
+        ULONG loc;
+        if (!font || !font->tf_CharLoc || !font->tf_CharData ||
+            font->tf_XSize != 8 || font->tf_YSize != 8 ||
+            font->tf_Baseline != 6 || font->tf_CharKern || font->tf_CharSpace ||
+            font->tf_LoChar > 'A' || font->tf_HiChar < 'A' ||
+            (font->tf_Style & (FSF_COLORFONT | FSF_ITALIC)))
+            return FALSE;
+        loc = ((ULONG *)font->tf_CharLoc)['A' - font->tf_LoChar];
+        if ((loc & 0xffff) != 8 || ((loc >> 16) & 7)) return FALSE;
+        glyph = (UBYTE *)font->tf_CharData + (loc >> 19);
+    }
+
+    offset = (ULONG)y * bm->BytesPerRow + (x >> 4) * 2;
+    mask = ((1UL << width) - 1) << (32 - width - shift);
+    WaitBlit();
+    /* The keycap of the last entry can extend below the popup. */
+    for (row = 0; row < width && y + row < bm->Rows; ++row, offset += bm->BytesPerRow) {
+        UWORD *a = (UWORD *)(bm->Planes[0] + offset);
+        UWORD *b = (UWORD *)(bm->Planes[1] + offset);
+        ULONG ink;
+        if (key) {
+            /* Round the four corners and shear the font's A as Text does. */
+            ink = row == 0 || row == 13 ? 0x1ffe : 0x3fff;
+            if (row >= 3 && row < 11)
+                ink &= ~((ULONG)glyph[(row - 3) * font->tf_Modulo] << ((row - 2) / 2));
+        } else {
+            /* The default tick is two parallel strokes, two pixels wide. */
+            ink = (3U << (1 + row / 2)) | (row >= 2 ? 0x60 : 0);
+        }
+        ink <<= 32 - width - shift;
+        a[0] = (a[0] & ~(mask >> 16)) | (ink >> 16);
+        b[0] = (b[0] & ~(mask >> 16)) | ((mask ^ ink) >> 16);
+        if ((UWORD)mask) {
+            a[1] = (a[1] & ~mask) | ink;
+            b[1] = (b[1] & ~mask) | (mask ^ ink);
+        }
+    }
+    return TRUE;
+}
+
 /* The private menu bitmap is not layered. Stamp aligned, fixed-width
  * glyphs straight into its two planes instead of allocating and blitting
  * a temporary template for every label and shortcut. */
