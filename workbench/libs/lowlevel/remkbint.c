@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2020, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc:
 */
@@ -37,9 +37,9 @@
 
     if (intHandle)
     {
-        struct Interrupt *kbInt = (struct Interrupt *)intHandle;
+        struct llKBInterrupt *kbInt = intHandle;
         ObtainSemaphore(&LowLevelBase->ll_Lock);
-        Remove(&kbInt->is_Node);
+        Remove(&kbInt->llkbi_Node);
         ReleaseSemaphore(&LowLevelBase->ll_Lock);
         FreeVec(kbInt);
     }

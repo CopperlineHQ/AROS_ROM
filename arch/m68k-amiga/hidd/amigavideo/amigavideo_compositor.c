@@ -346,6 +346,8 @@ void AmigaVideo_Compose(struct amigavideo_staticdata *csd, struct amigavideo_vpd
         {
             GfxBase->LOFlist = view->LOFCprList->start;
             GfxBase->SHFlist = view->SHFCprList ? view->SHFCprList->start : GfxBase->LOFlist;
+            if (bmdatprev->palette_changed)
+                commitcopperchanges(csd, bmdatprev, FALSE);
         }
         else
         {

@@ -726,6 +726,7 @@ ULONG AmigaVideo_MergeView(struct amigavideo_staticdata *csd, struct View *view,
     replaceField(shf ? shf : lof, view->SHFCprList, GfxBase);
     view->LOFCprList = lof;
     view->SHFCprList = shf;
+    bm->palette_changed = FALSE;
     return MCOP_OK;
 }
 
