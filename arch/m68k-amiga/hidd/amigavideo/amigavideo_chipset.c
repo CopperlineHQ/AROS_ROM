@@ -509,7 +509,11 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
         else
             ddfstrt -= minearly;
         modulo -= (minearly << bm->res) / 4;
-        offset -= (minearly << bm->res) / 4;
+        /* The delay wraps at the display origin, not at LeftEdge zero.
+         * Before that boundary the coarse pointer already addresses the
+         * preceding fetch unit. Do not subtract it a second time. */
+        if ((x & (fmodewidth - 1)) + bm->diwstartx >= csd->startx)
+            offset -= (minearly << bm->res) / 4;
     }
 
     // DIWSTRT

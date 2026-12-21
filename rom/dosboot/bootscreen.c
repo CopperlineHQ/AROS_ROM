@@ -72,6 +72,7 @@ struct Screen *OpenBootScreenType(struct DOSBootBase *DOSBootBase, UWORD Width, 
     {
         struct Screen *scr = OpenScreenTags(NULL, SA_DisplayID, mode, SA_Draggable, FALSE,
                                             SA_Quiet, TRUE, SA_ShowTitle, FALSE,
+                                            SA_BootScreen, TRUE,
                                             SA_Depth, MinDepth, TAG_DONE);
 
         if (scr)
