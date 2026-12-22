@@ -130,6 +130,7 @@ static ULONG BuildViewPort(struct amigavideo_staticdata *csd, struct amigabm_dat
     bmdata->bitmap_set_in_place = FALSE;
     bmdata->palette_changed = FALSE;
 
+    bmdata->bmucl = NULL;
     if (vp->UCopIns && vp->UCopIns->FirstCopList)
     {
 #if USE_UCOP_DIRECT
@@ -673,6 +674,11 @@ static void replaceField(struct cprlist *field, struct cprlist *old,
         FreeCprList(old);
 }
 
+static BOOL classicPlanar(const struct BitMap *bitmap)
+{
+    return !IS_HIDD_BM(bitmap) && bitmap->pad != NATIVE_DISPLAY_BITMAP_PAD;
+}
+
 ULONG AmigaVideo_MergeView(struct amigavideo_staticdata *csd, struct View *view,
                           struct amigavideo_vpdata *avpd)
 {
@@ -686,9 +692,18 @@ ULONG AmigaVideo_MergeView(struct amigavideo_staticdata *csd, struct View *view,
         !applicationCopper(view, vp, GfxBase))
         return MCOP_OK;
 
-    /* MakeVPort reserves the user program inside the display fragment.
-     * A replacement source needs another MakeVPort before merging. */
-    if (vp->UCopIns->FirstCopList != bm->bmucl || !bm->bmucl->CopLStart ||
+    /* Applications can attach or replace their user list after MakeVPort.
+     * Prepare the fragment with the current source so both fields have room
+     * for the user instructions and use the standalone display geometry. */
+    if (vp->UCopIns->FirstCopList != bm->bmucl)
+    {
+        ULONG result = AmigaVideo_PrepareViewPort(csd, avpd, bm, vp, view,
+                                                  classicPlanar(bm->pbm));
+
+        if (result != MVP_OK)
+            return result == MVP_NO_MEM ? MCOP_NO_MEM : MCOP_NOP;
+    }
+    if (!bm->bmucl || !bm->bmucl->CopLStart ||
         (bm->interlace && !bm->bmucl->CopSStart))
         return MCOP_NOP;
 
@@ -800,8 +815,8 @@ static ULONG PreparePlanar(APTR context, struct HIDD_ViewPortData *vpd,
     bmdata->bytesperrow = bitmap->BytesPerRow;
     bmdata->res = ((modeid & SUPER_KEY) == SUPER_KEY) ? 2 : ((modeid & HIRES_KEY) != 0);
     bmdata->interlace = (modeid & LORESLACE_KEY) != 0;
-    BOOL classic = !IS_HIDD_BM(bitmap) && bitmap->pad != NATIVE_DISPLAY_BITMAP_PAD;
-    ULONG result = AmigaVideo_PrepareViewPort(csd, avpd, bmdata, vp, view, classic);
+    ULONG result = AmigaVideo_PrepareViewPort(csd, avpd, bmdata, vp, view,
+                                              classicPlanar(bitmap));
     if (result == MVP_OK)
     {
         if (previous && !same_layout)

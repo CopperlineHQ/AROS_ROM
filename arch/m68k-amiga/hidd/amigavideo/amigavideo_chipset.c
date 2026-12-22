@@ -1966,12 +1966,17 @@ static AROS_INTH1(gfx_vblank, struct amigavideo_staticdata*, csd)
     BOOL lof = (custom->vposr & 0x8000) != 0;
     struct amigabm_data *bm;
 
-    /* A palette-only update has no ChangeVPBitMap() call to publish it.
-     * Commit it here, before this field's copper list is selected. */
-    ForeachNode(&csd->compositedbms, bm)
+    /* Compose adds bitmaps before publishing the new LOF/SHF pointers.
+     * A VBlank in that interval would consume the pending palette on
+     * the intermediate list. Leave it for Compose or the next field.
+     * Never wait for the composition semaphore in interrupt context. */
+    if (!csd->composition_lock.ss_Owner)
     {
-        if (bm->palette_changed || bm->bitmap_changed)
-            commitcopperchanges(csd, bm, FALSE);
+        ForeachNode(&csd->compositedbms, bm)
+        {
+            if (bm->palette_changed || bm->bitmap_changed)
+                commitcopperchanges(csd, bm, FALSE);
+        }
     }
 
     /* handle updatescroll first, since it may change the LOFlist/SHFlist pointers */
