@@ -53,6 +53,55 @@ static BOOL buffered(struct IOStdReq *io)
     return WaitIO(request) == IOERR_ABORTED;
 }
 
+/* After the button test leave the stick idle, then hold Right, Left,
+ * Down and Up for at least ten frames each. */
+static BOOL thresholds(struct IOStdReq *io)
+{
+    struct GamePortTrigger trigger = {0, 0, 0, 0};
+    struct IORequest *request = (struct IORequest *)io;
+    struct InputEvent event;
+    unsigned right = 0, left = 0, down = 0, up = 0, errors = 0;
+    BOOL idle;
+
+    if (command(io, GPD_SETTRIGGER, &trigger, sizeof(trigger)) ||
+        command(io, CMD_CLEAR, NULL, 0))
+        return FALSE;
+    io->io_Command = GPD_READEVENT;
+    io->io_Data = &event;
+    io->io_Length = sizeof(event);
+    SendIO(request);
+    Delay(6);
+    idle = !CheckIO(request);
+    if (idle) AbortIO(request);
+    if (WaitIO(request) != IOERR_ABORTED) idle = FALSE;
+
+    trigger.gpt_XDelta = trigger.gpt_YDelta = 5;
+    if (command(io, GPD_SETTRIGGER, &trigger, sizeof(trigger)) ||
+        command(io, CMD_CLEAR, NULL, 0))
+        return FALSE;
+    io->io_Command = GPD_READEVENT;
+    io->io_Data = &event;
+    io->io_Length = sizeof(event);
+    SendIO(request);
+    bug("RELATIVE JOYSTICK DELTA READY\n");
+    for (unsigned tick = 0; tick < 250; ++tick) {
+        Delay(1);
+        if (!CheckIO(request)) continue;
+        if (WaitIO(request) || event.ie_Code != IECODE_NOBUTTON) ++errors;
+        else if (event.ie_X == 5 && !event.ie_Y) ++right;
+        else if (event.ie_X == -5 && !event.ie_Y) ++left;
+        else if (event.ie_Y == 5 && !event.ie_X) ++down;
+        else if (event.ie_Y == -5 && !event.ie_X) ++up;
+        else ++errors;
+        SendIO(request);
+    }
+    AbortIO(request);
+    WaitIO(request);
+    bug("RELATIVE JOYSTICK DELTA: idle %ld, R/L/D/U %ld/%ld/%ld/%ld, errors %ld\n",
+        (LONG)idle, (LONG)right, (LONG)left, (LONG)down, (LONG)up, (LONG)errors);
+    return idle && right >= 2 && left >= 2 && down >= 2 && up >= 2 && !errors;
+}
+
 int main(void)
 {
     struct MsgPort *port = CreateMsgPort();
@@ -109,7 +158,7 @@ int main(void)
         {
             if (++buttons == 4)
             {
-                passed = right >= 2 && up >= 2 && !errors && buffered(io);
+                passed = right >= 2 && up >= 2 && !errors && buffered(io) && thresholds(io);
                 goto release;
             }
         }

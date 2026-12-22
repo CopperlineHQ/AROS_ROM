@@ -247,7 +247,12 @@ ULONG llPortOpen(struct LowLevelBase *LowLevelBase, int port, UWORD *bits)
                          JPF_JOY_LEFT | JPF_JOY_RIGHT))
                 type = JP_TYPE_JOYSTK;
             else
-                type = JP_TYPE_UNKNOWN;
+            {
+                /* A button press is valid before motion identifies the
+                 * controller. Return this sample without caching a type. */
+                *bits = potbits;
+                return JP_TYPE_UNKNOWN | (state & JP_BUTTON_MASK);
+            }
         }
         type &= JP_TYPE_MASK;
         if (type != JP_TYPE_UNKNOWN)
@@ -304,7 +309,7 @@ AROS_LH1(ULONG, ReadJoyPort,
           state = llPollMouse(port);
           break;
       default:
-          state = JP_TYPE_UNKNOWN;
+          state = type;
           break;
       }
       llPortClose(LowLevelBase, port, potbits);
