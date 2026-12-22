@@ -7,7 +7,7 @@ USER_LDFLAGS := -static
 #MM test-dos-resident : includes linklibs
 
 %build_progs mmake=test-dos-resident \
-    files="residentpermittest residentpermitpayload" \
+    files="residentpermittest residentpermitpayload residentlookup" \
     targetdir=$(AROS_TESTS)/dos/resident
 
 %common
