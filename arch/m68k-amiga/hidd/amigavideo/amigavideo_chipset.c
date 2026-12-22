@@ -1321,6 +1321,8 @@ static AROS_INTH1(gfx_blit, struct GfxBase *, GfxBase)
     UBYTE v;
     UWORD dmaconr;
     
+    /* Acknowledge before the queue can request another blit. */
+    custom->intreq = INTF_BLIT;
     dmaconr = custom->dmaconr;
     dmaconr = custom->dmaconr;
     if (dmaconr & 0x4000) {
