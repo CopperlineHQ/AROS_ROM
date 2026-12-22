@@ -1,5 +1,5 @@
 /*
-    Copyright © 1995-2001, The AROS Development Team. All rights reserved.
+    Copyright © 1995-2026, The AROS Development Team. All rights reserved.
     $Id$
 */
 
@@ -33,6 +33,7 @@
 	68040/60: push dirty lines to memory and invalidate both caches
  
     HISTORY
+        2026-12-18  Preserve A1 for Super Street Fighter II Turbo.
  
 ******************************************************************************/
 
@@ -72,9 +73,11 @@ AROS_SLIB_ENTRY(CacheClearU_20,Exec,106):
 	bsr		cachedebug
 #endif
 
-	move.l	%a5,%a1		/* Save a5 */
+	/* The intro keeps its unpack cursor in A1. Save A5 on the caller's
+	 * stack and restore it only after Supervisor returns to that stack. */
+	move.l	%a5,-(%sp)
 	lea.l	cacheclearusup_20,%a5
-	jmp	Supervisor(%a6)	/* No jsr: this saves an rts */
+	bra.s	cacheclearu_call
 
 cacheclearusup_20:
 	or.w	#0x0700,%sr	/* Disable interrupts so cacr can not be influenced
@@ -82,7 +85,6 @@ cacheclearusup_20:
 	movec	%cacr,%d0
 	or.w	#0x0808,%d0	/* Set CD and CI bit in cacr */
 	movec	%d0,%cacr
-	move.l	%a1,%a5		/* Restore a5 */
 	rte			/* This rte will restore the SR from the stack */
 
 	.text
@@ -95,9 +97,9 @@ AROS_SLIB_ENTRY(CacheClearU_40,Exec,106):
 	bsr		cachedebug
 #endif
 
-	move.l	%a5,%a1
+	move.l	%a5,-(%sp)
 	lea.l	cacheclearusup_40,%a5
-	jmp	Supervisor(%a6)
+	bra.s	cacheclearu_call
 
 	.text
 	.balign 4
@@ -109,15 +111,17 @@ AROS_SLIB_ENTRY(CacheClearU_60,Exec,106):
 	bsr		cachedebug
 #endif
 
-	move.l	%a5,%a1
+	move.l	%a5,-(%sp)
 	lea.l	cacheclearusup_60,%a5
-	jmp	Supervisor(%a6)
+cacheclearu_call:
+	jsr	Supervisor(%a6)
+	move.l	(%sp)+,%a5
+	rts
 
 cacheclearusup_40:
 	nop /* old 68040 revision bug workaround */
 cacheclearusup_60:
 	cpusha	%bc	/* Push dirty cache lines to memory and invalidate both caches */
-	move.l	%a1,%a5
 	rte
 
 #if CACHEDEBUG

@@ -1,0 +1,13 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+
+USER_CFLAGS := -noposixc
+USER_LDFLAGS := -static
+
+#MM test-exec-execregisters : includes linklibs
+
+%build_progs mmake=test-exec-execregisters \
+    files=execregisters targetdir=$(AROS_TESTS)/exec/execregisters
+
+%common
