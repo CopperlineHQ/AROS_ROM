@@ -137,7 +137,7 @@ OOP_Object *AmigaVideoBM__Root__New(OOP_Class *cl, OOP_Object *o, struct pRoot_N
             else if ((modeid & SUPER_KEY) == HIRES_KEY)
                 data->res = 1;
             data->interlace = (modeid & LORESLACE_KEY) != 0;
-            setmode(csd, data);
+            setmode(csd, data, FALSE);
         }
         else
             ok = FALSE;

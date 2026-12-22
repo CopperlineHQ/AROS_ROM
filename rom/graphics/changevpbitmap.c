@@ -54,6 +54,7 @@
     INTERNALS
 
     HISTORY
+        21-Dec-26 Preserve caller edits on in-place planar flips.
         14-Dec-26 Restore the previous bitmap if MakeVPort fails.
         14-Dec-26 Send no messages if MakeVPort fails.
 
@@ -64,6 +65,7 @@
 
     struct ViewPort *vp2;
     struct BitMap *oldbm = vp->RasInfo->BitMap;
+    struct CopList *oldDisplay = vp->DspIns;
     BOOL displayed = FALSE;
 
     /* This is a very basic implementation. Screen refresh is completely not in sync with VBlank.
@@ -99,8 +101,17 @@
                         (struct monitor_displaydata *)VPE_DRIVER(vpe);
                     struct HIDD_ViewPortData *vpd = display_FindViewPorts(mdd, GfxBase->ActiView, GfxBase);
 
-                    HIDD_Display_InitViewPorts(mdd->mdisplay.display_obj, vpd, GfxBase->ActiView);
-                    display_LoadViewPorts(mdd, vpd, GfxBase->ActiView, GfxBase);
+                    /* A native planar driver that kept its display list
+                     * patched the live addresses during MakeVPort. Do not
+                     * implicitly merge a single application View again. */
+                    if (!(vpe->Flags & VPXF_NATIVE_PLANAR) || !oldDisplay ||
+                        oldDisplay != vp->DspIns || !vp->UCopIns ||
+                        !GfxBase->ActiView->LOFCprList ||
+                        GfxBase->ActiView->ViewPort != vp || vp->Next)
+                    {
+                        HIDD_Display_InitViewPorts(mdd->mdisplay.display_obj, vpd, GfxBase->ActiView);
+                        display_LoadViewPorts(mdd, vpd, GfxBase->ActiView, GfxBase);
+                    }
                     displayed = TRUE;
                 }
 

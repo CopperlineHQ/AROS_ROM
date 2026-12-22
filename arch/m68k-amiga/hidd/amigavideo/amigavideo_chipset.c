@@ -53,11 +53,18 @@ static BYTE bestbplfetchmode(struct amigabm_data *bm)
     return 0;
 }
 
+/* MrgCop can precede the first display, or prepare a PAL View while
+ * the active display is still NTSC. Match the compositor's PAL choice. */
+static BOOL usespal(struct amigavideo_staticdata *csd, const struct amigabm_data *bm)
+{
+    return csd->palmode || (bm->modeid & MONITOR_ID_MASK) == PAL_MONITOR_ID;
+}
+
 /* the visible height of a screen: at most the nominal display height, and
    never more than its ViewPort */
 VOID setdisplayheight(struct amigavideo_staticdata *csd, struct amigabm_data *bm, WORD y)
 {
-    bm->displayheight = limitheight(csd, y, bm->interlace, FALSE);
+    bm->displayheight = limitheight(usespal(csd, bm), y, bm->interlace, FALSE);
     if (bm->displayheight > bm->viewportheight)
         bm->displayheight = bm->viewportheight;
 }
@@ -177,15 +184,48 @@ VOID new_resetsprite(struct amigavideo_staticdata *csd, int spritenum)
     csd->new_sprite_width[spritenum] = csd->new_sprite_height[spritenum] = 0;
 }
 
+/* Resolve the display copy only while this viewport owns the live
+ * merged program. Never retain a pointer to a caller-owned cprlist. */
+static SIPTR liveOffset(struct amigavideo_staticdata *csd, struct amigabm_data *bm, BOOL odd)
+{
+    struct GfxBase *GfxBase = (APTR)csd->cs_GfxBase;
+    struct View *view = GfxBase->ActiView;
+    struct cprlist *field;
+    UWORD *source;
+
+    if (!view || !bm->bmucl || !bm->bmcl || !bm->vis ||
+        view->ViewPort != bm->viewport || !bm->viewport || bm->viewport->Next)
+        return 0;
+    field = odd ? view->SHFCprList : view->LOFCprList;
+    source = odd ? bm->bmcl->CopSStart : bm->bmcl->CopLStart;
+    if (!source || !field || !field->start || field->MaxCount < bm->bmcl->Count ||
+        field->start != (odd ? GfxBase->SHFlist : GfxBase->LOFlist))
+        return 0;
+    return (IPTR)field->start - (IPTR)source;
+}
+
+static void spriteFetch(UWORD *word, SIPTR offset, UWORD fmode)
+{
+    if (word)
+    {
+        *word = fmode;
+        if (offset)
+        {
+            UWORD *live = (UWORD *)((IPTR)word + offset);
+            *live = (*live & ~0x000c) | (fmode & 0x000c);
+        }
+    }
+}
+
 VOID setfmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm)
 {
     UWORD fmode;
     fmode  =  csd->fmode_bpl == 2 ? 3 : csd->fmode_bpl;
     fmode |= (csd->fmode_spr == 2 ? 3 : csd->fmode_spr) << 2;
     if (bm && bm->copld.copper2_fmode) {
-        *bm->copld.copper2_fmode = fmode;
+        spriteFetch(bm->copld.copper2_fmode, liveOffset(csd, bm, FALSE), fmode);
         if (bm->interlace)
-            *bm->copsd.copper2_fmode = fmode;
+            spriteFetch(bm->copsd.copper2_fmode, liveOffset(csd, bm, TRUE), fmode);
     }
     // Update sprite fmode in copper list 1 so the control words
     // are read correctly.
@@ -371,6 +411,17 @@ static BOOL copperchangedanger(struct amigabm_data *bm)
     return distance < 0 && distance >= -COPPER_CHANGE_GUARD_LINES;
 }
 
+/* The merged field has the same layout as the viewport fragment. Direct
+ * late palette and plane changes to its live data words without replaying
+ * any user instructions that the application may have edited. */
+static void offsetField(struct copper2data *field, SIPTR offset)
+{
+    field->copper2_palette = (APTR)((IPTR)field->copper2_palette + offset);
+    if (field->copper2_palette_aga_lo)
+        field->copper2_palette_aga_lo = (APTR)((IPTR)field->copper2_palette_aga_lo + offset);
+    field->copper2_bpl = (APTR)((IPTR)field->copper2_bpl + offset);
+}
+
 VOID commitcopperchanges(struct amigavideo_staticdata *csd,
                          struct amigabm_data *bm, BOOL wait_for_safe)
 {
@@ -388,6 +439,13 @@ VOID commitcopperchanges(struct amigavideo_staticdata *csd,
             Disable();
         if (!wait_for_safe || !copperchangedanger(bm))
         {
+            SIPTR lof = topmost ? liveOffset(csd, bm, FALSE) : 0;
+            SIPTR shf = lof && bm->interlace ? liveOffset(csd, bm, TRUE) : 0;
+            if (lof)
+                offsetField(&bm->copld, lof);
+            if (shf)
+                offsetField(&bm->copsd, shf);
+
             if (bm->palette_changed)
             {
                 setcoppercolors(csd, bm, bm->palette, topmost);
@@ -405,6 +463,10 @@ VOID commitcopperchanges(struct amigavideo_staticdata *csd,
                 bm->bitmap_changed = FALSE;
             }
 
+            if (lof)
+                offsetField(&bm->copld, -lof);
+            if (shf)
+                offsetField(&bm->copsd, -shf);
             if (wait_for_safe)
                 Enable();
             break;
@@ -443,7 +505,7 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
     xscroll = -x;
 
     yend = y + (bm->displayheight >> bm->interlace);
-    yend = limitheight(csd, yend, FALSE, TRUE);
+    yend = limitheight(usespal(csd, bm), yend, FALSE, TRUE);
     ystart = y - c2d->extralines;
     if (y >= (REZ_Y_MIN + REZ_PAL_LINES) &&
         ystart < (REZ_Y_MIN + REZ_PAL_LINES))
@@ -528,11 +590,11 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
     copptr[2] = (ystart << 8) | 0x05;
 
     copptr = c2d->copper2_tail;
-    if (copptr[0] != 0x0084)
+    if (copptr && copptr[0] != 0x0084)
     {
         /* adjust the screen end wait's ... */
         yend = y + (bm->displayheight >> bm->interlace) + yscroll;
-        yend = limitheight(csd, yend, FALSE, TRUE);
+        yend = limitheight(usespal(csd, bm), yend, FALSE, TRUE);
         copptr[2] = (yend << 8) | 0x05;
         if (yend < (REZ_Y_MIN + REZ_PAL_LINES) || ystart >= (REZ_Y_MIN + REZ_PAL_LINES)) {
             copptr[0] = 0x00df;
@@ -541,6 +603,27 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
             copptr[0] = 0xffdf;
             copptr[1] = 0xfffe;
         }
+    }
+}
+
+/* Scroll the display registers, leaving the merged user instructions
+ * and terminating WAIT untouched. The intermediate tail has extra room
+ * for chaining that the published field does not have. */
+static void scrollMerged(struct amigavideo_staticdata *csd, struct amigabm_data *bm, BOOL odd)
+{
+    SIPTR offset = liveOffset(csd, bm, odd);
+    if (offset)
+    {
+        struct copper2data field = odd ? bm->copsd : bm->copld;
+        UWORD *start = odd ? bm->bmcl->CopSStart : bm->bmcl->CopLStart;
+
+        field.copper2_scroll = (APTR)((IPTR)field.copper2_scroll + offset);
+        field.copper2_diwstop = (APTR)((IPTR)field.copper2_diwstop + offset);
+        field.copper2_bpl = (APTR)((IPTR)field.copper2_bpl + offset);
+        if (field.copper2_fmode)
+            field.copper2_fmode = (APTR)((IPTR)field.copper2_fmode + offset);
+        field.copper2_tail = NULL;
+        setcopperscroll2(csd, bm, &field, (APTR)((IPTR)start + offset), odd);
     }
 }
 
@@ -810,7 +893,7 @@ BOOL setbitmap(struct amigavideo_staticdata *csd, struct amigabm_data *bm)
         return TRUE;
 }
 
-BOOL setmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm)
+BOOL setmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm, BOOL standalone)
 {
     volatile struct Custom *custom = (struct Custom*)0xdff000;
     struct GfxBase *GfxBase = (APTR)csd->cs_GfxBase;
@@ -879,6 +962,13 @@ BOOL setmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm)
      */
     ddfstop = ddfstrt +
         (((viewwidth + fetchpixels - 1) / fetchpixels) - 1) * fetchspan;
+
+    /* An application can supply a full extra fetch unit for scrolling.
+     * Keep it in the DMA window when it fits. Ending early changes the
+     * Copper slots available to a WAIT at the end of line 255. */
+    if (standalone && bm->width >= viewwidth + fetchpixels &&
+        ddfstop + fetchspan <= 0xd8)
+        ddfstop += fetchspan;
 
     /*
      * The fetched span includes the unit beginning at DDFSTOP.  Keep
@@ -1178,13 +1268,9 @@ BOOL setcolors(struct amigavideo_staticdata *csd, struct amigabm_data *bm, struc
         //bug("%d: %02x %02x %02x\n", i, red, green, blue);
     }
 
-    /*
-     * CopLStart belongs to the preliminary DspIns and may be detached after
-     * MrgCop(), while copld continues to point at the active merged list.
-     * Late SetRGB*() calls must therefore key off the live palette pointer,
-     * not the lifetime of the preliminary list storage.
-     */
-    if (bm->copld.copper2_palette && bm->vis)
+    /* A detached viewport can already have an application-owned merge.
+     * Defer its update until LoadView selects the live fields. */
+    if (bm->copld.copper2_palette && (bm->vis || bm->bmucl))
         bm->palette_changed = TRUE;
     Enable();
 
@@ -1830,6 +1916,9 @@ static BOOL gfx_vblank_doupdatescroll(struct amigavideo_staticdata *csd)
             if (bm->displayheight > 1)
             {
                 setcopperscrollbm(csd, csd->updatescroll);
+                scrollMerged(csd, bm, FALSE);
+                if (bm->interlace)
+                    scrollMerged(csd, bm, TRUE);
                 if (bm->bmucl)
                 {
                     AmigaVideo_ParseCopperlist(csd, bm, bm->bmucl);

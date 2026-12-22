@@ -591,6 +591,9 @@ ULONG AmigaVideoDisplay__Hidd_Display__InitViewPorts(OOP_Class *cl, OOP_Object *
             bmdata->viewport = vpd->vpe->ViewPort;
         }
     }
+    struct amigavideo_vpdata *avpd = msg->Data ? msg->Data->UserData : NULL;
+    if (avpd && avpd->owns_bitmap && !msg->Data->Next)
+        return AmigaVideo_MergeView(csd, msg->view, avpd);
     return MCOP_OK;
 }
 

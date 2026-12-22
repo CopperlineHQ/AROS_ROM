@@ -9,6 +9,7 @@
 #include <graphics/driver.h>
 #include <graphics/gfxbase.h>
 #include <graphics/view.h>
+#include <intuition/intuitionbase.h>
 #include <hidd/gfx.h>
 #include <proto/exec.h>
 #include <proto/graphics.h>
@@ -17,6 +18,24 @@
 #include "amigavideo_compositor.h"
 #include "blitter.h"
 #include "resident_policy.h"
+
+/* Intuition composes and links its own screen fragments. A standalone
+ * application View can instead take ownership of its merged program. */
+static BOOL applicationCopper(const struct View *view, const struct ViewPort *vp,
+                              struct GfxBase *GfxBase)
+{
+    struct IntuitionBase *ibase;
+    BOOL application;
+
+    if (!view || !vp || view->ViewPort != vp || vp->Next ||
+        !vp->UCopIns || !vp->UCopIns->FirstCopList)
+        return FALSE;
+    Forbid();
+    ibase = (struct IntuitionBase *)FindName(&SysBase->LibList, "intuition.library");
+    application = !ibase || view != &ibase->ViewLord;
+    Permit();
+    return application;
+}
 
 static ULONG BuildViewPort(struct amigavideo_staticdata *csd, struct amigabm_data *bmdata,
     struct ViewPort *vp, const struct View *view, BOOL classic, BOOL native,
@@ -29,12 +48,13 @@ static ULONG BuildViewPort(struct amigavideo_staticdata *csd, struct amigabm_dat
     if (classic || native)
     {
         struct ColorMap *cm = vp->ColorMap;
+        BOOL standalone = classic && native && applicationCopper(view, vp, GfxBase);
 
         bmdata->bytesperrow = vp->RasInfo->BitMap->BytesPerRow;
         if (classic)
         {
             bmdata->diwstartx = (view ? view->DxOffset : 0) +
-                                STANDARD_VIEW_X - STANDARD_XOFFSET;
+                                STANDARD_VIEW_X - (standalone ? 0 : STANDARD_XOFFSET);
             bmdata->diwstarty = (view ? view->DyOffset : 0) + STANDARD_VIEW_Y;
         }
         else
@@ -77,7 +97,7 @@ static ULONG BuildViewPort(struct amigavideo_staticdata *csd, struct amigabm_dat
             }
         }
 
-        if (!setmode(csd, bmdata))
+        if (!setmode(csd, bmdata, standalone))
             return MVP_NO_DISPLAY;
     }
 
@@ -611,6 +631,103 @@ void AmigaVideo_ParseCopperlist(struct amigavideo_staticdata *csd, struct amigab
 #endif
         bmdata->bmucl = usercopl;
     }
+}
+
+/* A classic program can edit a merged list between MrgCop and LoadView,
+ * and free it independently of the ViewPort's intermediate lists. */
+static struct cprlist *reserveField(struct cprlist *old, WORD count)
+{
+    struct cprlist *field;
+
+    if (old && old->start && old->MaxCount >= count)
+        return old;
+    field = AllocMem(sizeof(*field), MEMF_PUBLIC | MEMF_CLEAR);
+    if (field)
+    {
+        field->start = AllocMem(count * 4, MEMF_CHIP);
+        if (!field->start)
+        {
+            FreeMem(field, sizeof(*field));
+            return NULL;
+        }
+        field->MaxCount = count;
+    }
+    return field;
+}
+
+static void replaceField(struct cprlist *field, struct cprlist *old,
+                         struct GfxBase *GfxBase)
+{
+    if (!old || old == field)
+        return;
+
+    /* DMA may still be reading the old field. Keep it on the chain
+     * released by FreeCprList rather than freeing it under the beam. */
+    if (old->start == GfxBase->LOFlist || old->start == GfxBase->SHFlist)
+    {
+        while (field->Next)
+            field = field->Next;
+        field->Next = old;
+    }
+    else
+        FreeCprList(old);
+}
+
+ULONG AmigaVideo_MergeView(struct amigavideo_staticdata *csd, struct View *view,
+                          struct amigavideo_vpdata *avpd)
+{
+    struct GfxBase *GfxBase = (APTR)csd->cs_GfxBase;
+    struct ViewPort *vp = view->ViewPort;
+    struct amigabm_data *bm = avpd->bitmap;
+    struct cprlist *lof, *shf = NULL;
+    WORD count;
+
+    if (!bm || !bm->bmcl || bm->viewport != vp ||
+        !applicationCopper(view, vp, GfxBase))
+        return MCOP_OK;
+
+    /* MakeVPort reserves the user program inside the display fragment.
+     * A replacement source needs another MakeVPort before merging. */
+    if (vp->UCopIns->FirstCopList != bm->bmucl || !bm->bmucl->CopLStart ||
+        (bm->interlace && !bm->bmucl->CopSStart))
+        return MCOP_NOP;
+
+    /* Resolve the initial WAIT and late user WAITs before the first
+     * LoadView. Refresh the palette too, since VBlank updates the live
+     * field independently of this intermediate buffer. */
+    setdisplayheight(csd, bm, bm->viewportheight);
+    setcopperscroll(csd, bm, bm->interlace);
+    setcoppercolors(csd, bm, bm->palette, FALSE);
+    AmigaVideo_ParseCopperlist(csd, bm, vp->UCopIns->FirstCopList);
+    count = (bm->copld.copper2_tail - bm->bmcl->CopLStart) / 2 + 1;
+    lof = reserveField(view->LOFCprList, count);
+    if (!lof)
+        return MCOP_NO_MEM;
+    if (bm->interlace)
+    {
+        shf = reserveField(view->SHFCprList, count);
+        if (!shf)
+        {
+            if (lof != view->LOFCprList)
+                FreeCprList(lof);
+            return MCOP_NO_MEM;
+        }
+    }
+
+    /* Publish only after both allocations succeed. Include the end WAIT. */
+    setcopperlisttail(csd, bm->copld.copper2_tail, NULL, FALSE);
+    CopyMem(bm->bmcl->CopLStart, lof->start, count * 4);
+    if (shf)
+    {
+        setcopperlisttail(csd, bm->copsd.copper2_tail, NULL, FALSE);
+        CopyMem(bm->bmcl->CopSStart, shf->start, count * 4);
+    }
+    replaceField(lof, view->LOFCprList, GfxBase);
+    replaceField(shf ? shf : lof, view->SHFCprList, GfxBase);
+    view->LOFCprList = lof;
+    view->SHFCprList = shf;
+    bm->palette_changed = FALSE;
+    return MCOP_OK;
 }
 
 static ULONG PreparePlanar(APTR context, struct HIDD_ViewPortData *vpd,
