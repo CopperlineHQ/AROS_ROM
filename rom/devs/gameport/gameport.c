@@ -4,8 +4,6 @@
     Desc: Gameport device
 */
 
-/* NOTE: Currently, only mice are supported */
-
 #define DEBUG 0
 #include <aros/debug.h>
 
@@ -39,6 +37,7 @@
 
 #include LC_LIBDEFS_FILE
 #include <input_platform.h>
+#include <gameport_platform.h>
 
 #define DCB(x)
 
@@ -51,7 +50,7 @@
 #define gpUn            ((struct GPUnit *)(ioreq->io_Unit))
 
 #define min(a,b)        ((a) < (b)) ? (a) : (b)
-#define ABS(a)          ((a) >= 0) ? (a) : (-(a))
+#define ABS(a)          (((a) >= 0) ? (a) : (-(a)))
 #define ALIGN(x)        ((((x) + (__AROS_STRUCTURE_ALIGNMENT - 1)) / \
                         __AROS_STRUCTURE_ALIGNMENT) * __AROS_STRUCTURE_ALIGNMENT)
 
@@ -97,23 +96,103 @@ static const UWORD SupportedCommands[] =
 
 /****************************************************************************************/
 
-static BOOL fillrequest(struct IORequest *ioreq, BOOL *trigged, struct GameportBase *GPBase);
+static void fillrequest(struct IORequest *ioreq, struct GPPort *port);
 static VOID mouseCallback(struct GameportBase *GPBase,
                           struct pHidd_Mouse_ExtEvent *ev);
-static AROS_INTP(gpSendQueuedEvents);
 
 
 /****************************************************************************************/
 
-/* 'data' is a pointer to GPBase->gp_nTicks. */
+/* Called with interrupts disabled. Each port has its own producer and
+ * each open request has its own cursor in that port's event stream. */
+static void queueEvent(struct GameportBase *GPBase, struct GPPort *port,
+                       UWORD code, WORD x, WORD y, UWORD flags)
+{
+    struct IORequest *ioreq, *next;
+    struct GPEvent *event = &port->events[port->writePos++];
+    UWORD qualifiers = (flags & vHidd_Mouse_Relative) ? IEQUALIFIER_RELATIVEMOUSE : 0;
+
+    if (port->buttons & 1)
+        qualifiers |= IEQUALIFIER_LEFTBUTTON;
+    if (port->buttons & 2)
+        qualifiers |= IEQUALIFIER_RBUTTON;
+    if (port->buttons & 4)
+        qualifiers |= IEQUALIFIER_MIDBUTTON;
+    event->qualifiers = qualifiers >> 8;
+    event->code = code;
+    event->x = x;
+    event->y = y;
+    event->ticks = port->ticks;
+    port->ticks = 0;
+    if (port->writePos == GP_EVENTS)
+        port->writePos = 0;
+
+    ForeachNodeSafe((struct List *)&GPBase->gp_PendingQueue, ioreq, next)
+    {
+        if (&GPBase->gp_ports[gpUn->gpu_unitNum] != port ||
+            gpUn->gpu_readPos == port->writePos)
+            continue;
+        fillrequest(ioreq, port);
+        Remove((struct Node *)ioreq);
+        ReplyMsg((struct Message *)ioreq);
+    }
+}
+
+static void pollRelative(struct GameportBase *GPBase, ULONG unit)
+{
+    struct GPPort *port = &GPBase->gp_ports[unit];
+    const struct GamePortTrigger *trigger = &port->trigger;
+    WORD x, y;
+    UBYTE buttons, changed;
+    BOOL motion;
+
+    if (!ReadPlatformJoystick(unit, &x, &y, &buttons))
+        return;
+
+    port->x += x;
+    port->y += y;
+    changed = port->buttons ^ buttons;
+    port->buttons = buttons;
+    motion = (port->x && ABS(port->x) >= trigger->gpt_XDelta) ||
+             (port->y && ABS(port->y) >= trigger->gpt_YDelta) ||
+             (trigger->gpt_Timeout && port->ticks >= trigger->gpt_Timeout);
+
+    /* A button transition can carry the accumulated movement too. */
+    for (UWORD bit = 1; bit <= 2; bit <<= 1)
+    {
+        UWORD code = bit == 1 ? IECODE_LBUTTON : IECODE_RBUTTON;
+        BOOL down = (buttons & bit) != 0;
+        if (!(changed & bit) ||
+            !(trigger->gpt_Keys & (down ? GPTF_DOWNKEYS : GPTF_UPKEYS)))
+            continue;
+        if (!down)
+            code |= IECODE_UP_PREFIX;
+        queueEvent(GPBase, port, code, port->x, port->y, vHidd_Mouse_Relative);
+        port->x = port->y = 0;
+        motion = FALSE;
+    }
+    if (motion)
+    {
+        queueEvent(GPBase, port, IECODE_NOBUTTON, port->x, port->y, vHidd_Mouse_Relative);
+        port->x = port->y = 0;
+    }
+}
 
 AROS_INTH1(gpVBlank, LIBBASETYPEPTR, GPBase)
 {
     AROS_INTFUNC_INIT
 
-    if (GPBase->gp_nTicks < ~0)
+    for (ULONG unit = 0; unit < GP_NUNITS; ++unit)
     {
-        GPBase->gp_nTicks++;
+        struct GPPort *port = &GPBase->gp_ports[unit];
+        if (port->ticks < 0xffff)
+            port->ticks++;
+        if (port->type == GPCT_RELJOYSTICK)
+        {
+            Disable();
+            pollRelative(GPBase, unit);
+            Enable();
+        }
     }
 
     return 0;
@@ -123,25 +202,11 @@ AROS_INTH1(gpVBlank, LIBBASETYPEPTR, GPBase)
 
 static int GM_UNIQUENAME(init)(LIBBASETYPEPTR GPBase)
 {
-    int i;
-
-    /* reset static data */
     HiddInputAB = 0;
     HiddMouseAB = 0;
 
-    for(i = 0; i < GP_NUNITS; i++)
-    {
-        GPBase->gp_cTypes[i] = GPCT_NOCONTROLLER;
-    }
-    
-    InitSemaphore(&GPBase->gp_QueueLock);
     InitSemaphore(&GPBase->gp_Lock);
     NEWLIST(&GPBase->gp_PendingQueue);
-
-    GPBase->gp_Interrupt.is_Node.ln_Type = NT_INTERRUPT;
-    GPBase->gp_Interrupt.is_Node.ln_Pri  = 0;
-    GPBase->gp_Interrupt.is_Data         = (APTR)GPBase;
-    GPBase->gp_Interrupt.is_Code         = (VOID_FUNC)gpSendQueuedEvents;
 
     GPBase->gp_VBlank.is_Code         = (VOID_FUNC)gpVBlank;
     GPBase->gp_VBlank.is_Data         = GPBase;
@@ -231,38 +296,34 @@ static int GM_UNIQUENAME(open)
         return FALSE;
     }
     
-    if (GPBase->gp_eventBuffer == NULL)
-    {
-        GPBase->gp_eventBuffer = AllocMem(GP_BUFFER_BYTES, MEMF_ANY);
-    }
-    
-    /* No memory for key buffer? */
-    if (GPBase->gp_eventBuffer == NULL)
-    {
-        ioreq->io_Error = IOERR_OPENFAIL;
+    struct GPPort *port = &GPBase->gp_ports[unitnum];
+    ioreq->io_Unit = AllocMem(sizeof(GPUnit), MEMF_CLEAR);
+    if (!ioreq->io_Unit)
+        goto fail;
 
-        return FALSE;
-    }
-    
-    if ((ioreq->io_Unit = AllocMem(sizeof(GPUnit), MEMF_CLEAR)) == NULL)
+    if (!port->events)
+        port->events = AllocMem(GP_BUFFER_BYTES, MEMF_ANY);
+    if (!port->events)
+        goto fail;
+
+    if (unitnum == 0)
     {
-        ioreq->io_Error = IOERR_OPENFAIL;
-
-        return FALSE;
+        backend = OpenPlatformInput(TRUE, NativeMouseEvent, GPBase, SysBase);
+        if (backend == INPUT_BACKEND_FAILED ||
+            (backend == INPUT_BACKEND_HIDD && !OpenMouseHidd(GPBase)))
+            goto fail;
     }
-
+    port->users++;
     gpUn->gpu_unitNum = unitnum;
-        
-    backend = OpenPlatformInput(TRUE, NativeMouseEvent, GPBase, SysBase);
-    if (backend == INPUT_BACKEND_FAILED || (backend == INPUT_BACKEND_HIDD && !OpenMouseHidd(GPBase)))
-    {
-        FreeMem(ioreq->io_Unit, sizeof(GPUnit));
-        ioreq->io_Unit = NULL;
-        ioreq->io_Error = IOERR_OPENFAIL;
-        return FALSE;
-    }
-
+    gpUn->gpu_readPos = port->writePos;
     return TRUE;
+
+fail:
+    if (ioreq->io_Unit)
+        FreeMem(ioreq->io_Unit, sizeof(GPUnit));
+    ioreq->io_Unit = NULL;
+    ioreq->io_Error = IOERR_OPENFAIL;
+    return FALSE;
 }
 
 /****************************************************************************************/
@@ -273,6 +334,15 @@ static int GM_UNIQUENAME(close)
     struct IORequest *ioreq
 )
 {
+    struct GPPort *port = &GPBase->gp_ports[gpUn->gpu_unitNum];
+
+    /* The mouse callback stays installed for the life of the device. */
+    if (!--port->users && gpUn->gpu_unitNum != 0)
+    {
+        port->type = GPCT_NOCONTROLLER;
+        FreeMem(port->events, GP_BUFFER_BYTES);
+        *port = (struct GPPort){0};
+    }
     FreeMem(ioreq->io_Unit, sizeof(GPUnit));
 
     return TRUE;
@@ -292,6 +362,7 @@ AROS_LH1(void, beginio,
 {
     AROS_LIBFUNC_INIT
 
+    struct GPPort *port = &GPBase->gp_ports[gpUn->gpu_unitNum];
     BOOL request_queued = FALSE;
     
     D(bug("[GamePort] %s(ioreq=%p, cmd=%d)\n", __func__, ioreq, ioreq->io_Command));
@@ -326,7 +397,11 @@ AROS_LH1(void, beginio,
 #endif
         
     case CMD_CLEAR:
-        gpUn->gpu_readPos = GPBase->gp_writePos;
+        Disable();
+        gpUn->gpu_readPos = port->writePos;
+        port->x = port->y = 0;
+        port->ticks = 0;
+        Enable();
         break;
         
     case GPD_ASKCTYPE:
@@ -337,7 +412,7 @@ AROS_LH1(void, beginio,
         }
         
         ObtainSemaphoreShared(&GPBase->gp_Lock);
-        *((UBYTE *)(ioStd(ioreq)->io_Data)) = (GPBase->gp_cTypes)[gpUn->gpu_unitNum];
+        *((UBYTE *)(ioStd(ioreq)->io_Data)) = port->type;
         ReleaseSemaphore(&GPBase->gp_Lock);
         break;
         
@@ -349,7 +424,12 @@ AROS_LH1(void, beginio,
         }
         
         ObtainSemaphore(&GPBase->gp_Lock);
-        (GPBase->gp_cTypes)[gpUn->gpu_unitNum] = *((UBYTE *)(ioStd(ioreq)->io_Data));
+        Disable();
+        port->type = *((UBYTE *)(ioStd(ioreq)->io_Data));
+        port->x = port->y = port->buttons = 0;
+        port->ticks = 0;
+        gpUn->gpu_readPos = port->writePos;
+        Enable();
         ReleaseSemaphore(&GPBase->gp_Lock);
         break;
         
@@ -360,7 +440,9 @@ AROS_LH1(void, beginio,
             break;
         }
         
-        *((struct GamePortTrigger *)(ioStd(ioreq)->io_Data)) = gpUn->gpu_trigger;
+        Disable();
+        *((struct GamePortTrigger *)(ioStd(ioreq)->io_Data)) = port->trigger;
+        Enable();
         break;
         
     case GPD_SETTRIGGER:
@@ -370,58 +452,30 @@ AROS_LH1(void, beginio,
             break;
         }
         
-        gpUn->gpu_trigger = *((struct GamePortTrigger *)(ioStd(ioreq)->io_Data));
+        Disable();
+        port->trigger = *((struct GamePortTrigger *)(ioStd(ioreq)->io_Data));
+        Enable();
         break;
         
     case GPD_READEVENT:
-    #if 0
-        if(((IPTR)(&(ioStd(ioreq)->io_Data)) & (__AROS_STRUCTURE_ALIGNMENT - 1)) != 0)
+        ioStd(ioreq)->io_Actual = 0;
+        if (ioStd(ioreq)->io_Length < sizeof(struct InputEvent))
         {
-            D(bug("[GamePort] %s: Bad address\n", __func__));
-            ioreq->io_Error = IOERR_BADADDRESS;
+            ioreq->io_Error = IOERR_BADLENGTH;
             break;
         }
-    #endif
-        
-        D(bug("[GamePort] %s: Readpos: %d, Writepos: %d\n", __func__, gpUn->gpu_readPos,
-              GPBase->gp_writePos));
-        
-        /* We queue the request if there are no events in the queue or if
-           the unit didn't trig on the events thate were in the queue. */
-        
-        Disable(); /* !! */
-        
-        if (gpUn->gpu_readPos == GPBase->gp_writePos)
-        {
-            request_queued = TRUE;
-        }
+        Disable();
+        if (gpUn->gpu_readPos != port->writePos)
+            fillrequest(ioreq, port);
         else
         {
-            BOOL trigged;
-            
-            fillrequest(ioreq, &trigged, GPBase);
-            
-            if (!trigged)
-            {
-                request_queued = TRUE;
-            }
-        }
-        
-        if (request_queued)
-        {
+            request_queued = TRUE;
             ioreq->io_Flags &= ~IOF_QUICK;
-            
-            D(bug("[GamePort] %s: No mouse events, putting request in queue\n", __func__));
-            
-            gpUn->gpu_flags |= GBUF_PENDING;
-            AddTail((struct List *)&GPBase->gp_PendingQueue,
-                    (struct Node *)ioreq);
+            AddTail((struct List *)&GPBase->gp_PendingQueue, (struct Node *)ioreq);
         }
-        
         Enable();
-        
         break;
-    
+
     default:
         ioreq->io_Error = IOERR_NOCMD;
         break;
@@ -447,24 +501,18 @@ AROS_LH1(LONG, abortio,
     AROS_LIBFUNC_INIT
 
     LONG ret = -1;
-    
-    Disable();
+    struct IORequest *pending;
 
-    if (gpUn->gpu_flags & GBUF_PENDING)
+    Disable();
+    ForeachNode((struct List *)&GPBase->gp_PendingQueue, pending)
     {
-        if (ioreq->io_Message.mn_Node.ln_Type == NT_MESSAGE)
+        if (pending == ioreq)
         {
             Remove((struct Node *)ioreq);
-            ReplyMsg(&ioreq->io_Message);
-            
             ioreq->io_Error = IOERR_ABORTED;
-            
-            if (IsListEmpty(&GPBase->gp_PendingQueue))
-            {
-                gpUn->gpu_flags &= ~GBUF_PENDING;
-            }
-            
+            ReplyMsg(&ioreq->io_Message);
             ret = 0;
+            break;
         }
     }
 
@@ -480,7 +528,9 @@ AROS_LH1(LONG, abortio,
 static VOID mouseCallback(struct GameportBase *GPBase,
                           struct pHidd_Mouse_ExtEvent *ev)
 {
+    struct GPPort *port = &GPBase->gp_ports[0];
     UWORD amigacode = 0;
+    UBYTE button = 0;
     
     DCB(bug("[GamePort] %s(GPBase=%p, button=%d, x=%d, y=%d, type=%d, flags=0x%04X)\n",
           __func__,
@@ -491,14 +541,17 @@ static VOID mouseCallback(struct GameportBase *GPBase,
     {
         case vHidd_Mouse_Button1:
             amigacode = IECODE_LBUTTON;
+            button = 1;
             break;
 
         case vHidd_Mouse_Button2:
             amigacode = IECODE_RBUTTON;
+            button = 2;
             break;
 
         case vHidd_Mouse_Button3:
             amigacode = IECODE_MBUTTON;
+            button = 4;
             break;
     }
     
@@ -521,261 +574,52 @@ static VOID mouseCallback(struct GameportBase *GPBase,
 
     Disable();
 
-    GPBase->gp_eventBuffer[GPBase->gp_writePos++] = amigacode;
-    GPBase->gp_eventBuffer[GPBase->gp_writePos++] = ev->x;
-    GPBase->gp_eventBuffer[GPBase->gp_writePos++] = ev->y;
-    GPBase->gp_eventBuffer[GPBase->gp_writePos++] = ev->flags;
-
-    DCB(bug("[GamePort] %s: event-buffer updated\n", __func__));
-
-    if (GPBase->gp_writePos == GP_NUMELEMENTS)
-    {
-        GPBase->gp_writePos = 0;
-    }
-
-    if (!IsListEmpty(&GPBase->gp_PendingQueue))
-    {
-        DCB(bug("[GamePort] %s: sending events to listeners...\n", __func__));
-#if 0
-        DCB(bug("[GamePort] %s: causing software irq, node type=%d\n", __func__, GPBase->gp_Interrupt.is_Node.ln_Type));
-        Cause(&GPBase->gp_Interrupt);
-#else
-    AROS_INTC1(gpSendQueuedEvents, GPBase);
-#endif
-    }
-
+    if (ev->type == vHidd_Mouse_Press)
+        port->buttons |= button;
+    else if (ev->type == vHidd_Mouse_Release)
+        port->buttons &= ~button;
+    queueEvent(GPBase, port, amigacode, ev->x, ev->y, ev->flags);
     Enable();
 }
 
 /****************************************************************************************/
 
-/* nlorentz: Software interrupt to be called when input is received
-Copied and pasted from the function above */
-
-#undef SysBase
-
-static AROS_INTH1(gpSendQueuedEvents, struct GameportBase *, GPBase)
+/* The caller holds off interrupts and has at least one event to read. */
+static void fillrequest(struct IORequest *ioreq, struct GPPort *port)
 {
-    AROS_INTFUNC_INIT
+    struct InputEvent *event = ioStd(ioreq)->io_Data;
+    ULONG capacity = NUM_INPUTEVENTS(ioStd(ioreq)->io_Length);
+    ULONG count = 0;
 
-    /* Broadcast keys */
-    struct IORequest    *ioreq, *nextnode;
-    struct List         *pendingList;
-
-    D(bug("[GamePort] %s()\n", __func__));
-
-    pendingList = (struct List *)&GPBase->gp_PendingQueue;
-    ForeachNodeSafe(pendingList, ioreq, nextnode)
+    do
     {
-        BOOL moreevents, trigged;
-        
-        D(bug("[GamePort] %s: Replying msg\n", __func__));
-        moreevents = fillrequest(ioreq, &trigged, GPBase);
-
-        if (trigged)
-        {
-            Remove((struct Node *)ioreq);
-            ReplyMsg((struct Message *)&ioreq->io_Message);
-        }
-        
-        if (!moreevents)
-        {
-            break;
-        }
-    }
-
-    D(bug("[GamePort] %s: done\n", __func__));
-
-    if (IsListEmpty(pendingList))
-    {
-        gpUn->gpu_flags &= ~GBUF_PENDING;
-    }
-
-    return 0;
-
-    AROS_INTFUNC_EXIT
-}
-
-/****************************************************************************************/
-
-/* When this function is called, there *must* be at least one event ready for
-   processing. It returns TRUE as long as there are more events to process */
-
-static BOOL fillrequest(struct IORequest *ioreq, BOOL *trigged,
-                        struct GameportBase *GPBase)
-{
-    BOOL   moreevents = TRUE;
-    BOOL   down, up, wheel;
-    int    i;                        /* Loop variable */
-    int    nEvents;                  /* Number of struct InputEvent that there
-                                        is room for in memory pointed to by
-                                        io_Data */
-    struct InputEvent *event;        /* Temporary variable */
-
-    *trigged = FALSE;
-         
-    nEvents = NUM_INPUTEVENTS(ioStd(ioreq)->io_Length);
-    
-    if (nEvents == 0)
-    {
-        ioreq->io_Error = IOERR_BADLENGTH;
-        D(bug("[GamePort] %s: incorrect ioreq length\n", __func__));
-
-        return TRUE;
-    }
-    
-    event = (struct InputEvent *)(ioStd(ioreq)->io_Data);
-    
-    ioreq->io_Error = 0;
-
-    for (i = 0; i < nEvents; ) /* no i++ here, this is done if event is to report */
-    {
-        UWORD code;
-        WORD  x;
-        WORD  y;
-        WORD  flags;
-                
-        code = GPBase->gp_eventBuffer[gpUn->gpu_readPos++];
-        x = GPBase->gp_eventBuffer[gpUn->gpu_readPos++];
-        y = GPBase->gp_eventBuffer[gpUn->gpu_readPos++];
-        flags = GPBase->gp_eventBuffer[gpUn->gpu_readPos++];
-        
-        down = up = wheel = FALSE;      /* Reset states */
-
-        /* Take care of the qualifiers */
-        switch (code)
-        {
-            case IECODE_LBUTTON:
-                gpUn->gpu_Qualifiers |= IEQUALIFIER_LEFTBUTTON;
-                down = TRUE;
-                break;
-
-            case IECODE_LBUTTON | IECODE_UP_PREFIX:
-                gpUn->gpu_Qualifiers &= ~IEQUALIFIER_LEFTBUTTON;
-                up = TRUE;
-                break;
-
-            case IECODE_MBUTTON:
-                gpUn->gpu_Qualifiers |= IEQUALIFIER_MIDBUTTON;
-                down = TRUE;
-                break;
-
-            case IECODE_MBUTTON | IECODE_UP_PREFIX:
-                gpUn->gpu_Qualifiers &= ~IEQUALIFIER_MIDBUTTON;
-                up = TRUE;
-                break;
-
-            case IECODE_RBUTTON:
-                gpUn->gpu_Qualifiers |= IEQUALIFIER_RBUTTON;
-                down = TRUE;
-                break;
-
-            case IECODE_RBUTTON | IECODE_UP_PREFIX:
-                gpUn->gpu_Qualifiers &= ~IEQUALIFIER_RBUTTON;
-                up = TRUE;
-                break;
-                
-            case IECODE_DUMMY_WHEEL:
-                wheel = TRUE;
-                if (y < 0)
-                {
-                    code = RAWKEY_NM_WHEEL_UP;
-                }
-                else if (y > 0)
-                {
-                    code = RAWKEY_NM_WHEEL_DOWN;
-                }
-                else if (x < 0)
-                {
-                    code = RAWKEY_NM_WHEEL_LEFT;
-                }
-                else if (x > 0)
-                {
-                    code = RAWKEY_NM_WHEEL_RIGHT;
-                }
-                else
-                {
-                    wheel = FALSE;
-                }
-                x = y = 0;
-                break;
-        }
-        
-        if (gpUn->gpu_readPos == GP_NUMELEMENTS)
-        {
+        const struct GPEvent *source = &port->events[gpUn->gpu_readPos++];
+        if (gpUn->gpu_readPos == GP_EVENTS)
             gpUn->gpu_readPos = 0;
-        }
-        
-        D(bug("[GamePort] %s: handling event code %d\n", __func__, code));
 
-#if 0
-
-#warning This needs to be fixed. And needs different handling, depending on whether coords are relative (x86-native) or not (x86-linux)!!!!
-
-        
-        /* Should we report this event? */
-        if((down && (gpUn->gpu_trigger.gpt_Keys & GPTF_DOWNKEYS)) ||
-           (up   && (gpUn->gpu_trigger.gpt_Keys & GPTF_UPKEYS))   ||
-           (ABS(gpUn->gpu_lastX - x) > gpUn->gpu_trigger.gpt_XDelta) ||
-           (ABS(gpUn->gpu_lastY - y) > gpUn->gpu_trigger.gpt_YDelta) ||
-           (GPBase->gp_nTicks > gpUn->gpu_trigger.gpt_Timeout) ||
-           (wheel))
-#else
-        (void)(wheel); /* This is unused */
-        (void)(down);  /* This is unused */
-#endif
-
+        event->ie_Class = IECLASS_RAWMOUSE;
+        event->ie_SubClass = gpUn->gpu_unitNum;
+        event->ie_Code = source->code;
+        event->ie_Qualifier = (UWORD)source->qualifiers << 8;
+        event->ie_X = source->x;
+        event->ie_Y = source->y;
+        event->ie_TimeStamp.tv_secs = source->ticks;
+        event->ie_TimeStamp.tv_micro = 0;
+        if (source->code == IECODE_DUMMY_WHEEL && (source->x || source->y))
         {
-            i++;
-            
-            if (*trigged == TRUE)
-            {
-                event = event->ie_NextEvent;
-            }
+            event->ie_Class = IECLASS_NEWMOUSE;
+            if (source->y)
+                event->ie_Code = source->y < 0 ? RAWKEY_NM_WHEEL_UP : RAWKEY_NM_WHEEL_DOWN;
             else
-            {
-                *trigged = TRUE;
-            }
-            
-            event->ie_Class     = (wheel ? IECLASS_NEWMOUSE : IECLASS_RAWMOUSE);
-            event->ie_SubClass  = 0;          /* Only port 0 for now */
-            event->ie_Code      = code;
-            event->ie_Qualifier = gpUn->gpu_Qualifiers;
-            if (flags & vHidd_Mouse_Relative) event->ie_Qualifier |= IEQUALIFIER_RELATIVEMOUSE;
-            
-            event->ie_X = x;
-            event->ie_Y = y;
-            
-            gpUn->gpu_lastX = x;
-            gpUn->gpu_lastY = y;
-            
-            event->ie_TimeStamp.tv_secs = GPBase->gp_nTicks;
-            event->ie_TimeStamp.tv_micro = 0;
-            
-            /* Reset frame delta counter */
-            GPBase->gp_nTicks = 0;
-            
-            
-            event->ie_NextEvent = NEXT_INPUTEVENT(event);
+                event->ie_Code = source->x < 0 ? RAWKEY_NM_WHEEL_LEFT : RAWKEY_NM_WHEEL_RIGHT;
+            event->ie_X = event->ie_Y = 0;
         }
-        
-        /* No more keys in buffer? */
-        if (gpUn->gpu_readPos == GPBase->gp_writePos)
-        {
-            moreevents = FALSE;
+        if (++count == capacity || gpUn->gpu_readPos == port->writePos)
             break;
-        }
-    }
-    
+        event->ie_NextEvent = NEXT_INPUTEVENT(event);
+        event = event->ie_NextEvent;
+    } while (TRUE);
+
     event->ie_NextEvent = NULL;
-    
-    return moreevents;
+    ioStd(ioreq)->io_Actual = count * sizeof(*event);
 }
-
-#if (0)
-/****************************************************************************************/
-
-static const char end = 0;
-
-/****************************************************************************************/
-#endif
