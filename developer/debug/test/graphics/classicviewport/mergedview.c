@@ -169,7 +169,7 @@ static void check_sprite(struct View *view, struct Window *win)
     if (image) FreeBitMap(image);
 }
 
-static void merged_view(BOOL lace, struct Window *win)
+static void merged_view(BOOL lace, BOOL late, struct Window *win)
 {
     struct View view, *saved = GfxBase->ActiView;
     struct ViewPort vp;
@@ -207,10 +207,19 @@ static void merged_view(BOOL lace, struct Window *win)
     CBump(user);
     CWait(user, 10000, 0xff);
     CBump(user);
+    /* Fields of Glory attaches its user list between MakeVPort and MrgCop. */
+    vp.UCopIns = late ? NULL : user;
+    ULONG result = MakeVPort(&view, &vp);
     vp.UCopIns = user;
-    if (MakeVPort(&view, &vp) || MrgCop(&view))
+    if (result != MVP_OK)
     {
-        check(FALSE, "prepare classic view");
+        check(FALSE, "prepare classic viewport");
+        goto done;
+    }
+    if (MrgCop(&view))
+    {
+        check(FALSE, late ? "merge user list attached after MakeVPort" :
+                            "merge classic view");
         goto done;
     }
     /* Merging the same source twice must not lose the old buffers. */
@@ -293,8 +302,10 @@ int main(void)
         SA_Depth, 2, SA_Quiet, TRUE, SA_ShowTitle, FALSE, TAG_DONE);
     struct Window *win = screen ? OpenWindowTags(NULL, WA_CustomScreen, (IPTR)screen,
         WA_Borderless, TRUE, WA_Activate, TRUE, TAG_DONE) : NULL;
-    merged_view(FALSE, win);
-    merged_view(TRUE, win);
+    merged_view(FALSE, FALSE, win);
+    merged_view(TRUE, FALSE, win);
+    merged_view(FALSE, TRUE, win);
+    merged_view(TRUE, TRUE, win);
     if (win) CloseWindow(win);
     if (screen) CloseScreen(screen);
     bug("MERGED VIEW TEST: %lu failures\n", failures);
