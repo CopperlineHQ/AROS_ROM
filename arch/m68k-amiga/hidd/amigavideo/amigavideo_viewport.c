@@ -313,6 +313,7 @@ ULONG AmigaVideo_PrepareViewPort(struct amigavideo_staticdata *csd,
     struct CopList *bitmaplist = bmdata->bmcl;
     WORD oldheight = bmdata->viewportheight;
     WORD viewportheight = bmdata->height;
+    BOOL oldrebuilt = bmdata->rebuilt;
     UWORD capacity;
 
     /* The visible ViewPort may be shorter than its backing BitMap. */
@@ -336,9 +337,15 @@ ULONG AmigaVideo_PrepareViewPort(struct amigavideo_staticdata *csd,
     if (!capacity)
         return MVP_NO_MEM;
 
+    /* The bitmap can be on display already. Keep the VBlank server off its
+     * lists until the new ones are complete and composed. */
+    bmdata->rebuilt = TRUE;
     newcl = AllocMem(sizeof(struct CopList), MEMF_PUBLIC | MEMF_CLEAR);
     if (!newcl)
+    {
+        bmdata->rebuilt = oldrebuilt;
         return MVP_NO_MEM;
+    }
     longlist = AllocVec(capacity << 2, MEMF_CLEAR | MEMF_CHIP);
     if (longlist && bmdata->interlace)
         shortlist = AllocVec(capacity << 2, MEMF_CLEAR | MEMF_CHIP);
@@ -346,6 +353,7 @@ ULONG AmigaVideo_PrepareViewPort(struct amigavideo_staticdata *csd,
     {
         FreeVec(longlist);
         AmigaVideo_FreeDspIns(newcl, GfxBase);
+        bmdata->rebuilt = oldrebuilt;
         return MVP_NO_MEM;
     }
 
@@ -393,6 +401,7 @@ ULONG AmigaVideo_PrepareViewPort(struct amigavideo_staticdata *csd,
         vp->DspIns = oldcl;
         bmdata->bmcl = bitmaplist;
         bmdata->viewportheight = oldheight;
+        bmdata->rebuilt = oldrebuilt;
         return retval;
     }
 
@@ -479,7 +488,7 @@ void AmigaVideo_ParseCopperlist(struct amigavideo_staticdata *csd, struct amigab
         struct CopIns *copIns = usercopl->CopIns;
         UWORD *copl, *cops = NULL;
         UWORD *copl_start;
-        LONG count = 0;
+        LONG count = 0, rows;
         BOOL ucend=FALSE, passed = FALSE;
 
         usercopl->Flags &= ~(1<<15);
@@ -524,6 +533,15 @@ void AmigaVideo_ParseCopperlist(struct amigavideo_staticdata *csd, struct amigab
          * for a complete link tail even if the new list exceeds capacity. */
         UWORD *copl_end = bmdata->bmcl->CopLStart + (bmdata->bmcl->MaxCount - COPPER_LINK_INSNS) * 2;
 #endif
+        /* The list counts lines from the top edge of the screen. Include the
+         * rows that are scrolled off the top of the display. */
+        rows = bmdata->displayheight;
+        if (bmdata->topedge < 0)
+        {
+            rows -= bmdata->topedge;
+            if (rows > viewportLines(bmdata))
+                rows = viewportLines(bmdata);
+        }
         while ((!ucend) && (count-- > 0))
         {
 #if USE_UCOP_DIRECT
@@ -554,12 +572,17 @@ void AmigaVideo_ParseCopperlist(struct amigavideo_staticdata *csd, struct amigab
                          * word holds the low eight bits of the line, then
                          * bits 7-1 of the horizontal position.
                          */
-                        UWORD   movey = csd->starty + copIns->u3.u4.u1.VWaitPos + (bmdata->topedge >> bmdata->interlace),
-                                wait = (movey << 8) | (copIns->u3.u4.u2.HWaitPos & 0xFE) | 0x1;
+                        WORD    movey = csd->starty + copIns->u3.u4.u1.VWaitPos + (bmdata->topedge >> bmdata->interlace);
+                        UWORD   wait;
+
+                        /* above the raster: do not wait */
+                        if (movey < 0)
+                            movey = 0;
+                        wait = (movey << 8) | (copIns->u3.u4.u2.HWaitPos & 0xFE) | 0x1;
 
                         /* If its the end of the user copperlist, or the displayheight of the bitmap,  bail out.. */
                         if (!((copIns->u3.u4.u1.VWaitPos == 10000) && (copIns->u3.u4.u2.HWaitPos == 0xFF)) &&
-                            (copIns->u3.u4.u1.VWaitPos < (bmdata->displayheight >> bmdata->interlace)))
+                            (copIns->u3.u4.u1.VWaitPos < (rows >> bmdata->interlace)))
                         {
                             /* Lines from 256 on need a wait for the end of
                                line 255 first: the WAIT has only eight bits
@@ -629,6 +652,13 @@ void AmigaVideo_ParseCopperlist(struct amigavideo_staticdata *csd, struct amigab
         bmdata->copld.copper2_tail = copl;
         if (cops)
             bmdata->copsd.copper2_tail = cops;
+        else if (bmdata->bmcl->CopSStart)
+        {
+            /* The short frame list of a non-interlaced screen is a copy. */
+            cops = bmdata->bmcl->CopSStart + (copl_start - bmdata->bmcl->CopLStart);
+            CopyMem(copl_start, cops, bmdata->bmuclsize);
+            bmdata->copsd.copper2_tail = cops + (copl - copl_start);
+        }
 #endif
         bmdata->bmucl = usercopl;
     }

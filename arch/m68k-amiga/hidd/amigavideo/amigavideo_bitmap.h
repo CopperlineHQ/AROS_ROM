@@ -61,7 +61,6 @@ struct amigabm_data
     UBYTE                       planebuf_size;
     WORD                        topedge, leftedge;
     WORD                        diwstartx, diwstarty;
-    WORD                        updtop, updleft;
     WORD                        align;
     WORD                        displaywidth;
     WORD                        displayheight;
@@ -72,6 +71,8 @@ struct amigabm_data
     /* flags */
     BOOL                        disp;               /* displayable ? */
     BOOL                        vis;                /* visible ? */
+    BOOL                        moved;              /* pending copper position update */
+    BOOL                        rebuilt;            /* copper program not composed yet */
     BOOL                        bitmap_changed;     /* pending copper plane update */
     BOOL                        bitmap_set_in_place;/* MakeVPort rebuild not needed */
     BOOL                        palette_changed;    /* pending copper palette update */

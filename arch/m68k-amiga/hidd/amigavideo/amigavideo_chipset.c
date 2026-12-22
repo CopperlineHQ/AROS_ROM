@@ -82,6 +82,21 @@ VOID setdisplayheight(struct amigavideo_staticdata *csd, struct amigabm_data *bm
         bm->displayheight = bm->viewportheight;
 }
 
+/* The rows of a screen that stay visible above the screen in front of it, or
+ * the display lines if it repeats each row. The Copper program of the front
+ * screen takes the raster lines just before it. A screen above the top of the
+ * display is scrolled there, so its first visible row is at the top. */
+LONG visiblerows(const struct amigabm_data *bm, const struct amigabm_data *front)
+{
+    LONG end = 0;
+
+    if (front->topedge > 0)
+        end = (front->topedge >> front->interlace) - front->copld.extralines;
+    if (end <= 0)
+        return 0;
+    return (end << bm->interlace) - (bm->topedge > 0 ? bm->topedge : 0);
+}
+
 /* give a non-interlaced screen a short frame list: a copy of its long frame one */
 VOID initvpicopper(struct ViewPort *vp, struct amigabm_data *bm)
 {
@@ -1302,6 +1317,7 @@ BOOL setcolors(struct amigavideo_staticdata *csd, struct amigabm_data *bm, struc
 
 VOID setscroll(struct amigavideo_staticdata *csd, struct amigabm_data *bm)
 {
+    bm->moved = TRUE;
     csd->updatescroll = bm;
 }
 
@@ -1509,473 +1525,168 @@ static void updatecopper1frombm(struct amigavideo_staticdata *csd, struct amigab
         csd->copper1[15] = 0;
 }
 
-/* attach a hidden screen to the visible copperlist chains */
-static BOOL gfx_vblank_attachbm(struct amigavideo_staticdata *csd, struct amigabm_data *bm, struct amigabm_data *bmpred)
+/* Take the screens that are covered by the one in front of them out of the
+ * display. The composited screens are listed from the top of the display to
+ * the bottom, which is also from the rearmost screen to the frontmost. */
+static BOOL hidecovered(struct amigavideo_staticdata *csd)
 {
-    struct ViewPort *bmvp = bm->viewport;
-    struct GfxBase *GfxBase = (APTR)csd->cs_GfxBase;
-    struct amigabm_data *bmtmp;
-    LONG screen_start, screen_finish = (STANDARD_DENISE_MAX << 1);
+    struct amigabm_data *front = (struct amigabm_data *)GetTail(&csd->compositedbms);
+    struct amigabm_data *bm;
+    BOOL changed = FALSE;
 
-    D(bug("[AmigaVideo] %s(0x%p)\n", __func__, bm));
-
-    if (!csd->interlaced && bm->interlace)
+    while (front && (bm = (struct amigabm_data *)GetPred(&front->node)))
     {
-        /*
-        Signal the support task to force a rethink of the display
-        */
-        D(bug("[AmigaVideo] %s: display rebuild needed\n", __func__));
-        if (csd->svcTask)
-            Signal(csd->svcTask, SIGBREAKF_CTRL_F);
-        return FALSE;
-    }
-
-    /* calculate and adjust the screens visible region */
-    screen_start = bm->topedge;
-    if (!bmpred || (((bmtmp = (struct amigabm_data *)bmpred->node.ln_Succ) == NULL) ||
-        (bmtmp->node.ln_Succ == NULL)))
-    {
-        bmtmp = (struct amigabm_data *)GetHead(&csd->compositedbms);
-    }
-
-    if (bmtmp)
-    {
-        screen_finish = bmtmp->topedge - (bmtmp->copld.extralines + 1);
-        if ((bm->interlace) && (!bmtmp->interlace))
-            screen_finish <<= 1;
-        else if ((!bm->interlace) && (bmtmp->interlace))
-            screen_finish >>= 1;
-    }
-    else
-    {
-        /* screen_finish is an absolute display coordinate. */
-        screen_finish = bm->topedge + viewportLines(bm) - 1;
-    }
-    setdisplayheight(csd, bm, (screen_finish - screen_start) + 1);
-    D(bug("[AmigaVideo] %s: screen range = %d -> %d (%d rows)\n", __func__, screen_start, screen_finish, bm->displayheight);)
-    /* sanity check .. */
-    if (bm->displayheight <= 1)
-    {
-        /*
-         * either not enough of the screen is visible,
-         * or it is obscured by the next screens copperlist pre-amble
-         */
-        return FALSE;
-    }
-
-    if (bmpred)
-        Insert(&csd->c2fragments, &bm->copld.cnode, &bmpred->copld.cnode);
-    else
-        AddHead(&csd->c2fragments, &bm->copld.cnode);
-
-    if (bm->interlace)
-    {
-        if (bmpred)
-            Insert(&csd->c2ifragments, &bm->copsd.cnode, &bmpred->copsd.cnode);
-        else
-            AddHead(&csd->c2ifragments, &bm->copsd.cnode);
-    }
-    else if (csd->interlaced)
-    {
-        initvpicopper(bmvp,bm);
-
-        if (bmpred)
-            Insert(&csd->c2ifragments, &bm->copsd.cnode, &bmpred->copsd.cnode);
-        else
-            AddHead(&csd->c2ifragments, &bm->copsd.cnode);
-    }
-
-    D(
-        if (!bmpred)
-            bug("[AmigaVideo] %s: * new topmost bitmap\n", __func__);
-      )
-
-    setcopperscrollbm(csd, bm);
-
-    if (bm->bmucl)
-    {
-        AmigaVideo_ParseCopperlist(csd, bm, bmvp->UCopIns->FirstCopList);
-#if !USE_UCOP_DIRECT
-        D(bug("[AmigaVideo] %s:  -- copying user-copperlist data ...\n", __func__);)
-        CopyMemQuick(bm->bmucl->CopLStart, bm->copld.copper2_tail, bm->bmuclsize);
-        bm->copld.copper2_tail = (APTR)((IPTR)bm->copld.copper2_tail + bm->bmuclsize);
-        if ((bm->interlace) || (csd->interlaced))
+        if (visiblerows(bm, front) > 1)
         {
-            if (bm->bmucl->CopSStart)
-                CopyMemQuick(bm->bmucl->CopSStart, bm->copsd.copper2_tail, bm->bmuclsize);
-            else
-                CopyMemQuick(bm->bmucl->CopLStart, bm->copsd.copper2_tail, bm->bmuclsize);
-            bm->copsd.copper2_tail = (APTR)((IPTR)bm->copsd.copper2_tail + bm->bmuclsize);
+            front = bm;
+            continue;
         }
-        bm->bmucl->Flags |= (1<<15);
-#endif
+        D(bug("[AmigaVideo] %s: 0x%p at depth %d is now obscured\n", __func__, bm, bm->node.ln_Pri);)
+        Remove(&bm->node);
+        AddTail(&csd->obscuredbms, &bm->node);
+        Remove((struct Node *)&bm->copld.cnode);
+        if (csd->interlaced)
+            Remove((struct Node *)&bm->copsd.cnode);
+        changed = TRUE;
     }
-
-    /* link the copperlist fragments */
-    if (bm->copld.cnode.mln_Pred && bm->copld.cnode.mln_Pred->mln_Pred)
-    {
-        bmtmp = BMDATFROMCOPLD(bm->copld.cnode.mln_Pred);
-        setcopperlisttail(csd, bmtmp->copld.copper2_tail, bm->bmcl->CopLStart, TRUE);                                           // PREV CopL >> THIS CopL
-        D(bug("[AmigaVideo] %s:     CopL @ 0x%p jmp to CopL @ 0x%p\n", __func__, &bmtmp->copld, &bm->copld);)
-    }
-    else
-    {
-        /* update the copper1 data to reflect the topmost screen */
-        updatecopper1frombm(csd, bm);
-    }
-
-    if (bm->copld.cnode.mln_Succ && bm->copld.cnode.mln_Succ->mln_Succ)
-    {
-        bmtmp = BMDATFROMCOPLD(bm->copld.cnode.mln_Succ);
-        setcopperlisttail(csd, bm->copld.copper2_tail, bmtmp->bmcl->CopLStart, TRUE);                                           // THIS CopL >> NEXT CopL
-        D(bug("[AmigaVideo] %s:     CopL @ 0x%p jmp to CopL @ 0x%p\n", __func__, &bm->copld, &bmtmp->copld);)
-    }
-
-    if ((bm->interlace) || (csd->interlaced))
-    {
-        if (bm->copsd.cnode.mln_Pred && bm->copsd.cnode.mln_Pred->mln_Pred)
-        {
-            bmtmp = BMDATFROMCOPSD(bm->copsd.cnode.mln_Pred);
-            setcopperlisttail(csd, bmtmp->copsd.copper2_tail, bm->bmcl->CopSStart, TRUE);                                       // PREV CopS >> THIS CopS
-            D(bug("[AmigaVideo] %s:     CopS @ 0x%p jmp to CopS @ 0x%p\n", __func__, &bmtmp->copsd, &bm->copsd);)
-        }
-        if (bm->copsd.cnode.mln_Succ && bm->copsd.cnode.mln_Succ->mln_Succ)
-        {
-            bmtmp = BMDATFROMCOPSD(bm->copsd.cnode.mln_Succ);
-            setcopperlisttail(csd, bm->copsd.copper2_tail, bmtmp->bmcl->CopSStart, TRUE);                                       // THIS CopS >> NEXT CopS
-            D(bug("[AmigaVideo] %s:     CopS @ 0x%p jmp to CopS @ 0x%p\n", __func__, &bm->copsd, &bmtmp->copsd);)
-        }
-        else
-        {
-            bmtmp = BMDATFROMCOPLD(GetHead(&csd->c2fragments));
-            setcopperlisttail(csd, bm->copsd.copper2_tail, bmtmp->bmcl->CopLStart, FALSE);                                      // THIS CopS -> FIRST CopL
-            D(bug("[AmigaVideo] %s:     CopS @ 0x%p point to CopL @ 0x%p\n", __func__, &bm->copsd, &bmtmp->copld);)
-        }
-    }
-    else
-    {
-        if (!(bm->copld.cnode.mln_Succ && bm->copld.cnode.mln_Succ->mln_Succ))
-        {
-            if (!IsListEmpty(&csd->c2ifragments))
-            {
-                bmtmp = BMDATFROMCOPSD(GetHead(&csd->c2ifragments));
-                D(bug("[AmigaVideo] %s:     CopL @ 0x%p point to CopS @ 0x%p\n", __func__, &bm->copld, &bmtmp->copsd);)
-                setcopperlisttail(csd, bm->copld.copper2_tail, bmtmp->bmcl->CopSStart, FALSE);                              // THIS CopL -> FIRST CopS
-            }
-            else
-            {
-                bmtmp = BMDATFROMCOPLD(GetHead(&csd->c2fragments));
-                D(bug("[AmigaVideo] %s:     CopL @ 0x%p point to CopL @ 0x%p\n", __func__, &bm->copld, &bmtmp->copld);)
-                setcopperlisttail(csd, bm->copld.copper2_tail, bmtmp->bmcl->CopLStart, FALSE);                              // THIS CopL -> FIRST CopL
-            }
-        }
-    }
-
-    if (!bmpred)
-    {
-        GfxBase->LOFlist = bm->bmcl->CopLStart;
-        if ((bm->interlace) || (csd->interlaced))
-            GfxBase->SHFlist = bm->bmcl->CopSStart;
-        else
-            GfxBase->SHFlist = bm->bmcl->CopLStart;
-    }
-    return TRUE;
+    return changed;
 }
 
-/* remove a visible screen from the copperlist chains */
-static VOID gfx_vblank_detachbm(struct amigavideo_staticdata *csd, struct amigabm_data *bm)
+/* Put the screens that are no longer covered back into the display. */
+static BOOL showuncovered(struct amigavideo_staticdata *csd)
 {
-    struct GfxBase *GfxBase = (APTR)csd->cs_GfxBase;
-    struct copper2data *c2dp = NULL, *c2ds = NULL, *c2dip = NULL, *c2dis = NULL;
-    struct amigabm_data *bmtmp;
+    struct amigabm_data *bm, *bmnext, *front, *pred;
+    BOOL changed = FALSE;
 
-    D(bug("[AmigaVideo] %s(0x%p)\n", __func__, bm));
-
-    if (bm->copld.cnode.mln_Pred && bm->copld.cnode.mln_Pred->mln_Pred)
-        c2dp = (struct copper2data *)bm->copld.cnode.mln_Pred;
-    if (bm->copld.cnode.mln_Succ && bm->copld.cnode.mln_Succ->mln_Succ)
-        c2ds = (struct copper2data *)bm->copld.cnode.mln_Succ;
-    Remove(&bm->copld.cnode);
-    D(bug("[AmigaVideo] %s:   removed bm->copld node\n", __func__);)
-
-    if (csd->interlaced || bm->interlace)
+    ForeachNodeSafe(&csd->obscuredbms, bm, bmnext)
     {
-        if (bm->copsd.cnode.mln_Pred && bm->copsd.cnode.mln_Pred->mln_Pred)
-            c2dip = (struct copper2data *)bm->copsd.cnode.mln_Pred;
-        if (bm->copsd.cnode.mln_Succ && bm->copsd.cnode.mln_Succ->mln_Succ)
-            c2dis = (struct copper2data *)bm->copsd.cnode.mln_Succ;
-        Remove(&bm->copsd.cnode);
-        D(bug("[AmigaVideo] %s:   removed bm->copsd node\n", __func__);)
+        /* find the nearest screen in front of this one */
+        front = (struct amigabm_data *)GetHead(&csd->compositedbms);
+        while (front && front->node.ln_Pri > bm->node.ln_Pri)
+            front = (struct amigabm_data *)GetSucc(&front->node);
+        if (front && visiblerows(bm, front) <= 1)
+            continue;
+
+        /* An interrupt can neither allocate a short frame list nor switch the
+         * display to interlace. Have the support task rebuild the display. */
+        if (csd->interlaced ? !bm->bmcl->CopSStart : bm->interlace)
+        {
+            D(bug("[AmigaVideo] %s: display rebuild needed\n", __func__);)
+            if (csd->svcTask)
+                Signal(csd->svcTask, SIGBREAKF_CTRL_F);
+            continue;
+        }
+
+        D(bug("[AmigaVideo] %s: 0x%p at depth %d became visible\n", __func__, bm, bm->node.ln_Pri);)
+        pred = (struct amigabm_data *)(front ? GetPred(&front->node) : GetTail(&csd->compositedbms));
+        Remove(&bm->node);
+        Insert(&csd->compositedbms, &bm->node, pred ? &pred->node : NULL);
+        Insert((struct List *)&csd->c2fragments, (struct Node *)&bm->copld.cnode,
+               pred ? (struct Node *)&pred->copld.cnode : NULL);
+        if (csd->interlaced)
+        {
+            if (!bm->interlace)
+                initvpicopper(bm->viewport, bm);
+            Insert((struct List *)&csd->c2ifragments, (struct Node *)&bm->copsd.cnode,
+                   pred ? (struct Node *)&pred->copsd.cnode : NULL);
+        }
+        bm->vis = TRUE;
+        changed = TRUE;
     }
-
-    if (c2dp && c2dp->cnode.mln_Pred)
-    {
-        if (c2ds)
-        {
-            bmtmp = BMDATFROMCOPLD(c2ds);
-            setcopperlisttail(csd, c2dp->copper2_tail, bmtmp->bmcl->CopLStart, TRUE);
-            D(bug("[AmigaVideo] %s: CopL @ 0x%p jmp to CopL @ 0x%p\n", __func__, c2dp, c2ds);)
-        }
-        else
-        {
-            D(bug("[AmigaVideo] %s: No screens follow us\n", __func__);)
-            bmtmp = BMDATFROMCOPLD(GetHead(&csd->c2fragments));
-            setcopperlisttail(csd, c2dp->copper2_tail, bmtmp->bmcl->CopLStart, FALSE);
-            D(bug("[AmigaVideo] %s: CopL @ 0x%p point to CopL @ 0x%p\n", __func__, c2dp, &bmtmp->copld);)
-        }
-
-        if (csd->interlaced || bm->interlace)
-        {
-            if (c2dis)
-            {
-                bmtmp = BMDATFROMCOPSD(c2dis);
-                setcopperlisttail(csd, c2dip->copper2_tail, bmtmp->bmcl->CopSStart, TRUE);
-                D(bug("[AmigaVideo] %s: CopS @ 0x%p jmp to CopS @ 0x%p\n", __func__, c2dip, c2dis);)
-            }
-            else
-            {
-                bmtmp = BMDATFROMCOPLD(GetHead(&csd->c2fragments));
-                setcopperlisttail(csd, c2dip->copper2_tail, bmtmp->bmcl->CopLStart, FALSE);
-                D(bug("[AmigaVideo] %s: CopS @ 0x%p point to CopL @ 0x%p\n", __func__, c2dip, &bmtmp->copld);)
-            }
-        }
-    }
-    else
-    {
-        struct copper2data *c2t;
-        UWORD *copstart;
-
-        D(bug("[AmigaVideo] %s: screen-bitmap was first on copperlist chain\n", __func__);)
-        if (c2ds)
-        {
-            bmtmp = BMDATFROMCOPLD(c2ds);
-
-            /* first, replace any tail refrence ... */
-            if (!IsListEmpty(&csd->c2ifragments))
-            {
-                c2t = (struct copper2data *)GetTail(&csd->c2ifragments);
-                setcopperlisttail(csd, c2t->copper2_tail, bmtmp->bmcl->CopLStart, FALSE);
-                D(bug("[AmigaVideo] %s: CopS @ 0x%p point to CopL @ 0x%p\n", __func__, c2t, &bmtmp->copsd);)
-            }
-
-            c2t = (struct copper2data *)GetTail(&csd->c2fragments);
-            if (!IsListEmpty(&csd->c2ifragments))
-            {
-                setcopperlisttail(csd, c2t->copper2_tail, bmtmp->bmcl->CopSStart, FALSE);
-                D(bug("[AmigaVideo] %s: CopL @ 0x%p point to CopS @ 0x%p\n", __func__, c2t, &bmtmp->copsd);)
-            }
-            else
-            {
-                setcopperlisttail(csd, c2t->copper2_tail, bmtmp->bmcl->CopLStart, FALSE);
-                D(bug("[AmigaVideo] %s: CopL @ 0x%p point to CopL @ 0x%p\n", __func__, c2t, &bmtmp->copld);)
-            }
-
-            /* update the copper1 data to reflect the topmost screen */
-            updatecopper1top(csd, bmtmp);
-
-            /* now adjust the list(s) ... */
-            GfxBase->LOFlist = bmtmp->bmcl->CopLStart;
-            if (!IsListEmpty(&csd->c2ifragments))
-            {
-                bmtmp = BMDATFROMCOPSD(GetHead(&csd->c2ifragments));
-                GfxBase->SHFlist = bmtmp->bmcl->CopSStart;
-            }
-            else
-                GfxBase->SHFlist = bmtmp->bmcl->CopLStart;
-        }
-        else
-        {
-            D(bug("[AmigaVideo] %s: Nothing left to display!\n", __func__);)
-
-            useblankcopper(csd, GfxBase);
-        }
-    }
+    return changed;
 }
 
-static BOOL gfx_vblank_doupdatescroll(struct amigavideo_staticdata *csd)
+/* The display runs the previous Copper program of a rebuilt screen until the
+ * next composition, which also applies its position. */
+BOOL rebuildpending(struct amigavideo_staticdata *csd)
 {
-    struct amigabm_data *bm, *bmsafe, *bmtmp;
-    BOOL retval = FALSE;
+    struct amigabm_data *bm;
 
-    ForeachNodeSafe(&csd->compositedbms, bm, bmsafe)
+    ForeachNode(&csd->compositedbms, bm)
+        if (bm->rebuilt)
+            return TRUE;
+    ForeachNode(&csd->obscuredbms, bm)
+        if (bm->rebuilt)
+            return TRUE;
+    return FALSE;
+}
+
+/* A screen was moved. Update which screens are visible, then adjust and chain
+ * the Copper programs of those that were moved, cut off or extended. */
+static VOID gfx_vblank_doupdatescroll(struct amigavideo_staticdata *csd)
+{
+    struct GfxBase *GfxBase = (APTR)csd->cs_GfxBase;
+    struct amigabm_data *first, *bm, *next;
+    UWORD *lof, *shf;
+    BOOL restacked = hidecovered(csd);
+
+    /* A screen that is shown again can cover others in turn. */
+    if (showuncovered(csd))
     {
-        LONG bmend;
-        if (bm->node.ln_Succ && bm->node.ln_Succ->ln_Succ && (bm->node.ln_Succ == (struct Node *)csd->updatescroll))
+        hidecovered(csd);
+        restacked = TRUE;
+    }
+
+    first = (struct amigabm_data *)GetHead(&csd->compositedbms);
+    if (!first)
+        return;
+    lof = first->bmcl->CopLStart;
+    shf = csd->interlaced ? first->bmcl->CopSStart : lof;
+    if (restacked)
+    {
+        GfxBase->LOFlist = lof;
+        GfxBase->SHFlist = shf;
+        updatecopper1top(csd, first);
+    }
+
+    for (bm = first; bm; bm = next)
+    {
+        WORD oldheight = bm->displayheight;
+
+        next = (struct amigabm_data *)GetSucc(&bm->node);
+        setdisplayheight(csd, bm, next ? visiblerows(bm, next) : viewportLines(bm));
+        if (!restacked && !bm->moved && bm->displayheight == oldheight)
+            continue;
+
+        /* The user Copper list ends with the visible part of the screen, so
+         * parsing it again can move the tail that links to the next one. */
+        if (bm->bmucl)
         {
-            UWORD olddisplayheight = bm->displayheight;
-
-            /* adjust the screen situated above the moved screen-bitmap */
-            bmend = csd->updatescroll->topedge - (csd->updatescroll->copld.extralines + 1);
-            if ((bm->interlace) && (!csd->updatescroll->interlace))
-                bmend <<= 1;
-            else if ((!bm->interlace) && (csd->updatescroll->interlace))
-                bmend >>= 1;
-
-            setdisplayheight(csd, bm, (bmend - bm->topedge));
-
-            /* only adjust if enough is visible - otherwise it will be obscured, and hidden in the next case... */
-            if ((bm->displayheight != olddisplayheight) && (bm->displayheight > 1))
-            {
-                setcopperscrollbm(csd, bm);
-                if (bm->bmucl)
-                {
-
-                    AmigaVideo_ParseCopperlist(csd, bm, bm->bmucl);
+            AmigaVideo_ParseCopperlist(csd, bm, bm->bmucl);
 #if !USE_UCOP_DIRECT
-                    D(bug("[AmigaVideo] %s:  -- copying user-copperlist data ...\n", __func__);)
-                    CopyMemQuick(bm->bmucl->CopLStart, bm->copld.copper2_tail, bm->bmuclsize);
-                    bm->copld.copper2_tail = (APTR)((IPTR)bm->copld.copper2_tail + bm->bmuclsize);
-                    if ((bm->interlace) || (csd->interlaced))
-                    {
-                        if (bm->bmucl->CopSStart)
-                            CopyMemQuick(bm->bmucl->CopSStart, bm->copsd.copper2_tail, bm->bmuclsize);
-                        else
-                            CopyMemQuick(bm->bmucl->CopLStart, bm->copsd.copper2_tail, bm->bmuclsize);
-                        bm->copsd.copper2_tail = (APTR)((IPTR)bm->copsd.copper2_tail + bm->bmuclsize);
-                    }
-                    bm->bmucl->Flags |= (1<<15);
-#endif
-                }
+            D(bug("[AmigaVideo] %s:  -- copying user-copperlist data ...\n", __func__);)
+            CopyMemQuick(bm->bmucl->CopLStart, bm->copld.copper2_tail, bm->bmuclsize);
+            bm->copld.copper2_tail = (APTR)((IPTR)bm->copld.copper2_tail + bm->bmuclsize);
+            if (csd->interlaced)
+            {
+                if (bm->bmucl->CopSStart)
+                    CopyMemQuick(bm->bmucl->CopSStart, bm->copsd.copper2_tail, bm->bmuclsize);
+                else
+                    CopyMemQuick(bm->bmucl->CopLStart, bm->copsd.copper2_tail, bm->bmuclsize);
+                bm->copsd.copper2_tail = (APTR)((IPTR)bm->copsd.copper2_tail + bm->bmuclsize);
             }
+            bm->bmucl->Flags |= (1<<15);
+#endif
         }
-        else if (bm == csd->updatescroll)
+
+        /* Each program jumps to the next one. The last one selects the first
+         * program of the other field. */
+        setcopperlisttail(csd, bm->copld.copper2_tail, next ? next->bmcl->CopLStart : shf, next != NULL);
+        if (csd->interlaced)
+            setcopperlisttail(csd, bm->copsd.copper2_tail, next ? next->bmcl->CopSStart : lof, next != NULL);
+
+        setcopperscrollbm(csd, bm);
+        if (bm->moved)
         {
-            UWORD toptmp;
-            retval = TRUE;
-
-            if (bm->updtop < bm->topedge)
-            {
-                struct Node *tmpnode, *lastpred = &bm->node;
-                UWORD adjust, topvis = bm->topedge - (bm->copld.extralines + 2);
-
-                /* check if any of the obscured screens have become visible .. */
-                ForeachNodeSafe(&csd->obscuredbms, bmtmp, tmpnode)
-                {
-                    if (bmtmp->node.ln_Pri > bm->node.ln_Pri)
-                    {
-                        toptmp = bmtmp->topedge;
-                        if ((bm->interlace) && (!bmtmp->interlace))
-                        {
-                            toptmp <<= 1;
-                            adjust = (bmtmp->copld.extralines + 2) << 1;
-                        }
-                        else if ((!bm->interlace) && (bmtmp->interlace))
-                        {
-                            toptmp >>= 1;
-                            adjust = (bmtmp->copld.extralines + 2) >> 1;
-                        }
-
-                        if (toptmp < topvis)
-                        {
-                            struct amigabm_data *bmpred = NULL;
-
-                            if (lastpred->ln_Pred && lastpred->ln_Pred->ln_Pred)
-                                bmpred = (struct amigabm_data *)lastpred->ln_Pred;
-
-                            D(bug("[AmigaVideo] %s: attempt to make screen-bitmap with bmdata @ 0x%p visible\n", __func__, bmtmp, bmtmp->node.ln_Pri);)
-
-                            if (gfx_vblank_attachbm(csd, bmtmp, bmpred))
-                            {
-                                D(bug("[AmigaVideo] %s: screen-bitmap became visible\n", __func__);)
-
-                                topvis = toptmp - adjust;
-                                Remove(&bmtmp->node);
-                                Insert(&csd->compositedbms, &bmtmp->node, lastpred);
-                                lastpred = &bmtmp->node;
-                            }
-                        }
-                    }
-                }
-            }
-            else
-            {
-                /* check if we have obscured any screens .. */
-                struct amigabm_data *bmtmp2;
-                bmtmp = bm;
-                while ((bmtmp = (struct amigabm_data *)GetPred(&bmtmp->node)))
-                {
-                    toptmp = bmtmp->topedge;
-                    if ((bm->interlace) && (!bmtmp->interlace))
-                        toptmp <<= 1;
-                    else if ((!bm->interlace) && (bmtmp->interlace))
-                        toptmp >>= 1;
-
-                    if (toptmp >= bm->topedge - (bm->copld.extralines + 2))
-                    {
-                        bmtmp2 = (struct amigabm_data *)bmtmp->node.ln_Succ;
-
-                        gfx_vblank_detachbm(csd, bmtmp);
-
-                        D(bug("[AmigaVideo] %s: screen bitmap with bmdata @ 0x%p and depth %d is now obscured\n", __func__, bmtmp, bmtmp->node.ln_Pri);)
-
-                        /* Remove the bitmap node and add it to the obscured list ... */
-                        Remove(&bmtmp->node);
-                        Enqueue(&csd->obscuredbms, &bmtmp->node);
-                        D(bug("[AmigaVideo] %s: * obscured bitmap has been moved from display lists\n", __func__);)
-
-                        bmtmp = bmtmp2;
-                    }
-                }
-            }
-
-            /* adjust the moved screen-bitmap */
-            if (bm->node.ln_Succ && bm->node.ln_Succ->ln_Succ)
-            {
-                bmtmp = (struct amigabm_data *)bm->node.ln_Succ;
-                bmend = bmtmp->topedge - (bmtmp->copld.extralines + 1);
-                if ((bm->interlace) && (!bmtmp->interlace))
-                    bmend <<= 1;
-                else if ((!bm->interlace) && (bmtmp->interlace))
-                    bmend >>= 1;
-
-                setdisplayheight(csd, bm, (bmend - bm->topedge));
-            }
-            else
-                setdisplayheight(csd, bm, viewportLines(bm));
-            if (bm->displayheight > 1)
-            {
-                setcopperscrollbm(csd, csd->updatescroll);
-                scrollMerged(csd, bm, FALSE);
-                if (bm->interlace)
-                    scrollMerged(csd, bm, TRUE);
-                if (bm->bmucl)
-                {
-                    AmigaVideo_ParseCopperlist(csd, bm, bm->bmucl);
-#if !USE_UCOP_DIRECT
-                    D(bug("[AmigaVideo] %s:  -- copying user-copperlist data ...\n", __func__);)
-                    CopyMemQuick(bm->bmucl->CopLStart, bm->copld.copper2_tail, bm->bmuclsize);
-                    bm->copld.copper2_tail = (APTR)((IPTR)bm->copld.copper2_tail + bm->bmuclsize);
-                    if ((bm->interlace) || (csd->interlaced))
-                    {
-                        if (bm->bmucl->CopSStart)
-                            CopyMemQuick(bm->bmucl->CopSStart, bm->copsd.copper2_tail, bm->bmuclsize);
-                        else
-                            CopyMemQuick(bm->bmucl->CopLStart, bm->copsd.copper2_tail, bm->bmuclsize);
-                        bm->copsd.copper2_tail = (APTR)((IPTR)bm->copsd.copper2_tail + bm->bmuclsize);
-                    }
-                    bm->bmucl->Flags |= (1<<15);
-#endif
-                }
-            }
-            else
-            {
-                /* This screen has become obscured ... */
-                gfx_vblank_detachbm(csd, bm);
-
-                D(bug("[AmigaVideo] %s: active screen bitmap with bmdata @ 0x%p and depth %d is now obscured\n", __func__, bm, bm->node.ln_Pri);)
-
-                /* Remove the bitmap node and add it to the obscured list ... */
-                Remove(&bm->node);
-                Enqueue(&csd->obscuredbms, &bm->node);
-                D(bug("[AmigaVideo] %s: * obscured bitmap for active screen has been moved from display lists\n", __func__);)
-            }
-            bm->updtop = bm->topedge;
-            bm->updleft = bm->leftedge;
+            scrollMerged(csd, bm, FALSE);
+            if (bm->interlace)
+                scrollMerged(csd, bm, TRUE);
+            bm->moved = FALSE;
         }
     }
     D(bug("[AmigaVideo] %s: updatescroll processed\n", __func__);)
-    return retval;
 }
+
 static AROS_INTH1(gfx_vblank, struct amigavideo_staticdata*, csd)
 {
     AROS_INTFUNC_INIT
@@ -1999,14 +1710,10 @@ static AROS_INTH1(gfx_vblank, struct amigavideo_staticdata*, csd)
     }
 
     /* handle updatescroll first, since it may change the LOFlist/SHFlist pointers */
-    if (csd->updatescroll) {
+    if (csd->updatescroll && !csd->composition_lock.ss_Owner && !rebuildpending(csd)) {
         D(bug("[AmigaVideo] %s: handling updatescroll\n", __func__);)
 
-        if ((IsListEmpty(&csd->compositedbms)) || (!gfx_vblank_doupdatescroll(csd)))
-        {
-            /* obscurred dragging bitmap has become visible */
-            D(bug("[AmigaVideo] %s: re-displaying 0x%p\n", __func__, csd->updatescroll);)
-        }
+        gfx_vblank_doupdatescroll(csd);
         csd->updatescroll = NULL;
     }
 
