@@ -316,6 +316,9 @@ USER_CFLAGS += $(CFLAGS_NO_DELETE_NULL_POINTER_CHECKS)
 $(KOBJSDIR)/%.o : %.c
 	%compile_q cmd="$(KERNEL_CC)" opt="$(strip $(CFLAGS) $(CPPFLAGS) -I$(AROS_DEVELOPER)/include -I$(GENINCDIR))"
 
+# Assembly includes are not covered by the C dependency files.
+$(KOBJSDIR)/rom_entry.o: $(SRCDIR)/$(CURDIR)/romversion.h
+
 $(KOBJSDIR)/%.o : %.S
 	%compile_q cmd="$(KERNEL_CC)" opt="$(strip $(AFLAGS) $(TARGET_CFLAGS) $(CPPFLAGS) -I$(AROS_DEVELOPER)/include -I$(GENINCDIR))"
 
