@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 2011, The AROS Development Team. All rights reserved.
+    Copyright (C) 2011-2026, The AROS Development Team. All rights reserved.
 
     Desc: Workbook headers
 */
@@ -8,7 +8,7 @@
 #define WORKBOOK_H
 
 #define WB_VERSION	1
-#define WB_REVISION	0
+#define WB_REVISION	2
 
 #include <dos/bptr.h>
 #include <intuition/classes.h>
@@ -31,6 +31,8 @@ struct WorkbookBase {
     Class  *wb_WBSet;
 
     Object *wb_App;
+    Object *wb_LastIcon;
+    ULONG wb_ClickSeconds, wb_ClickMicros;
 
     /* Create a new task that simply OpenWorkbenchObject()'s
      * it's argment.
@@ -55,6 +57,9 @@ extern struct ExecBase *SysBase;
 #include <string.h>
 #include <proto/exec.h>
 
+void wbWindowSelect(struct WorkbookBase *wb, Object *window, const struct IntuiMessage *click);
+void wbIconSelect(struct WorkbookBase *wb, Object *icon, struct Window *win,
+                  const struct IntuiMessage *click, BOOL extend);
 struct Region *wbClipWindow(struct WorkbookBase *wb, struct Window *win);
 void wbUnclipWindow(struct WorkbookBase *wb, struct Window *win, struct Region *clip);
 

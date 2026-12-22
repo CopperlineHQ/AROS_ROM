@@ -375,6 +375,16 @@ static IPTR WBAppWorkbench(Class *cl, Object *obj, Msg msg)
                 while ((im = GT_GetIMsg(my->WinPort)) != NULL) {
                     D(bug("im=%p, Class=%d, Code=%d\n", im, im->Class, im->Code));
                     switch (im->Class) {
+                    case IDCMP_MOUSEBUTTONS:
+                        if (im->Code == SELECTDOWN) {
+                            Object *state = (Object *)my->Windows.mlh_Head;
+                            Object *window;
+
+                            wbWindowSelect(wb, my->Root, im);
+                            while ((window = NextObject(&state)))
+                                wbWindowSelect(wb, window, im);
+                        }
+                        break;
                     case IDCMP_CLOSEWINDOW:
                         wbCloseWindow(cl, obj, im->IDCMPWindow);
                         break;

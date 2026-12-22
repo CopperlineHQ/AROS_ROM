@@ -32,8 +32,6 @@ struct wbIcon {
     WORD               DrawOffsetX;
     WORD               DrawOffsetY;
     BOOL               Positioned;
-
-    struct timeval LastActive;
 };
 
 const struct TagItem wbIcon_DrawTags[] = {
@@ -159,6 +157,9 @@ static IPTR wbIconDispose(Class *cl, Object *obj, Msg msg)
     PutIconTagList(my->File, my->Icon, tags);
 #endif
 
+    if (wb->wb_LastIcon == obj)
+        wb->wb_LastIcon = NULL;
+
     /* If my->File is set, then we allocated it
      * and my->Icon. Otherwise, Icon was passed in
      * via WBIA_Icon, and its the caller's responsibility.
@@ -222,68 +223,38 @@ static IPTR wbIconRender(Class *cl, Object *obj, struct gpRender *gpr)
     return 0;
 }
 
-// GM_GOACTIVE
-static IPTR wbIconGoActive(Class *cl, Object *obj, struct gpInput *gpi)
+/* Selection belongs to the Workbook task, which also owns the icon lists.
+ * An ordinary second click opens an icon without toggling its image off. */
+void wbIconSelect(struct WorkbookBase *wb, Object *obj, struct Window *win,
+                  const struct IntuiMessage *click, BOOL extend)
 {
-    struct WorkbookBase *wb = (APTR)cl->cl_UserData;
-    struct wbIcon *my = INST_DATA(cl, obj);
-    struct Gadget *gadget = (struct Gadget *)obj;
-    BOOL dclicked;
-    struct Region *clip;
-    struct RastPort *rp;
+    struct Gadget *g = (struct Gadget *)obj;
+    BOOL selected = (g->Flags & GFLG_SELECTED) != 0;
+    /* Recognise the second click before applying Shift's selection toggle.
+     * The first Shift-click may have selected or deselected this icon. */
+    BOOL open = click && wb->wb_LastIcon == obj &&
+        DoubleClick(wb->wb_ClickSeconds, wb->wb_ClickMicros,
+                    click->Seconds, click->Micros);
+    BOOL select = click && (open || !extend || !selected);
 
-    if ((rp = ObtainGIRPort(gpi->gpi_GInfo))) {
-        struct gpRender rmsg;
-        rmsg.MethodID = GM_RENDER;
-        rmsg.gpr_GInfo = gpi->gpi_GInfo;
-        rmsg.gpr_RPort = rp;
-        rmsg.gpr_Redraw = GREDRAW_TOGGLE;
-
-        gadget->Flags ^= GFLG_SELECTED;
-        /* Clip to the window for drawing */
-        clip = wbClipWindow(wb, gpi->gpi_GInfo->gi_Window);
-        DoMethodA(obj, &rmsg);
-        wbUnclipWindow(wb, gpi->gpi_GInfo->gi_Window, clip);
-        ReleaseGIRPort(rp);
+    if (click) {
+        wb->wb_LastIcon = open ? NULL : obj;
+        wb->wb_ClickSeconds = click->Seconds;
+        wb->wb_ClickMicros = click->Micros;
     }
-
-    /* On a double-click, don't go 'active', just
-     * do the action.
-     */
-    dclicked = DoubleClick(my->LastActive.tv_secs,
-                           my->LastActive.tv_micro,
-                           gpi->gpi_IEvent->ie_TimeStamp.tv_secs,
-                           gpi->gpi_IEvent->ie_TimeStamp.tv_micro);
-
-    my->LastActive.tv_secs = gpi->gpi_IEvent->ie_TimeStamp.tv_secs;
-    my->LastActive.tv_micro = gpi->gpi_IEvent->ie_TimeStamp.tv_micro;
-
-    if (dclicked)
-    {
-        STACKED ULONG openmethodID;
-        openmethodID = WBIM_Open;
-        DoMethodA(obj, (Msg)&openmethodID);
+    if (select != selected) {
+        if (select)
+            g->Flags |= GFLG_SELECTED;
+        else
+            g->Flags &= ~GFLG_SELECTED;
+        AddGadget(win, g, 0);
+        RefreshGList(g, win, NULL, 1);
+        RemoveGadget(win, g);
     }
-
-    return GMR_MEACTIVE;
-}
-
-// GM_GOINACTIVE
-static IPTR wbIconGoInactive(Class *cl, Object *obj, struct gpGoInactive *gpgi)
-{
-    return GMR_NOREUSE;
-}
-
-// GM_HANDLEINPUT
-static IPTR wbIconHandleInput(Class *cl, Object *obj, struct gpInput *gpi)
-{
-    struct InputEvent *iev = gpi->gpi_IEvent;
-
-    if ((iev->ie_Class == IECLASS_RAWMOUSE) &&
-        (iev->ie_Code  == SELECTUP))
-        return GMR_REUSE;
-
-    return GMR_MEACTIVE;
+    if (open) {
+        STACKED ULONG method = WBIM_Open;
+        DoMethodA(obj, (Msg)&method);
+    }
 }
 
 // WBIM_Open
@@ -296,6 +267,11 @@ static IPTR wbIconOpen(Class *cl, Object *obj, Msg msg)
         { NP_Seglist,     (IPTR)wb->wb_OpenerSegList },
         { NP_Arguments,   (IPTR)my->File },
         { NP_FreeSeglist, FALSE },
+        /* The opener gets an absolute path. Inheriting Workbook's
+         * PROGDIR lock can fail before the child starts if the boot
+         * disk was ejected. Let the child request missing media. */
+        { NP_HomeDir,     BNULL },
+        { NP_WindowPtr,   0 },
         { TAG_END, 0 },
     };
     CreateNewProc(tags);
@@ -375,9 +351,6 @@ static IPTR dispatcher(Class *cl, Object *obj, Msg msg)
     case OM_DISPOSE:       rc = wbIconDispose(cl, obj, (APTR)msg); break;
     case OM_GET:           rc = wbIconGet(cl, obj, (APTR)msg); break;
     case GM_RENDER:        rc = wbIconRender(cl, obj, (APTR)msg); break;
-    case GM_GOACTIVE:      rc = wbIconGoActive(cl, obj, (APTR)msg); break;
-    case GM_GOINACTIVE:    rc = wbIconGoInactive(cl, obj, (APTR)msg); break;
-    case GM_HANDLEINPUT:   rc = wbIconHandleInput(cl, obj, (APTR)msg); break;
     case WBIM_Open:        rc = wbIconOpen(cl, obj, msg); break;
     case WBIM_Copy:        rc = wbIconCopy(cl, obj, msg); break;
     case WBIM_Rename:      rc = wbIconRename(cl, obj, msg); break;

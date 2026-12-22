@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 2011-2020, The AROS Development Team. All rights reserved.
+    Copyright (C) 2011-2026, The AROS Development Team. All rights reserved.
 
     Desc: Workbook Virtual Area Class
 */
@@ -222,22 +222,6 @@ D(bug("%s: Tag=0x%x, val=%d\n", __func__, tag->ti_Tag, val));
     return rc;
 }
 
-// GM_HITTEST
-static IPTR WBVirtualHitTest(Class *cl, Object *obj, struct gpHitTest *gph)
-{
-    struct wbVirtual *my = INST_DATA(cl, obj);
-    struct gpHitTest subtest = *gph;
-
-    if (!my->Gadget)
-        return 0;
-
-    /* Forward to our client */
-    subtest.gpht_Mouse.X += my->Virt.Left;
-    subtest.gpht_Mouse.Y += my->Virt.Top;
-
-    return DoMethodA(my->Gadget, (Msg)&subtest);
-}
-
 // GM_RENDER
 static IPTR WBVirtualRender(Class *cl, Object *obj, struct gpRender *gpr)
 {
@@ -273,40 +257,6 @@ static IPTR WBVirtualRender(Class *cl, Object *obj, struct gpRender *gpr)
     return TRUE;
 }
 
-// GM_GOACTIVE
-static IPTR WBVirtualGoActive(Class *cl, Object *obj, struct gpInput *gpi)
-{
-    struct wbVirtual *my = INST_DATA(cl, obj);
-    struct gpInput m;
-
-    m = *gpi;
-    m.gpi_Mouse.X += my->Virt.Left;
-    m.gpi_Mouse.Y += my->Virt.Top;
-
-    return DoMethodA(my->Gadget, (Msg)&m);
-}
-
-// GM_GOINACTIVE
-static IPTR WBVirtualGoInactive(Class *cl, Object *obj, struct gpGoInactive *gpgi)
-{
-    struct wbVirtual *my = INST_DATA(cl, obj);
-
-    return DoMethodA(my->Gadget, (Msg)gpgi);
-}
-
-// GM_HANDLEINPUT
-static IPTR WBVirtualHandleInput(Class *cl, Object *obj, struct gpInput *gpi)
-{
-    struct wbVirtual *my = INST_DATA(cl, obj);
-    struct gpInput m;
-
-    m = *gpi;
-    m.gpi_Mouse.X += my->Virt.Left;
-    m.gpi_Mouse.Y += my->Virt.Top;
-
-    return DoMethodA(my->Gadget, (Msg)&m);
-}
-
 static IPTR dispatcher(Class *cl, Object *obj, Msg msg)
 {
     IPTR rc = 0;
@@ -317,10 +267,8 @@ static IPTR dispatcher(Class *cl, Object *obj, Msg msg)
     case OM_SET:
     case OM_UPDATE:  rc = WBVirtualSetUpdate(cl, obj, (APTR)msg); break;
     case GM_RENDER:  rc = WBVirtualRender(cl, obj, (APTR)msg); break;
-    case GM_HITTEST: rc = WBVirtualHitTest(cl, obj, (APTR)msg); break;
-    case GM_GOACTIVE: rc = WBVirtualGoActive(cl, obj, (APTR)msg); break;
-    case GM_GOINACTIVE: rc = WBVirtualGoInactive(cl, obj, (APTR)msg); break;
-    case GM_HANDLEINPUT: rc = WBVirtualHandleInput(cl, obj, (APTR)msg); break;
+    /* Deliver clicks on both icons and empty space to the Workbook task. */
+    case GM_HITTEST: return 0;
     default:        rc = DoSuperMethodA(cl, obj, msg); break;
     }
 
