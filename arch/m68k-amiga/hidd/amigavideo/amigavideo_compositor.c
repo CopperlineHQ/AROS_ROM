@@ -241,7 +241,7 @@ void AmigaVideo_Compose(struct amigavideo_staticdata *csd, struct amigavideo_vpd
             else
             {
                 /* The bitmap height is relative to its display top edge. */
-                screen_finish = bmdata->topedge + bmdata->viewportheight - 1;
+                screen_finish = bmdata->topedge + viewportLines(bmdata) - 1;
             }
             setdisplayheight(csd, bmdata, (screen_finish - screen_start) + 1);
             D(bug("[AmigaVideo:Compositor] %s:  -- screen range = %d -> %d (%d rows)\n", __func__, screen_start, screen_finish, bmdata->displayheight);)

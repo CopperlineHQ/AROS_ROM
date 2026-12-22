@@ -191,6 +191,8 @@ static const char THIS_FILE[] = __FILE__;
         { BIDTAG_NominalWidth , 0UL   },
         { BIDTAG_NominalHeight, 0UL   },
         { BIDTAG_DIPFMustHave , 0UL   },
+        /* A short screen is not a request to repeat its rows. */
+        { BIDTAG_DIPFMustNotHave, SPECIAL_FLAGS | DIPF_IS_SCANDBL },
         { TAG_DONE                    }
     };
 

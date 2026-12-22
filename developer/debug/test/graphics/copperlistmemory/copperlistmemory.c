@@ -393,10 +393,111 @@ static BOOL test_scan_double(void)
     return ok;
 }
 
+/* Read the physical display span and fetch mode from the actual Copper
+ * program. The screen's bitmap height alone does not describe the DMA. */
+static WORD screen_lines(struct Screen *s, UWORD *fmode)
+{
+    struct CopList *list = s->ViewPort.DspIns;
+    UWORD top = 0, bottom = 0;
+    *fmode = 0;
+    if (!list || !list->CopLStart || list->Count > list->MaxCount)
+        return -1;
+    for (WORD i = 0; i < list->Count; ++i)
+    {
+        UWORD *move = &list->CopLStart[2 * i];
+        switch (move[0])
+        {
+            case 0x008e: top = move[1] >> 8; break;
+            case 0x0090: bottom = move[1] >> 8; break;
+            case 0x01e4: bottom |= move[1] & 0x700; break;
+            case 0x01fc: *fmode = move[1]; break;
+        }
+    }
+    return bottom - top;
+}
+
+/* This must run before any test enables AGA or opens a deep screen. */
+static BOOL shallow_scan(void)
+{
+    ULONG standard = video_standard();
+    WORD rows = standard == PAL_MONITOR_ID ? 256 : 200;
+    struct Screen *back, *front;
+    WORD lines;
+    UWORD fmode;
+    BOOL ok;
+
+    back = OpenScreenTags(NULL, SA_DisplayID, standard | LORESSDBL_KEY,
+        SA_Width, 320, SA_Height, rows / 2, SA_Depth, 2, SA_Quiet, TRUE, TAG_DONE);
+    if (!back) return FALSE;
+    lines = screen_lines(back, &fmode);
+    bug("SHALLOW SCAN: lines %ld FMODE %lx\n", (LONG)lines, (ULONG)fmode);
+    ok = lines == rows && (fmode & 0x4000);
+    front = OpenScreenTags(NULL, SA_DisplayID, standard | LORES_KEY,
+        SA_Top, 100, SA_Width, 320, SA_Height, 100, SA_Depth, 2,
+        SA_Quiet, TRUE, TAG_DONE);
+    if (front)
+    {
+        WaitTOF();
+        WaitTOF();
+        lines = screen_lines(back, &fmode);
+        bug("OVERLAP: front %ld, back %ld lines\n", (LONG)front->TopEdge, (LONG)lines);
+        /* Intuition can adjust the requested top by one line. The
+         * Copper needs a few lines to switch to the next viewport. */
+        WORD edge = front->TopEdge;
+        ok &= edge >= 99 && edge <= 100 && lines >= edge - 5 && lines <= edge;
+        MoveScreen(front, 0, -20);
+        WaitTOF();
+        WaitTOF();
+        WaitTOF();
+        lines = screen_lines(back, &fmode);
+        bug("MOVED: front %ld, back %ld lines\n", (LONG)front->TopEdge, (LONG)lines);
+        ok &= front->TopEdge == edge - 20 &&
+              lines >= front->TopEdge - 5 && lines <= front->TopEdge;
+        CloseScreen(front);
+        WaitTOF();
+        WaitTOF();
+        ok &= screen_lines(back, &fmode) == rows;
+    }
+    else
+        ok = FALSE;
+    CloseScreen(back);
+    return ok;
+}
+
+static BOOL automatic_modes(void)
+{
+    ULONG standard = video_standard();
+    WORD rows = standard == PAL_MONITOR_ID ? 256 : 200;
+    ULONG empty = BestModeIDA(NULL);
+    ULONG depth = BestModeID(BIDTAG_Depth, 8, TAG_DONE);
+    ULONG sized = BestModeID(BIDTAG_Depth, 8, BIDTAG_DesiredWidth, 320,
+        BIDTAG_DesiredHeight, rows / 2, TAG_DONE);
+    BOOL ok = empty != INVALID_ID && depth != INVALID_ID &&
+        !((empty | depth) & LORESSDBL_KEY) && sized == (standard | LORESSDBL_KEY);
+
+    bug("BEST MODE: empty %lx depth %lx sized %lx\n", empty, depth, sized);
+    for (WORD i = 0; i < 3; ++i)
+    {
+        WORD height = i == 1 ? 100 : rows / 2;
+        struct Screen *s = i ? OpenScreenTags(NULL, SA_Width, 320, SA_Height, height,
+            SA_Depth, 8, SA_Quiet, TRUE, TAG_DONE) :
+            OpenScreenTags(NULL, SA_Depth, 8, SA_Quiet, TRUE, TAG_DONE);
+        if (!s) return FALSE;
+        ULONG id = GetVPModeID(&s->ViewPort);
+        bug("AUTO SCREEN: %lx %ld x %ld\n", id, (LONG)s->Width, (LONG)s->Height);
+        ok &= id == (standard | LORES_KEY) && s->Width == 320 &&
+              s->Height == (i ? height : rows);
+        CloseScreen(s);
+    }
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     BOOL aga = argc > 1 && strcmp(argv[1], "aga") == 0;
     BOOL user_list = aga || (argc > 1 && strcmp(argv[1], "user") == 0);
+    BOOL shallow_ok = !aga || shallow_scan();
+    BOOL modes_ok = !aga || automatic_modes();
     BOOL plain = screen_test(FALSE, user_list);
     BOOL lace = screen_test(TRUE, user_list);
     BOOL aga_ok = !aga || test_aga_screen();
@@ -406,9 +507,11 @@ int main(int argc, char **argv)
     bug("COPPER STORAGE TEST: progressive %ld, interlaced %ld\n", (LONG)plain, (LONG)lace);
     if (aga)
     {
+        bug("COPPER STORAGE TEST: shallow scan and overlap %s, automatic modes %s\n",
+            shallow_ok ? "PASS" : "FAIL", modes_ok ? "PASS" : "FAIL");
         bug("COPPER STORAGE TEST: AGA palette and blank view %s\n", aga_ok ? "PASS" : "FAIL");
         bug("COPPER STORAGE TEST: AGA scan doubling %s\n", scan_ok ? "PASS" : "FAIL");
     }
     bug("COPPER STORAGE TEST: %s scrolling %s\n", aga ? "AGA" : "16-bit", scroll_ok ? "PASS" : "FAIL");
-    return plain && lace && aga_ok && scroll_ok && scan_ok ? RETURN_OK : RETURN_FAIL;
+    return shallow_ok && modes_ok && plain && lace && aga_ok && scroll_ok && scan_ok ? RETURN_OK : RETURN_FAIL;
 }

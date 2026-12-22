@@ -61,21 +61,23 @@ static BOOL usespal(struct amigavideo_staticdata *csd, const struct amigabm_data
     return csd->palmode || (bm->modeid & MONITOR_ID_MASK) == PAL_MONITOR_ID;
 }
 
-/* the visible height of a screen: at most the nominal display height, and
-   never more than its ViewPort */
-VOID setdisplayheight(struct amigavideo_staticdata *csd, struct amigabm_data *bm, WORD y)
+/* Clip the viewport in display coordinates, including when a screen
+ * cuts through the second line of a repeated row. */
+VOID setdisplayheight(struct amigavideo_staticdata *csd, struct amigabm_data *bm, LONG lines)
 {
     BOOL pal = usespal(csd, bm);
 
     if (bm->modeid & LORESSDBL_KEY) {
-        /* The bitmap counts source rows, the display window counts lines. */
-        WORD rows = (REZ_Y_MIN + (pal ? REZ_PAL_LINES : 0)) / 2;
-        if (rows > bm->viewportheight)
-            rows = bm->viewportheight;
-        bm->displayheight = y > 0 ? 2 * (y < rows ? y : rows) : 0;
+        LONG height = viewportLines(bm);
+        WORD limit = REZ_Y_MIN + (pal ? REZ_PAL_LINES : 0);
+        if (height > limit)
+            height = limit;
+        if (lines > height)
+            lines = height;
+        bm->displayheight = lines > 0 ? lines : 0;
         return;
     }
-    bm->displayheight = limitheight(pal, y, bm->interlace, FALSE);
+    bm->displayheight = limitheight(pal, lines, bm->interlace, FALSE);
     if (bm->displayheight > bm->viewportheight)
         bm->displayheight = bm->viewportheight;
 }
@@ -928,6 +930,15 @@ BOOL setmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm, BOOL st
 
     D(bug("[AmigaVideo] %s(0x%p)\n", __func__, bm));
 
+    /* BSCAN2 requires an FMODE instruction even at low depth. Enable
+     * AGA before selecting the fetch width and building the Copper list. */
+    if (csd->aga && !csd->aga_enabled &&
+        ((bm->modeid & LORESSDBL_KEY) || bm->depth > (1 << fm_maxplanes[bm->res])))
+    {
+        GfxBase->ChipRevBits0 = SETCHIPREV_AA | GFXF_AA_MLISA;
+        csd->aga_enabled = TRUE;
+    }
+
     csd->fmode_bpl = 0;
     if (csd->aga && csd->aga_enabled)
     {
@@ -943,24 +954,8 @@ BOOL setmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm, BOOL st
     D(bug("[AmigaVideo] %s: res %d fmode %d depth %d maxplanes %d aga %d agae %d\n",
         __func__, bm->res, csd->fmode_bpl, bm->depth, maxplanes, csd->aga, csd->aga_enabled));
 
-    if (bm->depth > (1 << maxplanes)) {
-        if (csd->aga && !csd->aga_enabled) {
-            // Enable AGA if requesting AGA only mode.
-            // This is a compatibility hack because our display
-            // database currently contains all AGA modes even if AGA
-            // is "disabled".
-            GfxBase->ChipRevBits0 = SETCHIPREV_AA | GFXF_AA_MLISA;
-            csd->aga_enabled = TRUE;
-            bestmode = bestbplfetchmode(bm);
-            if (bestmode < 0)
-                return FALSE;
-            csd->fmode_bpl = bestmode;
-            fetchunit = fetchunits[csd->fmode_bpl * 4 + bm->res];
-            maxplanes = fm_maxplanes[csd->fmode_bpl * 4 + bm->res];
-        }
-        if (bm->depth > (1 << maxplanes))
-            return FALSE;
-    }
+    if (bm->depth > (1 << maxplanes))
+        return FALSE;
 
     viewwidth = bm->width;
     // use nominal width for now
@@ -1554,7 +1549,7 @@ static BOOL gfx_vblank_attachbm(struct amigavideo_staticdata *csd, struct amigab
     else
     {
         /* screen_finish is an absolute display coordinate. */
-        screen_finish = bm->topedge + bm->viewportheight - 1;
+        screen_finish = bm->topedge + viewportLines(bm) - 1;
     }
     setdisplayheight(csd, bm, (screen_finish - screen_start) + 1);
     D(bug("[AmigaVideo] %s: screen range = %d -> %d (%d rows)\n", __func__, screen_start, screen_finish, bm->displayheight);)
@@ -1804,7 +1799,7 @@ static BOOL gfx_vblank_doupdatescroll(struct amigavideo_staticdata *csd)
 
     ForeachNodeSafe(&csd->compositedbms, bm, bmsafe)
     {
-        UWORD bmend;
+        LONG bmend;
         if (bm->node.ln_Succ && bm->node.ln_Succ->ln_Succ && (bm->node.ln_Succ == (struct Node *)csd->updatescroll))
         {
             UWORD olddisplayheight = bm->displayheight;
@@ -1936,7 +1931,7 @@ static BOOL gfx_vblank_doupdatescroll(struct amigavideo_staticdata *csd)
                 setdisplayheight(csd, bm, (bmend - bm->topedge));
             }
             else
-                setdisplayheight(csd, bm, bm->viewportheight);
+                setdisplayheight(csd, bm, viewportLines(bm));
             if (bm->displayheight > 1)
             {
                 setcopperscrollbm(csd, csd->updatescroll);

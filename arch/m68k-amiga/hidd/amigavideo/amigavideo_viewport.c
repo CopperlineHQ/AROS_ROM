@@ -710,7 +710,7 @@ ULONG AmigaVideo_MergeView(struct amigavideo_staticdata *csd, struct View *view,
     /* Resolve the initial WAIT and late user WAITs before the first
      * LoadView. Refresh the palette too, since VBlank updates the live
      * field independently of this intermediate buffer. */
-    setdisplayheight(csd, bm, bm->viewportheight);
+    setdisplayheight(csd, bm, viewportLines(bm));
     setcopperscroll(csd, bm, bm->interlace);
     setcoppercolors(csd, bm, bm->palette, FALSE);
     AmigaVideo_ParseCopperlist(csd, bm, vp->UCopIns->FirstCopList);

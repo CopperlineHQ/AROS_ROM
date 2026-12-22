@@ -5,6 +5,7 @@
 #ifndef _AMIGABITMAP_H
 #define _AMIGABITMAP_H
 
+#include <graphics/modeid.h>
 #include "amigavideo_intern.h"
 
 #define IID_Hidd_BitMap_AmigaVideo "hidd.bitmap.amigavideo"
@@ -75,6 +76,13 @@ struct amigabm_data
     BOOL                        bitmap_set_in_place;/* MakeVPort rebuild not needed */
     BOOL                        palette_changed;    /* pending copper palette update */
 };
+
+/* The distance to the next screen is already in display lines.
+ * Only convert source rows when calculating the full viewport span. */
+static inline LONG viewportLines(const struct amigabm_data *bm)
+{
+    return (bm->modeid & LORESSDBL_KEY) ? 2L * bm->viewportheight : bm->viewportheight;
+}
 
 /* Keep a 16x16 multiply on the 68000 instead of a 32-bit libgcc call.
  * Treating bit 15 of the unsigned stride as a sign subtracts 65536 per

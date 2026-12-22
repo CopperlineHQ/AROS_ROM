@@ -1,10 +1,11 @@
 /*
-    Copyright (C) 1995-2020, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Internal monitor database functions
 */
 
 #include <proto/graphics.h>
+#include <graphics/modeid.h>
 #include <proto/intuition.h>
 
 #include "intuition_intern.h"
@@ -121,6 +122,7 @@ ULONG FindBestModeID(const char *name, ULONG depth, ULONG width, ULONG height, s
             {BIDTAG_DesiredWidth , width },
             {BIDTAG_DesiredHeight, height},
             {BIDTAG_Depth        , depth },
+            {BIDTAG_DIPFMustNotHave, SPECIAL_FLAGS | DIPF_IS_SCANDBL},
             {TAG_DONE            , 0     }
         };
 
