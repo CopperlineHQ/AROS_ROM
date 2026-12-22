@@ -3,8 +3,8 @@
 
     Exercise the native DOS reservations with real Exec memory and stack
     swaps. Run on a 2 MiB Amiga without MungWall. Optionally pass the
-    original CD32 Loader path to check recognition after LoadSeg relocation.
-    No game code is executed.
+    Kingpin loader and Total Carnage CD.AM paths to check recognition
+    after LoadSeg relocation. No game code is executed.
 */
 
 #include <aros/debug.h>
@@ -78,6 +78,97 @@ static void checkLoader(CONST_STRPTR path)
     UnLoadSeg(seg);
 }
 
+static BPTR lastSegment(BPTR seg)
+{
+    while (AROS_SEG_NEXT(seg))
+        seg = AROS_SEG_NEXT(seg);
+    return seg;
+}
+
+static void checkCarnage(CONST_STRPTR path)
+{
+    BPTR seg = LoadSeg(path), last;
+    UBYTE *stack, *code, *buffer;
+    ULONG before, original, largest;
+    APTR hold;
+    BOOL resized;
+
+    check(seg != BNULL, "load Total Carnage fixture");
+    if (!seg)
+        return;
+    code = AROS_SEG_DATA(seg);
+    last = lastSegment(seg);
+    if (AROS_SEG_DATALEN(seg) != 2824 || AROS_SEG_DATALEN(last) != 460000)
+    {
+        check(FALSE, "expected Total Carnage loader and sample segment");
+        UnLoadSeg(seg);
+        return;
+    }
+    original = *(ULONG *)(code + 0x24);
+    buffer = AROS_SEG_DATA(last);
+    check(original == (IPTR)buffer, "loader points at the original sample buffer");
+    buffer[459999] = 0x5a;
+
+    /* A one-byte difference must prevent recognition. */
+    code[2823] ^= 1;
+    stack = dos_AllocCommandStack(seg, STACK_BYTES);
+    check(stack && *(ULONG *)(code + 0x24) == original &&
+          lastSegment(seg) == last, "different executable keeps original buffer");
+    if (stack)
+        dos_FreeCommandStack(stack, STACK_BYTES);
+    code[2823] ^= 1;
+
+    Forbid();
+    /* Leave room for an ordinary command stack but not the replacement. */
+    largest = AvailMem(MEMF_CHIP | MEMF_LARGEST);
+    hold = largest > STACK_BYTES ? AllocMem(largest - STACK_BYTES, MEMF_CHIP) : NULL;
+    check(hold && AvailMem(MEMF_CHIP | MEMF_LARGEST) < 480000,
+          "constrain free Chip RAM for allocation failure");
+    /* Only call the public entry point when the replacement cannot fit.
+     * Exec reports the failed AllocMem through the process's IoErr. */
+    if (hold && AvailMem(MEMF_CHIP | MEMF_LARGEST) < 480000)
+    {
+        SetIoErr(0);
+        check(RunCommand(seg, STACK_BYTES, "\n", 1) == -1 && IoErr() == ERROR_NO_FREE_STORE,
+              "RunCommand reports insufficient memory for the replacement");
+    }
+    stack = dos_AllocCommandStack(seg, STACK_BYTES);
+    check(!stack && lastSegment(seg) == last &&
+          *(ULONG *)(code + 0x24) == original,
+          "allocation failure preserves original segment");
+    if (stack)
+        dos_FreeCommandStack(stack, STACK_BYTES);
+    if (hold)
+        FreeMem(hold, largest - STACK_BYTES);
+    before = AvailMem(MEMF_PUBLIC);
+    stack = dos_AllocCommandStack(seg, STACK_BYTES);
+    last = lastSegment(seg);
+    buffer = AROS_SEG_DATA(last);
+    resized = stack && AROS_SEG_DATALEN(last) == 480000 &&
+              *(ULONG *)(code + 0x24) == (IPTR)buffer;
+    check(resized, "recognized loader gets a larger relocated sample buffer");
+    if (stack)
+        dos_FreeCommandStack(stack, STACK_BYTES);
+    if (resized)
+    {
+        BPTR saved = last;
+        check(buffer[459999] == 0x5a && buffer[477059] == 0,
+              "growth preserves existing data and clears new storage");
+        /* Exercise the decoded end of the sample sequence. */
+        buffer[477059] = 0xa5;
+        check(TypeOfMem(buffer + 477059) & MEMF_CHIP, "sample tail is Chip RAM");
+        stack = dos_AllocCommandStack(seg, STACK_BYTES);
+        check(stack && lastSegment(seg) == saved && buffer[477059] == 0xa5,
+              "retry preserves resized sample buffer");
+        if (stack)
+            dos_FreeCommandStack(stack, STACK_BYTES);
+        check(before - AvailMem(MEMF_PUBLIC) == 20000,
+              "only the declared buffer growth remains");
+    }
+    Permit();
+    check(UnLoadSeg(seg), "release Total Carnage segments");
+}
+
 int main(int argc, char **argv)
 {
     struct StackSwapStruct swap;
@@ -87,8 +178,10 @@ int main(int argc, char **argv)
     ULONG before;
     const ULONG segmentBytes = AROS_SEG_MEMSIZE4LEN(23168);
 
-    if (argc > 1)
+    if (argc > 1 && !(argv[1][0] == '-' && !argv[1][1]))
         checkLoader(argv[1]);
+    if (argc > 2)
+        checkCarnage(argv[2]);
 
     seg = AllocMem(segmentBytes + 20736, MEMF_CHIP | MEMF_CLEAR);
     packed = AllocMem(606672 + 8, MEMF_CHIP);
