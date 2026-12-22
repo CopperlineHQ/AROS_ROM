@@ -53,7 +53,7 @@ void AmigaVideo_ParseCopperlist(struct amigavideo_staticdata *csd, struct amigab
                                 struct CopList *instructions);
 
 VOID updatecopper1top(struct amigavideo_staticdata *, struct amigabm_data *);
-VOID setdisplayheight(struct amigavideo_staticdata *, struct amigabm_data *, WORD);
+VOID setdisplayheight(struct amigavideo_staticdata *, struct amigabm_data *, LONG);
 VOID resetmode(struct amigavideo_staticdata *);
 BOOL setmode(struct amigavideo_staticdata *, struct amigabm_data *, BOOL);
 BOOL setbitmap(struct amigavideo_staticdata *, struct amigabm_data*);

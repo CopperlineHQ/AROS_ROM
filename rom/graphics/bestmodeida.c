@@ -217,6 +217,7 @@ static BOOL FindBestModeIDForMonitor(struct monitor_displaydata *monitor, struct
         to AROS, do not rely on it!
 
     HISTORY
+        22-Dec-2026  Exclude scan doubling from unsized mode searches.
 
 ******************************************************************************/
 {
@@ -322,6 +323,11 @@ static BOOL FindBestModeIDForMonitor(struct monitor_displaydata *monitor, struct
     args.desired_width  = GetTagData(BIDTAG_DesiredWidth, args.nominal_width, TagItems);
     args.desired_height = GetTagData(BIDTAG_DesiredHeight, args.nominal_height, TagItems);
     args.depth          = GetTagData(BIDTAG_Depth, args.depth, TagItems);
+
+    /* Without a size, the smaller logical height of a scan-doubled
+     * mode should not win by default. Honour explicit MustHave below. */
+    if (!args.desired_width && !args.desired_height)
+        args.dipf_mustnothave |= DIPF_IS_SCANDBL;
 
     /* Exclude flags in MustHave from MustNotHave (CHECKME: if this correct?) */
     args.dipf_mustnothave &= ~args.dipf_musthave;
