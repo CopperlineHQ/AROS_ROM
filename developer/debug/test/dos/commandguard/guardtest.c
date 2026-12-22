@@ -3,7 +3,7 @@
 
     Exercise the native DOS reservations with real Exec memory and stack
     swaps. Run on a 2 MiB Amiga without MungWall. Optionally pass the
-    Kingpin loader and Total Carnage CD.AM paths to check recognition
+    Kingpin loader, Total Carnage CD.AM and Syndicate intro to check recognition
     after LoadSeg relocation. No game code is executed.
 */
 
@@ -169,6 +169,58 @@ static void checkCarnage(CONST_STRPTR path)
     check(UnLoadSeg(seg), "release Total Carnage segments");
 }
 
+static void checkSyndicate(CONST_STRPTR path)
+{
+    BPTR seg = LoadSeg(path), last;
+    UBYTE *code, *end, *stack;
+    ULONG before;
+    APTR hold;
+
+    check(seg != BNULL, "load Syndicate intro");
+    if (!seg)
+        return;
+    last = lastSegment(seg);
+    if (AROS_SEG_DATALEN(seg) != 20072 || AROS_SEG_DATALEN(last) != 420464)
+    {
+        check(FALSE, "expected Syndicate intro and Chip RAM buffer");
+        UnLoadSeg(seg);
+        return;
+    }
+    code = AROS_SEG_DATA(seg);
+    end = (UBYTE *)AROS_SEG_DATA(last) + AROS_SEG_DATALEN(last);
+
+    Forbid();
+    before = AvailMem(MEMF_PUBLIC);
+    hold = AllocAbs(8, end);
+    check(hold == end, "reserve the block after the sample buffer");
+    if (hold)
+    {
+        /* Changing the sample clear instruction must disable recognition. */
+        code[0x3a8c] ^= 1;
+        stack = dos_AllocCommandStack(seg, STACK_BYTES);
+        check(stack != NULL, "different player can run with an occupied tail");
+        if (stack)
+            dos_FreeCommandStack(stack, STACK_BYTES);
+        code[0x3a8c] ^= 1;
+
+        stack = dos_AllocCommandStack(seg, STACK_BYTES);
+        check(!stack, "refuse to overwrite another allocation after the samples");
+        if (stack)
+            dos_FreeCommandStack(stack, STACK_BYTES);
+        FreeMem(hold, 8);
+    }
+
+    stack = dos_AllocCommandStack(seg, STACK_BYTES);
+    check(stack && stack != end && !available(end, 8),
+          "reserve sample end separately from the command stack");
+    if (stack)
+        dos_FreeCommandStack(stack, STACK_BYTES);
+    check(available(end, 8) && AvailMem(MEMF_PUBLIC) == before,
+          "return releases the sample end and command stack");
+    Permit();
+    UnLoadSeg(seg);
+}
+
 int main(int argc, char **argv)
 {
     struct StackSwapStruct swap;
@@ -180,8 +232,10 @@ int main(int argc, char **argv)
 
     if (argc > 1 && !(argv[1][0] == '-' && !argv[1][1]))
         checkLoader(argv[1]);
-    if (argc > 2)
+    if (argc > 2 && !(argv[2][0] == '-' && !argv[2][1]))
         checkCarnage(argv[2]);
+    if (argc > 3)
+        checkSyndicate(argv[3]);
 
     seg = AllocMem(segmentBytes + 20736, MEMF_CHIP | MEMF_CLEAR);
     packed = AllocMem(606672 + 8, MEMF_CHIP);
@@ -211,20 +265,20 @@ int main(int argc, char **argv)
         dos_FreeCommandStack(stack, STACK_BYTES);
     check(AvailMem(MEMF_PUBLIC) == before, "ordinary command releases only its stack");
 
-    stack = guardedStack(code, STACK_BYTES);
+    stack = guardedStack(end, 20736, STACK_BYTES);
     check(!stack && AvailMem(MEMF_PUBLIC) == before, "refuse occupied decoder workspace");
     FreeMem(end, 20736);
     before = AvailMem(MEMF_PUBLIC);
-    check(!guardedStack(code, 0) && AvailMem(MEMF_PUBLIC) == before &&
+    check(!guardedStack(end, 20736, 0) && AvailMem(MEMF_PUBLIC) == before &&
           available(end, 20736), "failed stack allocation releases the workspace");
 
-    stack = guardedStack(code, STACK_BYTES);
+    stack = guardedStack(end, 20736, STACK_BYTES);
     if (stack)
         dos_FreeCommandStack(stack, STACK_BYTES);
     check(stack && AvailMem(MEMF_PUBLIC) == before && available(end, 20736),
           "early return before a packed read releases the workspace");
 
-    stack = guardedStack(code, STACK_BYTES);
+    stack = guardedStack(end, 20736, STACK_BYTES);
     check(stack && !available(end, 20736), "workspace remains reserved while command runs");
     if (stack)
     {

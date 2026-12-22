@@ -2,7 +2,7 @@
     Copyright (C) 2026, The AROS Development Team. All rights reserved.
 
     Native compatibility for CD32 loaders with undeclared workspace.
-    Kingpin claims adjacent scratch storage. Total Carnage needs a larger
+    Kingpin and Syndicate need adjacent storage. Total Carnage needs a larger
     sample buffer and one relocated reference to its replacement segment.
 */
 
@@ -64,7 +64,7 @@ static BOOL isKingpin(BPTR seg)
 /* Store the reservations in the owning task's standard memory list.
  * FreeEntry releases them together on return or task removal. The name
  * pointer is a private identity, never a string supplied by the program. */
-static const char guardName[] = "Kingpin CD32";
+static const char guardName[] = "CD32 command guard";
 enum { STACK, WORKSPACE, TAIL, ENTRY_COUNT };
 
 static struct MemList *findGuard(struct Task *task, APTR stack)
@@ -81,27 +81,26 @@ static struct MemList *findGuard(struct Task *task, APTR stack)
     return NULL;
 }
 
-static APTR guardedStack(UBYTE *code, ULONG stacksize)
+static APTR guardedStack(APTR workspace, ULONG bytes, ULONG stacksize)
 {
     struct MemList *ml;
-    APTR workspace = code + LOADER_SIZE;
 
-    /* The stack would otherwise occupy the decoder's scratch space. */
-    if (((IPTR)workspace & MEM_BLOCKMASK) || !AllocAbs(WORKSPACE_SIZE, workspace))
+    /* Claim the workspace before the stack can occupy it. */
+    if (((IPTR)workspace & MEM_BLOCKMASK) || !AllocAbs(bytes, workspace))
         return NULL;
 
     ml = AllocMem(sizeof(*ml) + (ENTRY_COUNT - 1) * sizeof(struct MemEntry),
                   MEMF_PUBLIC | MEMF_CLEAR);
     if (!ml)
     {
-        FreeMem(workspace, WORKSPACE_SIZE);
+        FreeMem(workspace, bytes);
         return NULL;
     }
 
     ml->ml_Node.ln_Name = (STRPTR)guardName;
     ml->ml_NumEntries = ENTRY_COUNT;
     ml->ml_ME[WORKSPACE].me_Addr = workspace;
-    ml->ml_ME[WORKSPACE].me_Length = WORKSPACE_SIZE;
+    ml->ml_ME[WORKSPACE].me_Length = bytes;
     ml->ml_ME[STACK].me_Addr = AllocMem(stacksize, MEMF_ANY);
     if (!ml->ml_ME[STACK].me_Addr)
     {
@@ -192,14 +191,52 @@ static BOOL prepareCarnageSamples(BPTR seg)
     return TRUE;
 }
 
+/* Syndicate's intro clears the first longword of each music sample.
+ * The final empty samples start just beyond the last Chip RAM hunk.
+ * On a 2 MiB CD32 that longword can be the next free chunk's link. */
+static APTR syndicateSampleEnd(BPTR seg)
+{
+    static const ULONG sizes[] = { 20072, 868, 519452, 420464 };
+    const UBYTE *code = AROS_SEG_DATA(seg);
+    ULONG i, hash = 2166136261UL;
+
+    if (!AROS_SEG_NEXT(seg) || *(const UWORD *)code != 0x48e7)
+        return NULL;
+    for (i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++)
+    {
+        if (!seg || AROS_SEG_DATALEN(seg) != sizes[i])
+            return NULL;
+        if (i < 3)
+            seg = AROS_SEG_NEXT(seg);
+    }
+    /* Check the relocated module address, then fingerprint the
+     * position-independent pattern scan and sample initialization loop. */
+    if (AROS_SEG_NEXT(seg) ||
+        *(const ULONG *)(code + 0x3a42) != (IPTR)AROS_SEG_DATA(seg) + 0x43aca)
+        return NULL;
+    for (i = 0x3a4c; i < 0x3aa2; i++)
+        hash = (hash ^ code[i]) * 16777619UL;
+    if (hash != 0x2c0bc1f5UL)
+        return NULL;
+
+    return (UBYTE *)AROS_SEG_DATA(seg) + AROS_SEG_DATALEN(seg);
+}
+
 APTR dos_AllocCommandStack(BPTR segList, ULONG stacksize)
 {
+    APTR sampleEnd;
+
     if (!prepareCarnageSamples(segList))
         return NULL;
-    if (!isKingpin(segList))
-        return AllocMem(stacksize, MEMF_ANY);
+    if (isKingpin(segList))
+        return guardedStack((UBYTE *)AROS_SEG_DATA(segList) + LOADER_SIZE,
+                            WORKSPACE_SIZE, stacksize);
 
-    return guardedStack(AROS_SEG_DATA(segList), stacksize);
+    sampleEnd = syndicateSampleEnd(segList);
+    if (sampleEnd)
+        return guardedStack(sampleEnd, MEM_BLOCKMASK + 1, stacksize);
+
+    return AllocMem(stacksize, MEMF_ANY);
 }
 
 void dos_FreeCommandStack(APTR stack, ULONG stacksize)
@@ -223,7 +260,7 @@ BOOL dos_GuardPackedRead(BPTR file, APTR buffer)
     IPTR base;
     APTR tail;
 
-    if (!ml)
+    if (!ml || ml->ml_ME[WORKSPACE].me_Length != WORKSPACE_SIZE)
         return TRUE;
 
     /* Match the live packed-buffer descriptor and file handle. The loader
