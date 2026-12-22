@@ -420,7 +420,7 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
     WORD xscroll, yscroll;
     WORD x, y;
     WORD ystart, yend, xdelay;
-    WORD xmaxscroll,  modulo, ddfstrt, fmodewidth, minearly;
+    WORD xmaxscroll,  modulo, ddfstrt, ddfstop, fmodewidth, minearly;
     LONG offset;
 
     D(bug("[AmigaVideo] %s(0x%p)\n", __func__, c2));
@@ -453,15 +453,31 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
 
     modulo = (bm->interlace ? bm->bytesperrow : 0) + bm->modulo;
     ddfstrt = bm->ddfstrt;
+    ddfstop = bm->ddfstop;
 
     offset = ((xscroll + (xmaxscroll << 3) - 1) >> 3) & ~(xmaxscroll - 1);
     offset -= bitmap_row_offset(yscroll, bm->bytesperrow) << (bm->interlace ? 1 : 0);
 
     minearly = 1 << fetchunits[csd->fmode_bpl * 4 + bm->res];
     if (x & (fmodewidth - 1)) {
-        ddfstrt -= minearly;
-        modulo -= (minearly << bm->res) / 4;
-        offset -= (minearly << bm->res) / 4;
+        /* Fine delay wraps relative to the display origin. An earlier
+         * DMA start consumes another fetch unit independently of that
+         * wrap. Both corrections can be needed on the same scanline. */
+        WORD bytes = (minearly << bm->res) / 4;
+        WORD units = xdelay < (x & (fmodewidth - 1)) ? 1 : 0;
+
+        /* An overscan View may already start at the first usable fetch
+         * slot ($18). Extend the other end by one unit in that case.
+         * Subtracting $20 here would wrap the AGA start to $fff8. */
+        if (ddfstrt - minearly < 0x18 && ddfstop + minearly <= 0xd8)
+            ddfstop += minearly;
+        else
+        {
+            ddfstrt -= minearly;
+            ++units;
+        }
+        modulo -= bytes;
+        offset -= units * bytes;
     }
 
     // DIWSTRT
@@ -484,7 +500,7 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
     // DDFSTRT
     copptr[3] = ddfstrt;
     // DDFSTOP
-    copptr[5] = bm->ddfstop;
+    copptr[5] = ddfstop;
     // Modulo (odd)
     copptr[9] = modulo;
     // Modulo (even)

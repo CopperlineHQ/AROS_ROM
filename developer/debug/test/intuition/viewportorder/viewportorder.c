@@ -6,6 +6,7 @@
 #include <graphics/modeid.h>
 #include <intuition/intuitionbase.h>
 #include <intuition/screens.h>
+#include <proto/exec.h>
 #include <proto/graphics.h>
 #include <proto/intuition.h>
 
@@ -79,7 +80,18 @@ int main(void)
     struct ViewPort *first, *second;
     struct View *view;
     ULONG rgb[3];
+    BOOL startedEmpty = IntuitionBase->FirstScreen == NULL;
 
+    if (startedEmpty)
+    {
+        struct Screen *bootScreen = OpenScreenTags(NULL, SA_Type, CUSTOMSCREEN,
+            SA_Quiet, TRUE, SA_ShowTitle, FALSE, SA_Draggable, FALSE,
+            SA_BootScreen, TRUE, SA_Depth, 2, TAG_DONE);
+        check(bootScreen && CloseScreen(bootScreen), "close pre-DOS screen");
+        check(!IntuitionBase->FirstScreen, "boot screen close leaves no desktop");
+        if (IntuitionBase->FirstScreen)
+            CloseWorkBench();
+    }
     title = open_screen(FALSE);
     check(title && displayed(title), "display title");
     if (!title)
@@ -134,6 +146,23 @@ int main(void)
     check(CloseScreen(two), "close second screen");
     two = NULL;
     check(view->ViewPort == &one->ViewPort && displayed(one), "remaining viewport");
+
+    if (startedEmpty)
+    {
+        struct Screen *wb;
+
+        /* Quiet CD boot starts without a desktop. The last CloseScreen
+         * must restore one before the next command walks FirstScreen. */
+        check(one->NextScreen == NULL, "no desktop while a custom screen remains");
+        check(CloseScreen(one), "close last custom screen");
+        one = NULL;
+        wb = IntuitionBase->FirstScreen;
+        check(wb && (wb->Flags & SCREENTYPE) == WBENCHSCREEN && displayed(wb),
+              "last custom screen restores Workbench");
+        if (wb && (wb->Flags & SCREENTYPE) == WBENCHSCREEN)
+            check(CloseWorkBench() && !IntuitionBase->FirstScreen,
+                  "explicit Workbench close leaves the screen list empty");
+    }
 
 done:
     if (two) CloseScreen(two);

@@ -1,6 +1,6 @@
 /*
     Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
-    Copyright (C) 2001-2013, The MorphOS Development Team. All Rights Reserved.
+    Copyright (C) 2001-2026, The MorphOS Development Team. All Rights Reserved.
 
     Open a new screen.
 */
@@ -178,6 +178,7 @@ static const char THIS_FILE[] = __FILE__;
     BOOL                   workbench = FALSE;
     ULONG                  requesteddepth = 1;
     BOOL                   draggable = TRUE;
+    BOOL                   bootScreen = FALSE;
     ULONG                  compflags = COMPF_ABOVE; // Default to AmigaOS like behaviour.
     struct Hook            *compalphahook = NULL;
     LONG                   reqpixfmt = -1;
@@ -692,6 +693,9 @@ static const char THIS_FILE[] = __FILE__;
             case SA_Parent:
                 DEBUG_OPENSCREEN(dprintf("OpenScreen: SA_Parent 0x%lx\n",tag->ti_Data));
                 break;
+            case SA_BootScreen:
+                bootScreen = tag->ti_Data;
+                break;
             case SA_Draggable:
                 DEBUG_OPENSCREEN(dprintf("OpenScreen: SA_Draggable 0x%lx\n",tag->ti_Data));
                 draggable = tag->ti_Data; /* AROS: Added support for this tag */
@@ -1149,6 +1153,7 @@ static const char THIS_FILE[] = __FILE__;
         screen->preAlphaCompHook = compalphahook;
 
         if (draggable) screen->SpecialFlags |= SF_Draggable;
+        if (bootScreen) screen->SpecialFlags |= SF_BootScreen;
 #else
         screen->Monitor = monitor.Mspc;
 #endif
@@ -2327,7 +2332,7 @@ static const char THIS_FILE[] = __FILE__;
             /* An installed backfill hook owns the background, including a
              * no-op hook used to retain a preloaded custom bitmap. SetRast
              * bypasses that hook and would erase the caller's picture. */
-            if (layer_info_hook == LAYERS_BACKFILL)
+            if (layer_info_hook == LAYERS_BACKFILL && ClearScreenOnOpen(&ns))
                 SetRast(&screen->Screen.RastPort, screen->Pens[BACKGROUNDPEN]);
 
             D(bug("SetRast() called\n"));

@@ -11,6 +11,7 @@
 #include <hidd/gfx.h>
 #include <proto/exec.h>
 #include <proto/graphics.h>
+#include <proto/intuition.h>
 #include <string.h>
 
 #include "intuition_intern.h"
@@ -40,6 +41,20 @@ void RemoveScreenViewPort(struct Screen *screen, struct IntuitionBase *Intuition
     if (*link)
         *link = screen->ViewPort.Next;
     screen->ViewPort.Next = NULL;
+}
+
+/* The caller may have already drawn the first frame into these planes.
+ * Leave normal layer backfill in place for subsequent window damage. */
+BOOL ClearScreenOnOpen(const struct NewScreen *screen)
+{
+    return !(screen->Type & CUSTOMBITMAP);
+}
+
+/* Classic CloseScreen opens Workbench when the last screen disappears.
+ * This also applies to a quiet CD boot that never opened a desktop. */
+void RestoreDefaultScreen(struct IntuitionBase *IntuitionBase)
+{
+    OpenWorkBench();
 }
 
 void BuildScreenViewPorts(struct IntuitionBase *IntuitionBase)

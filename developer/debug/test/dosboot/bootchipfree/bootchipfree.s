@@ -39,6 +39,9 @@
         .equ    FILL, 0xA5C35A3C
 
         /* exec.library */
+        .equ    FirstScreen, 60
+        .equ    LibList, 378
+        .equ    LVOFindName, -276
         .equ    MemList, 322
         .equ    LVOForbid, -132
         .equ    LVOPermit, -138
@@ -89,6 +92,25 @@ span_end:
 start:
         move.l  %a1,%a5
         moveq   #0,%d7          /* failures */
+        /* A late insert must release the boot display without opening
+           Workbench. Inspect Intuition without opening a new library. */
+        lea     LibList(%a6),%a0
+        lea     intuition_name(%pc),%a1
+        jsr     LVOFindName(%a6)
+        tst.l   %d0
+        beq.s   1f
+        move.l  %d0,%a0
+        move.l  FirstScreen(%a0),%d0
+        beq.s   1f
+        addq.l  #1,%d7
+1:      move.l  %d0,-(%sp)
+        moveq   #MEMF_CHIP,%d1
+        jsr     LVOAvailMem(%a6)
+        move.l  %d0,-(%sp)
+        move.l  %sp,%a1
+        lea     msg_screen(%pc),%a0
+        bsr     print
+        addq.l  #8,%sp
         move.l  span_low(%pc),%d0
         beq     allocate
         move.l  %d0,%a4
@@ -293,6 +315,10 @@ putch:
         movem.l (%sp)+,%d0-%d1/%a0-%a1/%a6
 1:      rts
 
+intuition_name:
+        .asciz  "intuition.library"
+msg_screen:
+        .asciz  "BOOT CHIP FREE: chip %ld, FirstScreen %08lx\n"
 msg_alloc:
         .asciz  "BOOT CHIP FREE: largest %ld, request %ld\n"
 msg_chunk:

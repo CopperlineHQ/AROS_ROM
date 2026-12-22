@@ -180,6 +180,105 @@ static BOOL test_wide_pointer(struct Screen *screen)
     return result;
 }
 
+/* Check the actual DMA window, first plane address and row stride.
+ * Force a 16-bit fetch even on AGA by word-aligning the lores planes
+ * without longword alignment. Leave padding for the extra fetch at
+ * either end of the bitmap. */
+static BOOL check_scroll(WORD width, WORD left, LONG expectedOffset)
+{
+    struct NewScreen ns = {0};
+    struct Screen *screen;
+    struct CopList *list;
+    WORD i, modulo = -1, evenModulo = -1, fmode = -1;
+    UWORD start = 0, stop = 0;
+    ULONG address = 0;
+    BOOL ok;
+    struct BitMap bitmap;
+    UBYTE *planes;
+    ULONG planeSize, bytes;
+    BOOL hires = width == 640;
+    BOOL narrow = width == 320;
+    WORD span = narrow ? 8 : hires ? 16 : 32;
+
+    InitBitMap(&bitmap, width == 384 ? 6 : 2, width, 240);
+    planeSize = bitmap.BytesPerRow * bitmap.Rows;
+    bytes = bitmap.Depth * planeSize + 40;
+    planes = AllocMem(bytes, MEMF_CHIP | MEMF_CLEAR);
+    if (!planes)
+        return FALSE;
+    for (i = 0; i < bitmap.Depth; ++i)
+        bitmap.Planes[i] = planes + (narrow ? 18 : 16) + i * planeSize;
+    ns.CustomBitMap = &bitmap;
+    ns.Type = CUSTOMSCREEN | CUSTOMBITMAP | SCREENQUIET;
+    ns.LeftEdge = left;
+    ns.TopEdge = 21;
+    ns.Width = width;
+    ns.Height = 240;
+    ns.Depth = bitmap.Depth;
+    ns.ViewModes = hires ? HIRES : width == 384 ? EXTRA_HALFBRITE : 0;
+    screen = OpenScreen(&ns);
+    if (!screen)
+    {
+        FreeMem(planes, bytes);
+        return FALSE;
+    }
+    ok = !MakeScreen(screen) && !RethinkDisplay();
+    WaitTOF();
+    WaitTOF();
+    list = screen->ViewPort.DspIns;
+    if (list && list->CopLStart && list->Count <= list->MaxCount)
+        for (i = 0; i < list->Count; ++i)
+        {
+            UWORD *move = &list->CopLStart[2 * i];
+            switch (move[0])
+            {
+                case 0x00e0: address |= (ULONG)move[1] << 16; break;
+                case 0x00e2: address |= move[1]; break;
+                case 0x0092: start = move[1]; break;
+                case 0x0094: stop = move[1]; break;
+                case 0x0108: modulo = (WORD)move[1]; break;
+                case 0x010a: evenModulo = (WORD)move[1]; break;
+                case 0x01fc: fmode = move[1] & 3; break;
+            }
+        }
+    bug("COPPER STORAGE: width %ld left %ld plane offset %ld fetch %lx..%lx modulo %ld FMODE %ld\n",
+        (LONG)width, (LONG)left, (LONG)(address - (IPTR)bitmap.Planes[0]),
+        (ULONG)start, (ULONG)stop, (LONG)modulo, (LONG)fmode);
+    ok = ok && screen->LeftEdge == left &&
+         address == (IPTR)bitmap.Planes[0] + expectedOffset &&
+         (narrow ? (fmode == 0 || fmode == -1) : fmode == 3) &&
+         start == (narrow ? 0x28 : 0x18) && stop == (narrow ? 0xc8 : 0xb8) &&
+         modulo == evenModulo &&
+         (stop - start + span) / (hires ? 2 : 4) + modulo == bitmap.BytesPerRow;
+    CloseScreen(screen);
+    FreeMem(planes, bytes);
+    return ok;
+}
+
+static BOOL test_scroll(BOOL aga)
+{
+    /* The fetch starts earlier in 16-bit lores and AGA hires. At
+     * LeftEdge 9 the fine delay also wraps. */
+    BOOL ok = check_scroll(320, -9, 0);
+    ok &= check_scroll(320, -8, 0);
+    ok &= check_scroll(320, 1, -2);
+    ok &= check_scroll(320, 4, -2);
+    ok &= check_scroll(320, 8, -2);
+    ok &= check_scroll(320, 9, -4);
+    if (aga)
+    {
+        ok &= check_scroll(640, 1, -8);
+        ok &= check_scroll(640, 4, -8);
+        ok &= check_scroll(640, 8, -8);
+        ok &= check_scroll(640, 9, -16);
+        /* Emerald Mines extends the fetch at the right edge instead. */
+        ok &= check_scroll(384, -9, 0);
+        ok &= check_scroll(384, 4, 0);
+        ok &= check_scroll(384, -57, 8);
+    }
+    return ok;
+}
+
 static BOOL test_aga_screen(void)
 {
     struct Screen *screen;
@@ -221,9 +320,11 @@ int main(int argc, char **argv)
     BOOL plain = screen_test(FALSE, user_list);
     BOOL lace = screen_test(TRUE, user_list);
     BOOL aga_ok = !aga || test_aga_screen();
+    BOOL scroll_ok = test_scroll(aga);
 
     bug("COPPER STORAGE TEST: progressive %ld, interlaced %ld\n", (LONG)plain, (LONG)lace);
     if (aga)
         bug("COPPER STORAGE TEST: AGA palette and blank view %s\n", aga_ok ? "PASS" : "FAIL");
-    return plain && lace && aga_ok ? RETURN_OK : RETURN_FAIL;
+    bug("COPPER STORAGE TEST: %s scrolling %s\n", aga ? "AGA" : "16-bit", scroll_ok ? "PASS" : "FAIL");
+    return plain && lace && aga_ok && scroll_ok ? RETURN_OK : RETURN_FAIL;
 }

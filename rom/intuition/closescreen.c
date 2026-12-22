@@ -1,6 +1,6 @@
 /*
     Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
-    Copyright (C) 2001-2013, The MorphOS Development Team. All Rights Reserved.
+    Copyright (C) 2001-2026, The MorphOS Development Team. All Rights Reserved.
 
     Close a screen.
 */
@@ -87,6 +87,7 @@ static VOID int_closescreen(struct CloseScreenActionMsg *msg,
     struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
     struct LayersBase *LayersBase = GetPrivIBase(IntuitionBase)->LayersBase;
     struct CloseScreenActionMsg msg;
+    BOOL bootScreen;
 //      ULONG lock;
 
     DEBUG_CLOSESCREEN(dprintf("CloseScreen: Screen 0x%lx\n", (ULONG)screen));
@@ -288,11 +289,16 @@ static VOID int_closescreen(struct CloseScreenActionMsg *msg,
     ReleaseSharedPointer(((struct IntScreen *)screen)->Pointer, IntuitionBase);
 
     /* Free the memory */
+    bootScreen = (IS(screen)->SpecialFlags & SF_BootScreen) != 0;
     DisposeObject(screen);
 
     /* AROS: Send notification */
     if (screen != GetPrivIBase(IntuitionBase)->WorkBench)
+    {
         FireScreenNotifyMessage((IPTR) screen, SNOTIFY_AFTER_CLOSESCREEN, IntuitionBase);
+        if (!bootScreen && !IntuitionBase->FirstScreen)
+            RestoreDefaultScreen(IntuitionBase);
+    }
 
     DEBUG_CLOSESCREEN(dprintf("CloseScreen: ok\n"));
 

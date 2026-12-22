@@ -17,6 +17,15 @@ void RemoveScreenViewPort(struct Screen *screen, struct IntuitionBase *Intuition
 {
 }
 
+BOOL ClearScreenOnOpen(const struct NewScreen *screen)
+{
+    return TRUE;
+}
+
+void RestoreDefaultScreen(struct IntuitionBase *IntuitionBase)
+{
+}
+
 /* By default the public viewport list follows display depth. */
 void BuildScreenViewPorts(struct IntuitionBase *IntuitionBase)
 {
