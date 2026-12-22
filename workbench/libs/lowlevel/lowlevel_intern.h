@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2020, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc: Internal header file for lowlevel library
 */
@@ -27,6 +27,8 @@ struct llArchData
 
 struct llKBInterrupt
 {
+    /* Cause() queues the interrupt node on Exec's software interrupt list. */
+    struct Node                 llkbi_Node;
     struct Interrupt        	llkbi_Interrupt;
     ULONG                       llkbi_KeyData;
     APTR                        llkbi_Data;
@@ -73,6 +75,8 @@ struct LowLevelBase
 
     struct llArchData           ll_Arch;
 };
+
+BOOL llCreateKeys(struct LowLevelBase *LowLevelBase, ULONG port, BOOL add);
 
 /* systemrequesters.c: restore the EasyRequestArgs() vector and close
  * intuition on expunge. */

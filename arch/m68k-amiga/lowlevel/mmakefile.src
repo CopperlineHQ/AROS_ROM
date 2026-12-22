@@ -1,9 +1,11 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
 
 include $(SRCDIR)/config/aros.cfg
 include $(SRCDIR)/$(CURDIR)/make.opts
 
 FILES := \
 	addtimerint \
+	createkeys \
 	readjoyport \
 	remtimerint \
 	setjoyportattrsa \
@@ -12,6 +14,9 @@ FILES := \
 	lowlevel_amiga
 
 USER_INCLUDES += -I$(SRCDIR)/workbench/libs/lowlevel -I$(SRCDIR)/$(CURDIR)/../cia
+
+#MM- test-lowlevel-amiga-m68k : test-lowlevel-createkeys
+#MM- test-lowlevel-amiga-m68k-quick : test-lowlevel-createkeys-quick
 
 #MM- workbench-libs-lowlevel-amiga-m68k: kernel-potgo-includes
 
