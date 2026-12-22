@@ -648,7 +648,7 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
     struct WorkbookBase *wb = (APTR)cl->cl_UserData;
     struct wbWindow *my;
     struct MsgPort *userport;
-    CONST_STRPTR path;
+    CONST_STRPTR path, title = NULL;
     ULONG idcmp;
     IPTR rc = 0;
     APTR vis;
@@ -674,11 +674,38 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
         if (my->Lock == BNULL)
             goto error;
 
-        my->Path = AllocVec(strlen(path)+1, MEMF_ANY);
-        if (my->Path == NULL)
+        size_t pathSize = strlen(path) + 1;
+        size_t titleSize = 0;
+        CONST_STRPTR leaf = FilePart(path);
+
+        /* Volumes and assigns have an empty FilePart. Resolve the lock
+         * so RAM: shows the volume label and a drawer assign its name. */
+        if (!*leaf) {
+            CONST_STRPTR resolved = NameFromLock(my->Lock, my->PathBuffer,
+                                                  sizeof(my->PathBuffer))
+                                    ? my->PathBuffer : path;
+            leaf = FilePart(resolved);
+            if (!*leaf)
+                leaf = resolved;
+            titleSize = strlen(leaf) + 1;
+            if (titleSize > 1 && leaf[titleSize - 2] == ':')
+                --titleSize;
+        }
+
+        /* WA_Title borrows its string until CloseWindow. A normal drawer
+         * needs no extra storage. Keep the full DOS path intact. */
+        my->Path = AllocVec(pathSize + titleSize, MEMF_ANY);
+        if (!my->Path)
             goto error;
-        
         strcpy(my->Path, path);
+        if (titleSize) {
+            STRPTR label = my->Path + pathSize;
+            CopyMem(leaf, label, titleSize - 1);
+            label[titleSize - 1] = '\0';
+            title = label;
+        } else {
+            title = my->Path + (leaf - path);
+        }
     }
 
     /* Create icon set */
@@ -730,7 +757,7 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
                         WA_MaxHeight, ~0,
                         WA_Backdrop, FALSE,
                         WA_WBenchWindow, TRUE,
-                        WA_Title,    my->Path,
+                        WA_Title,    title,
                         WA_ScreenTitle, my->ScreenTitle,
                         WA_SmartRefresh, TRUE,
                         WA_SizeGadget, TRUE,
