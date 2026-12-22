@@ -56,6 +56,10 @@ void internal_ChildFree(APTR tid, struct DosLibrary * DOSBase);
         Pointer to the new process or NULL on error.
 
     NOTES
+        Set NP_FreeSeglist to TRUE to transfer ownership of a supplied
+        NP_Seglist to DOS. On native Amiga the caller owns the supplied
+        seglist by default. If DOS builds a seglist for NP_Entry, DOS owns it.
+
         NP_Affinity places the process on a set of CPUs. It only does
         anything on an SMP build; elsewhere it is accepted and ignored.
         Without it the process inherits its parent's affinity. The
@@ -133,7 +137,7 @@ void internal_ChildFree(APTR tid, struct DosLibrary * DOSBase);
     /*17 */    NP_DEFAULT(NP_WindowPtr,      0), /* Default: default public screen */
     /*18 */    NP_DEFAULT(NP_CopyVars,       1),
     /*19 */    NP_DEFAULT(NP_Synchronous,    0),
-    /*20 */    NP_DEFAULT(NP_FreeSeglist,    1),
+    /*20 */    NP_DEFAULT(NP_FreeSeglist,    DOS_DEFAULT_FREESEGLIST),
     /*21 */    NP_DEFAULT(NP_HomeDir,       -1),
     /*22 */    NP_DEFAULT(NP_Path,          -1), /* Default: copy path from parent */
     /*23 */    NP_DEFAULT(NP_NotifyOnDeath,  0),

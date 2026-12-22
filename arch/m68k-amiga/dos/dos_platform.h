@@ -26,6 +26,10 @@ BOOL dos_GuardPackedRead(BPTR file, APTR buffer);
 #define IOBUFSIZE          ((AvailMem(MEMF_PUBLIC | MEMF_TOTAL) > 1024 * 1024 && \
                              AvailMem(MEMF_FAST | MEMF_LARGEST) >= 4096) ? 4096 : 1024)
 
+/* AmigaDOS leaves an NP_Seglist supplied by the caller in its ownership
+ * unless the caller sets NP_FreeSeglist. */
+#define DOS_DEFAULT_FREESEGLIST FALSE
+
 /* The native ROM can reuse its boot process for the Initial CLI. */
 #define DOS_REUSE_BOOT_PROCESS
 

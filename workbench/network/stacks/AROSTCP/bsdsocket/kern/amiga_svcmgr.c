@@ -30,8 +30,8 @@
 #include <kern/netconfig_ops.h>
 #include <sys/systm.h>
 
-/* A launched daemon.  The seglist is freed by DOS on exit (NP_FreeSeglist
- * defaults TRUE), so we track only the process and an exit flag the NP_ExitCode
+/* A launched daemon. DOS frees the seglist on exit, so we track only
+ * the process and an exit flag the NP_ExitCode
  * trampoline sets from the daemon's context as it dies. */
 struct SvcProc {
     struct Node      sp_Node;       /* ln_Name = sp_NameBuf */
@@ -93,8 +93,8 @@ LONG svcmgr_launch(CONST_STRPTR name, CONST_STRPTR path, ULONG stopsig,
     sp->sp_Policy       = policy;
     sp->sp_Exited       = FALSE;
 
-    /* NP_FreeSeglist defaults TRUE: DOS unloads seg when the daemon exits. */
     proc = CreateNewProcTags(NP_Seglist,    (IPTR)seg,
+                             NP_FreeSeglist, TRUE,
                              NP_Name,       (IPTR)sp->sp_NameBuf,
                              NP_Cli,        TRUE,
                              NP_ConsoleTask, (IPTR)NULL,
