@@ -50,7 +50,7 @@
 #define gpUn            ((struct GPUnit *)(ioreq->io_Unit))
 
 #define min(a,b)        ((a) < (b)) ? (a) : (b)
-#define ABS(a)          ((a) >= 0) ? (a) : (-(a))
+#define ABS(a)          (((a) >= 0) ? (a) : (-(a)))
 #define ALIGN(x)        ((((x) + (__AROS_STRUCTURE_ALIGNMENT - 1)) / \
                         __AROS_STRUCTURE_ALIGNMENT) * __AROS_STRUCTURE_ALIGNMENT)
 
