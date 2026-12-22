@@ -4,8 +4,10 @@
 #include <dos/dos.h>
 #include <exec/memory.h>
 #include <graphics/copper.h>
+#include <graphics/displayinfo.h>
 #include <graphics/gfxbase.h>
 #include <graphics/modeid.h>
+#include <graphics/monitor.h>
 #include <intuition/pointerclass.h>
 #include <intuition/screens.h>
 #include <proto/exec.h>
@@ -84,11 +86,17 @@ static BOOL check_user_list(struct Screen *screen)
     return TRUE;
 }
 
+static ULONG video_standard(void)
+{
+    return (GfxBase->DisplayFlags & NTSC) ? NTSC_MONITOR_ID : PAL_MONITOR_ID;
+}
+
 static BOOL screen_test(BOOL lace, BOOL user_list)
 {
+    ULONG rows = video_standard() == PAL_MONITOR_ID ? 256 : 200;
     struct Screen *screen = OpenScreenTags(NULL,
-        SA_DisplayID, PAL_MONITOR_ID | (lace ? LORESLACE_KEY : LORES_KEY),
-        SA_Width, 320, SA_Height, lace ? 512 : 256, SA_Depth, 2,
+        SA_DisplayID, video_standard() | (lace ? LORESLACE_KEY : LORES_KEY),
+        SA_Width, 320, SA_Height, lace ? 2 * rows : rows, SA_Depth, 2,
         SA_ShowTitle, FALSE, TAG_DONE);
     BOOL result;
 
@@ -286,7 +294,8 @@ static BOOL test_aga_screen(void)
 
     SetChipRev(SETCHIPREV_AA);
     screen = OpenScreenTags(NULL,
-        SA_DisplayID, PAL_MONITOR_ID | LORES_KEY, SA_Width, 320, SA_Height, 256,
+        SA_DisplayID, video_standard() | LORES_KEY, SA_Width, 320,
+        SA_Height, video_standard() == PAL_MONITOR_ID ? 256 : 200,
         SA_Depth, 8, SA_ShowTitle, FALSE, TAG_DONE);
 
     if (screen)
@@ -313,6 +322,77 @@ static BOOL test_aga_screen(void)
     return result;
 }
 
+/* Theme Park's CDXL player opens an eight-plane interleaved bitmap.
+ * Check both the public geometry and the two successive DMA row steps. */
+static BOOL test_scan_double(void)
+{
+    ULONG standard = video_standard();
+    ULONG mode = standard | LORESSDBL_KEY;
+    WORD rows = standard == PAL_MONITOR_ID ? 256 : 200;
+    struct DimensionInfo dims;
+    struct MonitorInfo normal, doubled;
+    struct DisplayInfo info;
+    struct Screen *screen;
+    struct BitMap *bitmap;
+    BOOL ok = FALSE;
+    WORD first = 0, second = 0;
+    UWORD start = 0, stop = 0, fmode = 0, top = 0, bottom = 0;
+
+    if (!GetDisplayInfoData(NULL, (UBYTE *)&dims, sizeof(dims), DTAG_DIMS, mode) ||
+        !GetDisplayInfoData(NULL, (UBYTE *)&info, sizeof(info), DTAG_DISP, mode) ||
+        !(info.PropertyFlags & DIPF_IS_SCANDBL) || (info.PropertyFlags & DIPF_IS_LACE) ||
+        dims.Nominal.MaxX != 319 || dims.Nominal.MaxY != rows / 2 - 1 || dims.MaxDepth != 8)
+        return FALSE;
+
+    /* Both modes use the same physical raster. Rounding down the
+     * number of source rows may lose one overscan line. */
+    if (!GetDisplayInfoData(NULL, (UBYTE *)&normal, sizeof(normal), DTAG_MNTR,
+                            standard | LORES_KEY) ||
+        !GetDisplayInfoData(NULL, (UBYTE *)&doubled, sizeof(doubled), DTAG_MNTR, mode) ||
+        doubled.TotalRows != (standard == PAL_MONITOR_ID ? STANDARD_PAL_ROWS : STANDARD_NTSC_ROWS) ||
+        normal.TotalRows != doubled.TotalRows ||
+        doubled.MinRow < normal.MinRow || doubled.MinRow > normal.MinRow + 1)
+        return FALSE;
+
+    bitmap = AllocBitMap(320, rows, 8, BMF_DISPLAYABLE | BMF_INTERLEAVED | BMF_CLEAR, NULL);
+    if (!bitmap)
+        return FALSE;
+    screen = OpenScreenTags(NULL, SA_DisplayID, mode, SA_BitMap, (IPTR)bitmap,
+        SA_Width, 320, SA_Height, rows, SA_Depth, 8, SA_ShowTitle, FALSE,
+        SA_Quiet, TRUE, TAG_DONE);
+    if (screen)
+    {
+        struct CopList *list = screen->ViewPort.DspIns;
+        WORD i;
+        if (list && list->CopLStart && list->Count <= list->MaxCount)
+            for (i = 0; i < list->Count; ++i)
+            {
+                UWORD *move = &list->CopLStart[2 * i];
+                switch (move[0])
+                {
+                    case 0x008e: top = move[1] >> 8; break;
+                    case 0x0090: bottom = move[1] >> 8; break;
+                    case 0x0092: start = move[1]; break;
+                    case 0x0094: stop = move[1]; break;
+                    case 0x0108: first = (WORD)move[1]; break;
+                    case 0x010a: second = (WORD)move[1]; break;
+                    case 0x01e4: bottom |= move[1] & 0x700; break;
+                    case 0x01fc: fmode = move[1]; break;
+                }
+            }
+        bug("SCAN DOUBLE: mode %lx, FMODE %lx, rows %ld, modulo %ld/%ld, stride %ld\n",
+            GetVPModeID(&screen->ViewPort), (ULONG)fmode, (LONG)(bottom - top),
+            (LONG)first, (LONG)second, (LONG)bitmap->BytesPerRow);
+        ok = GetVPModeID(&screen->ViewPort) == mode && (fmode & 0x4003) == 0x4003 &&
+             bottom - top == rows && stop >= start &&
+             (stop - start + 32) / 4 + first == 0 &&
+             second - first == bitmap->BytesPerRow;
+        CloseScreen(screen);
+    }
+    FreeBitMap(bitmap);
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     BOOL aga = argc > 1 && strcmp(argv[1], "aga") == 0;
@@ -321,10 +401,14 @@ int main(int argc, char **argv)
     BOOL lace = screen_test(TRUE, user_list);
     BOOL aga_ok = !aga || test_aga_screen();
     BOOL scroll_ok = test_scroll(aga);
+    BOOL scan_ok = !aga || test_scan_double();
 
     bug("COPPER STORAGE TEST: progressive %ld, interlaced %ld\n", (LONG)plain, (LONG)lace);
     if (aga)
+    {
         bug("COPPER STORAGE TEST: AGA palette and blank view %s\n", aga_ok ? "PASS" : "FAIL");
+        bug("COPPER STORAGE TEST: AGA scan doubling %s\n", scan_ok ? "PASS" : "FAIL");
+    }
     bug("COPPER STORAGE TEST: %s scrolling %s\n", aga ? "AGA" : "16-bit", scroll_ok ? "PASS" : "FAIL");
-    return plain && lace && aga_ok && scroll_ok ? RETURN_OK : RETURN_FAIL;
+    return plain && lace && aga_ok && scroll_ok && scan_ok ? RETURN_OK : RETURN_FAIL;
 }

@@ -59,6 +59,8 @@ ULONG AmigaVideoDisplay__Hidd_Display__ModeProperties(OOP_Class *cl, OOP_Object 
         flags |= DIPF_IS_PAL;
     if (modeid & LORESLACE_KEY)
         flags |= DIPF_IS_LACE;
+    if (modeid & LORESSDBL_KEY)
+        flags |= DIPF_IS_SCANDBL | DIPF_IS_AA;
     if (modeid & HAM_KEY) {
         flags |= DIPF_IS_HAM;
         if (modeid & SUPER_KEY)
@@ -71,7 +73,7 @@ ULONG AmigaVideoDisplay__Hidd_Display__ModeProperties(OOP_Class *cl, OOP_Object 
     }
     if ((modeid & SUPER_KEY) == SUPER_KEY && !(flags & DIPF_IS_AA))
         flags |= DIPF_IS_ECS;
-    if (!(modeid & SPECIAL_MODE_MASK))
+    if (!(modeid & (SPECIAL_MODE_MASK | LORESSDBL_KEY)))
         flags |= DIPF_IS_WB;
     msg->props->DisplayInfoFlags = flags;
     msg->props->CompositionFlags = COMPF_ABOVE;
