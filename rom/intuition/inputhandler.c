@@ -1101,7 +1101,7 @@ static struct Gadget *Process_RawMouse(struct InputEvent *ie, struct IIHData *ii
         {
             ih_fire_intuimessage(w,
                      IDCMP_REQVERIFY,
-                     MENUHOT,
+                     0,
                      NULL,
                      IntuitionBase);
         }

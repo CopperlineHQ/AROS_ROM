@@ -421,11 +421,11 @@ void ProcessEvents(struct inputbase *InputDevice)
 
                         ie = (struct InputEvent *)ioreq->io_Data;
 
-                        /* Apply the target default only to unqualified
-                         * motion written by an application. */
+                        /* Preserve button and key qualifiers when adding the
+                         * target default to application-injected motion. */
                         if (ie->ie_Class == IECLASS_RAWMOUSE &&
-                            ie->ie_Code == IECODE_NOBUTTON && !ie->ie_Qualifier)
-                            ie->ie_Qualifier = INPUT_RAWMOUSE_DEFAULT_QUALIFIER;
+                            ie->ie_Code == IECODE_NOBUTTON)
+                            ie->ie_Qualifier |= INPUT_RAWMOUSE_DEFAULT_QUALIFIER;
 
                         ie->ie_NextEvent = NULL;
                         /* Add a timestamp to the event */

@@ -41,11 +41,14 @@ static BOOL raw_motion(struct IOStdReq *io, struct Screen *screen)
 {
     WORD x = screen->MouseX, y = screen->MouseY;
 
-    for (unsigned int i = 0; i < 2; i++)
+    static const UWORD qualifiers[] = { 0, 0, IEQUALIFIER_LEFTBUTTON, IEQUALIFIER_LSHIFT };
+
+    for (unsigned int i = 0; i < sizeof(qualifiers) / sizeof(qualifiers[0]); i++)
     {
         struct InputEvent event = {0};
 
         event.ie_Class = IECLASS_RAWMOUSE;
+        event.ie_Qualifier = qualifiers[i];
         event.ie_Code = IECODE_NOBUTTON;
         event.ie_X = 6;
         event.ie_Y = -6;

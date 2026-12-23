@@ -69,6 +69,7 @@ static void double_menu(struct Window *win, struct Requester *req, BOOL verify)
 
             check(msg && msg->Class == IDCMP_REQVERIFY && !win->FirstRequest,
                   "wait for application verification before opening");
+            check(msg && msg->Code == 0, "REQVERIFY code is zero");
             if (msg)
                 ReplyMsg((struct Message *)msg);
             for (i = 0; i < 20 && !win->FirstRequest; i++)
