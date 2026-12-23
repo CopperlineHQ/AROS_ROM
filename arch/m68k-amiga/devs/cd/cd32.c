@@ -236,7 +236,7 @@ static AROS_INTH1(CD32_XLCallbackInterrupt, struct CD32Unit *, cu)
 
 static int CD32_FirstSectorSlot(struct CD32Unit *cu, UWORD pending)
 {
-    ULONG firstPosition = ~0UL;
+    ULONG firstPosition = ~(ULONG)0;
     int first = -1;
     int i;
 
@@ -841,6 +841,7 @@ static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
     UBYTE cmd_unpause[1] = { CHCD_UNPAUSE };
     int first;
     LONG track_end;
+    BOOL reused = FALSE;
     UWORD consumed;
     UWORD pending;
 
@@ -852,6 +853,7 @@ static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
      * sectors that are already in the ring. */
 next_command:
     if (!cu->cu_ReadEnd || sect_start != cu->cu_ReadNext) {
+        reused = FALSE;
         if (cu->cu_ReadEnd != 0)
             CD32_PauseDrive(cu);
 
@@ -863,8 +865,8 @@ next_command:
             return CDERR_SeekError;
         }
         /* Bulk readers turn the ring over repeatedly. Keep the command
-         * open across the next second of sequential requests. Only the
-         * ten armed slots can fill while the client is busy. */
+         * open across the next second of sequential requests. A non-stalling
+         * drive may advance past the armed slots during a pause. */
         cu->cu_ReadEnd = sect_start + sectors +
             (sectors >= 2 * CD32_DATA_SLOTS ? cu->cu_CDInfo.ReadSpeed : CD32_DATA_SLOTS);
         if (cu->cu_ReadEnd > track_end)
@@ -899,6 +901,8 @@ next_command:
          * completion only after the new command has taken over. */
         writew(CD32_PBX_MASK, AKIKO_CDPBX);
         writel(readl(AKIKO_CDFLAG) | AKIKO_CDFLAG_ENABLE, AKIKO_CDFLAG);
+    } else {
+        reused = TRUE;
     }
 
     do {
@@ -907,7 +911,7 @@ next_command:
             pending = CD32_WaitForSector(cu);
             if (pending == 0) {
                 err = CDERR_NotSpecified;
-                goto failed;
+                goto lost_sector;
             }
         }
 
@@ -919,12 +923,13 @@ next_command:
             if (CD32_XLSectorPosition(cu->cu_Data[first].Data) !=
                 cu->cu_ReadNext) {
                 err = CDERR_SeekError;
-                goto failed;
+                goto lost_sector;
             }
             mask = (UWORD)(1U << first);
             pending &= ~mask;
             consumed |= mask;
             copy_sector(&cu->cu_Data[first], priv);
+            sect_start++;
             sectors--;
             cu->cu_ReadNext++;
         }
@@ -946,6 +951,15 @@ next_command:
     }
     return 0;
 
+lost_sector:
+    /* A reused stream may have run past a full ring. Restart once at
+     * the first uncopied sector, never replay a callback or mask an
+     * error from a fresh command. */
+    if (reused) {
+        CD32_PauseDrive(cu);
+        cu->cu_ReadEnd = 0;
+        goto next_command;
+    }
 failed:
     CD32_PauseDrive(cu);
     CD32_Led(cu, FALSE);

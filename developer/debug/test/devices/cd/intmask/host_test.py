@@ -50,3 +50,17 @@ with tempfile.TemporaryDirectory(prefix='aros-cd32-intmask-') as directory:
     expected = 20 if args.expect_failure else 0
     if result.returncode != expected:
         raise SystemExit(f'Expected exit {expected}, got {result.returncode}')
+
+    if 'static UWORD CD32_WaitForSector(' in text:
+        def function(signature):
+            pos = text.index(signature)
+            return text[pos:text.index('\n}', pos) + 2]
+        (unit.parent / 'readloop.h').write_text(
+            function('static int CD32_FirstSectorSlot(') + '\n' +
+            function('static LONG CD32_CmdRead(') + '\n')
+        unit.write_text('\n'.join(re.findall(
+            r'^#define CD32_(?:DATA_SLOTS|PBX_MASK) .*', text, re.M)) +
+            '\n#include "reuse.c"\n')
+        subprocess.run(compiler + ['-std=c11', '-O1', '-g'] + sanitizers + [
+            '-I', str(here), '-I', directory, str(unit), '-o', str(binary)], check=True)
+        subprocess.run([str(binary)], check=True)

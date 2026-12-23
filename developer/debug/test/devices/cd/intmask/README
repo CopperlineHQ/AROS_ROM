@@ -39,3 +39,7 @@ the completed packet is delivered exactly once, including at the ring wrap.
 The sector wait check delivers a signal before any slot is ready, then
 delivers either a sector or the real timeout. Both paths must retain the
 original deadline and leave the PBX interrupt disabled.
+
+The read loop test models a stream which skipped sectors while its DMA
+slots were full. It checks recovery after a partial copy or a timeout,
+exact callback order and a bounded failure if the new seek also misses.
