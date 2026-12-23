@@ -2,7 +2,7 @@
     Copyright (C) 2026, The AROS Development Team. All rights reserved.
 
     Run on a 1 MiB Amiga with a writable scratch ADF made by make_adf.py
-    in drive 0. This test writes one sector and formats two tracks.
+    in drive 0. This test writes two sectors and formats two tracks.
 */
 
 #include <aros/debug.h>
@@ -151,55 +151,38 @@ static BOOL verify_span(struct IOStdReq *io, UBYTE *buffer)
     return TRUE;
 }
 
-static void check_low_chip_memory(struct IOStdReq *io, ULONG workspace)
+/* The device keeps its track workspace, so a program that has used up the
+ * Chip RAM can still read, write and flush. */
+static void check_low_chip_memory(struct IOStdReq *io)
 {
     ULONG span_bytes = SPAN_SECTORS * SECTOR_SIZE;
     UBYTE *span = AllocMem(span_bytes, MEMF_ANY);
     struct reservation reserved;
+    ULONG i;
 
-    limit_chip(&reserved, workspace);
-    if (check(span && reserved.count && AvailMem(MEMF_CHIP | MEMF_LARGEST) == workspace,
-              "limit contiguous Chip RAM for reads"))
+    limit_chip(&reserved, 1024);
+    if (check(span && reserved.count && AvailMem(MEMF_CHIP | MEMF_LARGEST) <= 1024,
+              "leave too little Chip RAM for any track workspace"))
     {
-        ULONG clean = AvailMem(MEMF_CHIP);
-        BOOL cached = verify(io, NEIGHBOR_SECTOR, 0);
-        BOOL read = verify_span(io, span);
+        ULONG before = AvailMem(MEMF_CHIP);
 
-        bug("TRACK BUFFER LOW CHIP: %lu-byte workspace, cached %ld, two-track read %ld, I/O error %ld\n",
-            workspace, (LONG)cached, (LONG)read, (LONG)io->io_Error);
-        check(cached, "cache hit succeeds under Chip RAM pressure");
-        check(read, "read across two tracks with fragmented Chip RAM");
-        /* Low-memory handlers may free more, such as expunged libraries. */
-        check(AvailMem(MEMF_CHIP) >= clean, "short reads return their DMA workspace");
+        check(verify(io, NEIGHBOR_SECTOR, 0), "serve the cached track under Chip RAM pressure");
+        check(verify_span(io, span), "read across two tracks under Chip RAM pressure");
 
-        check(verify(io, OTHER_TRACK_SECTOR, 0), "prime sector before rejected write");
-        data[0] ^= 0xff;
-        check(!transfer(io, CMD_WRITE, OTHER_TRACK_SECTOR) && io->io_Error == TDERR_NoMem &&
-              io->io_Actual == 0, "write requires a full track workspace before accepting data");
-        check(verify(io, OTHER_TRACK_SECTOR, 0), "rejected write preserves the cached sector");
+        for (i = 0; i < sizeof(data); ++i)
+            data[i] = expected(OTHER_TRACK_SECTOR, i) ^ 0xff;
+        check(transfer(io, CMD_WRITE, OTHER_TRACK_SECTOR), "write a sector under Chip RAM pressure");
+        check(io_command(io, CMD_UPDATE), "flush the dirty track under Chip RAM pressure");
+        bug("TRACK BUFFER LOW CHIP: before %lu, after %lu, I/O error %ld\n",
+            before, AvailMem(MEMF_CHIP), (LONG)io->io_Error);
+        check(AvailMem(MEMF_CHIP) == before, "disk I/O under pressure allocates no Chip RAM");
     }
 
     release_chip(&reserved);
     if (span)
         FreeMem(span, span_bytes);
-    check(io_command(io, CMD_CLEAR) && verify(io, OTHER_TRACK_SECTOR, 0),
-          "sector remains unchanged on disk");
-}
-
-static void check_unavailable_workspace(struct IOStdReq *io)
-{
-    struct reservation reserved;
-
-    limit_chip(&reserved, 1024);
-    if (check(reserved.count && AvailMem(MEMF_CHIP | MEMF_LARGEST) <= 1024,
-              "leave too little Chip RAM even for a short capture"))
-    {
-        check(verify(io, NEIGHBOR_SECTOR, 0), "serve the cached track without DMA space");
-        check(!transfer(io, CMD_READ, OTHER_TRACK_SECTOR) && io->io_Error == TDERR_NoMem &&
-              io->io_Actual == 0, "report a cache miss when no DMA buffer fits");
-    }
-    release_chip(&reserved);
-    check(verify(io, OTHER_TRACK_SECTOR, 0), "retry the read after releasing Chip RAM");
+    check(io_command(io, CMD_CLEAR) && verify(io, OTHER_TRACK_SECTOR, 0xff),
+          "the sector written under pressure survives a disk read");
 }
 
 int main(void)
@@ -248,20 +231,16 @@ int main(void)
     flushed = AvailMem(MEMF_CHIP);
     bug("TRACK BUFFER CHIP RAM: clean %ld, dirty %ld, flushed %ld\n",
         (long)clean, (long)dirty, (long)flushed);
-    check(dirty < clean && clean == flushed,
-          "flushing returns the disk DMA workspace to Chip RAM");
+    check(dirty == clean && clean == flushed,
+          "the track workspace stays allocated between requests");
     check(io_command(io, CMD_CLEAR), "invalidate the buffered track");
     check(verify(io, WRITTEN_SECTOR, 0xff), "the changed sector survives a disk read");
     check(verify(io, NEIGHBOR_SECTOR, 0), "the neighboring sector survives writeback");
-    check(AvailMem(MEMF_CHIP) == clean, "a disk read returns the DMA workspace");
+    check(AvailMem(MEMF_CHIP) == clean, "a disk read allocates no Chip RAM");
     format_tracks(io);
-    check(AvailMem(MEMF_CHIP) == clean, "formatting returns the DMA workspace");
+    check(AvailMem(MEMF_CHIP) == clean, "formatting allocates no Chip RAM");
     if (check(verify(io, NEIGHBOR_SECTOR, 0), "prime the track for the memory pressure test"))
-        check_low_chip_memory(io, 6144);
-    if (check(verify(io, NEIGHBOR_SECTOR, 0), "prime the track again under tighter pressure"))
-        check_low_chip_memory(io, 1536);
-    if (check(verify(io, NEIGHBOR_SECTOR, 0), "prime the track before exhausting the workspace"))
-        check_unavailable_workspace(io);
+        check_low_chip_memory(io);
 
 cleanup:
     if (opened)
