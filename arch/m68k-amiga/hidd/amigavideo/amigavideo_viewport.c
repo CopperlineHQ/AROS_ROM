@@ -100,6 +100,15 @@ static ULONG BuildViewPort(struct amigavideo_staticdata *csd, struct amigabm_dat
         if (!setmode(csd, bmdata, standalone))
             return MVP_NO_DISPLAY;
     }
+    else
+    {
+        /* The bitmap can be older than the current chipset setting. The new
+         * list selects its FMODE, so its DMA window has to match. If none
+         * fits, the bitmap keeps the one it has. Set the modulo here too:
+         * composition skips covered screens, and VBlank can uncover them. */
+        setfetchwindow(csd, bmdata, FALSE);
+        setbitmap(csd, bmdata);
+    }
 
     if (!bmdata->bmcl)
         return MVP_NO_DSPINS;
