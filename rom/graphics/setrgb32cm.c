@@ -5,6 +5,7 @@
 */
 #include <graphics/view.h>
 #include "graphics_intern.h"
+#include "color_support.h"
 
 /*****************************************************************************
 
@@ -53,27 +54,13 @@
         This function depends on the ColorMap->ColorTable structure
 
     HISTORY
+        18-Dec-26 Share color-map storage with LoadRGB32.
 
 *****************************************************************************/
 {
     AROS_LIBFUNC_INIT
 
-    if(NULL != cm && n < cm->Count) {
-        /* Preserve the highest nibble. Needed for interoperability
-           with m68k graphics.library. Exact purpose is currently
-           unknown - sonic */
-        UWORD a = cm->ColorTable[n];
-
-        cm->ColorTable[n] = (a & 0xF000) |
-                            ((r >> 20) & 0x0f00) |
-                            ((g >> 24) & 0x00f0) |
-                            ((b >> 28) & 0x000f);
-
-        if(cm->Type > COLORMAP_TYPE_V1_2)
-            cm->LowColorBits[n] = ((r >> 16) & 0x0f00) |
-                                  ((g >> 20) & 0x00f0) |
-                                  ((b >> 24) & 0x000f);
-    }
+    color_set(cm, n, r >> 24, g >> 24, b >> 24);
 
     AROS_LIBFUNC_EXIT
 

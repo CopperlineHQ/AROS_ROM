@@ -19,6 +19,7 @@
 #include <string.h>
 #include "gfxfuncsupport.h"
 #include "graphics_intern.h"
+#include <graphics_platform.h>
 
 #if DEBUG
 
@@ -113,6 +114,7 @@ bug("[AllocSpriteData] Bitmap contents:\n");                    \
     INTERNALS
 
     HISTORY
+        18-12-2026  Preserve planar storage for unscaled sprite rectangles.
         18-12-2026  Bound bitmap scaling by the sprite dimensions.
 
 
@@ -128,6 +130,7 @@ bug("[AllocSpriteData] Bitmap contents:\n");                    \
         BOOL have_OutputHeight = FALSE;
         BOOL have_OldDataFormat = FALSE;
         BOOL direct_old = FALSE;
+        BOOL planar = FALSE;
         ULONG height = 0;
         ULONG width = 16;
         UWORD source_height = 0;
@@ -225,6 +228,10 @@ bug("[AllocSpriteData] Bitmap contents:\n");                    \
             if(IS_HIDD_BM(bitmap)) {
                 friend_bm = bitmap;
                 pixfmt = 0;
+            } else if (have_OutputHeight && xrep == 0 && yrep == 0) {
+                /* The caller specified a sprite rectangle. Full bitmap
+                 * pointers still need the driver's color map. */
+                planar = UsePlanarSprite(width, height, bitmap->Depth);
             }
         }
 
@@ -251,10 +258,38 @@ bug("[AllocSpriteData] Bitmap contents:\n");                    \
 
             bsa.bsa_XSrcFactor  = SCALE_NORMAL;
             bsa.bsa_YSrcFactor  = SCALE_NORMAL;
-            /* Graphics drivers expect mouse pointer bitmap in LUT8 format, so we give it */
-            bsa.bsa_DestBitMap  = AllocBitMap(width, height, 8, BMF_CLEAR | pixfmt, friend_bm);
+            if (planar)
+                bsa.bsa_DestBitMap = AllocBitMap(width, height, bitmap->Depth,
+                                                 BMF_INTERLEAVED | BMF_CLEAR, NULL);
+            else
+                bsa.bsa_DestBitMap = AllocBitMap(width, height, 8, BMF_CLEAR | pixfmt, friend_bm);
             if(bsa.bsa_DestBitMap) {
-                if (direct_old) {
+                if (planar) {
+                    struct BitMap *dest = bsa.bsa_DestBitMap;
+                    ULONG bytes = width / 8;
+                    UWORD d, y;
+
+                    /* Copy the sprite independently of the source sheet.
+                     * Cropping leaves the source stride unchanged, and
+                     * the cleared destination supplies transparent padding. */
+                    if (bytes > bsa.bsa_SrcWidth / 8)
+                        bytes = bsa.bsa_SrcWidth / 8;
+                    for (d = 0; d < bitmap->Depth; ++d) {
+                        PLANEPTR src = bitmap->Planes[d];
+                        PLANEPTR dst = dest->Planes[d];
+                        if (!src)
+                            continue;
+                        for (y = 0; y < height; ++y) {
+                            if (src == (PLANEPTR)-1)
+                                memset(dst, 0xff, bytes);
+                            else {
+                                memcpy(dst, src, bytes);
+                                src += bitmap->BytesPerRow;
+                            }
+                            dst += dest->BytesPerRow;
+                        }
+                    }
+                } else if (direct_old) {
                     OOP_Object *gc = obtain_cache_object(CDD(GfxBase)->gc_cache, GfxBase);
                     UWORD *source = (UWORD *)bitmap + 2;
                     UWORD rownum;

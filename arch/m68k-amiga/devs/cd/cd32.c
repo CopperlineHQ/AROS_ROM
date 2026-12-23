@@ -236,7 +236,7 @@ static AROS_INTH1(CD32_XLCallbackInterrupt, struct CD32Unit *, cu)
 
 static int CD32_FirstSectorSlot(struct CD32Unit *cu, UWORD pending)
 {
-    ULONG firstPosition = ~0UL;
+    ULONG firstPosition = ~(ULONG)0;
     int first = -1;
     int i;
 
@@ -814,6 +814,25 @@ static LONG CD32_StartPlay(struct CD32Unit *cu, struct IOStdReq *io,
     return CDIO_PENDING;
 }
 
+static UWORD CD32_WaitForSector(struct CD32Unit *cu)
+{
+    UWORD pending;
+
+    CD32_IntEnable(cu, AKIKO_CDINT_PBX);
+    cd32TimeoutStart(cu, CD32_CMD_TIMEOUT_MS);
+    /* The timer and Akiko share SIGF_SINGLE. A late interrupt
+     * can wake us with every slot still armed. Keep the original
+     * deadline until there is data or the timer really expires. */
+    do {
+        Wait(SIGF_SINGLE);
+        pending = CD32_PBX_MASK & ~readw(AKIKO_CDPBX);
+    } while (!pending &&
+        !CheckIO((struct IORequest *)&cu->cu_CDBase->cb_TimerRequest));
+    CD32_IntDisable(cu, AKIKO_CDINT_PBX);
+    cd32TimeoutEnd(cu);
+    return pending;
+}
+
 static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
     void (*copy_sector)(APTR sector, APTR priv), APTR priv)
 {
@@ -822,20 +841,34 @@ static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
     UBYTE cmd_unpause[1] = { CHCD_UNPAUSE };
     int first;
     LONG track_end;
+    BOOL reused = FALSE;
     UWORD consumed;
     UWORD pending;
 
     cu->cu_CDInfo.Status &= ~(CDSTSF_PLAYING | CDSTSF_PAUSED |
         CDSTSF_SEARCH | CDSTSF_DIRECTION);
 
-    if (sect_start != cu->cu_ReadNext ||
-        sect_start + sectors > cu->cu_ReadEnd) {
+    /* A sequential request may straddle the command end. Drain the
+     * prefetched prefix first so the next command never seeks back to
+     * sectors that are already in the ring. */
+next_command:
+    if (!cu->cu_ReadEnd || sect_start != cu->cu_ReadNext) {
+        reused = FALSE;
         if (cu->cu_ReadEnd != 0)
             CD32_PauseDrive(cu);
 
         track_end = bcdmsf2sec(&cu->cu_CDTOC[1].Entry.Position.MSF) +
             cu->cu_TotalSectors;
-        cu->cu_ReadEnd = sect_start + sectors + CD32_DATA_SLOTS;
+        if (sect_start >= track_end) {
+            CD32_Led(cu, FALSE);
+            cu->cu_ReadEnd = 0;
+            return CDERR_SeekError;
+        }
+        /* Bulk readers turn the ring over repeatedly. Keep the command
+         * open across the next second of sequential requests. A non-stalling
+         * drive may advance past the armed slots during a pause. */
+        cu->cu_ReadEnd = sect_start + sectors +
+            (sectors >= 2 * CD32_DATA_SLOTS ? cu->cu_CDInfo.ReadSpeed : CD32_DATA_SLOTS);
         if (cu->cu_ReadEnd > track_end)
             cu->cu_ReadEnd = track_end;
         cu->cu_ReadNext = sect_start;
@@ -850,7 +883,6 @@ static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
         cmd[10] = 0x04;  /* 0x04 to enable the motor */
         cmd[11] = 0x00;
 
-        writew(CD32_PBX_MASK, AKIKO_CDPBX);
         CD32_Led(cu, TRUE);
         CD32_Cmd(cu, cmd_unpause, 1, resp, sizeof(resp));
         err = CD32_Cmd(cu, cmd, sizeof(cmd), resp, sizeof(resp));
@@ -865,38 +897,39 @@ static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
          * drive. Complete its retained request as well, otherwise its caller
          * waits forever for an end-of-play packet that can no longer arrive. */
         CD32_CompleteSupersededPlay(cu);
+        /* As for CD_READXL, discard the previous command's final DMA
+         * completion only after the new command has taken over. */
+        writew(CD32_PBX_MASK, AKIKO_CDPBX);
         writel(readl(AKIKO_CDFLAG) | AKIKO_CDFLAG_ENABLE, AKIKO_CDFLAG);
+    } else {
+        reused = TRUE;
     }
 
     do {
         pending = CD32_PBX_MASK & ~readw(AKIKO_CDPBX);
         if (pending == 0) {
-            CD32_IntEnable(cu, AKIKO_CDINT_PBX);
-            cd32TimeoutStart(cu, CD32_CMD_TIMEOUT_MS);
-            Wait(SIGF_SINGLE);
-            cd32TimeoutEnd(cu);
-            CD32_IntDisable(cu, AKIKO_CDINT_PBX);
-            pending = CD32_PBX_MASK & ~readw(AKIKO_CDPBX);
+            pending = CD32_WaitForSector(cu);
             if (pending == 0) {
                 err = CDERR_NotSpecified;
-                goto failed;
+                goto lost_sector;
             }
         }
 
         consumed = 0;
-        while (pending != 0 && sectors > 0) {
+        while (pending != 0 && sectors > 0 && cu->cu_ReadNext < cu->cu_ReadEnd) {
             UWORD mask;
 
             first = CD32_FirstSectorSlot(cu, pending);
             if (CD32_XLSectorPosition(cu->cu_Data[first].Data) !=
                 cu->cu_ReadNext) {
                 err = CDERR_SeekError;
-                goto failed;
+                goto lost_sector;
             }
             mask = (UWORD)(1U << first);
             pending &= ~mask;
             consumed |= mask;
             copy_sector(&cu->cu_Data[first], priv);
+            sect_start++;
             sectors--;
             cu->cu_ReadNext++;
         }
@@ -906,14 +939,27 @@ static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
          * sectors already present in the Akiko ring. */
         if (cu->cu_ReadNext < cu->cu_ReadEnd)
             writew(consumed, AKIKO_CDPBX);
-    } while (sectors > 0);
+    } while (sectors > 0 && cu->cu_ReadNext < cu->cu_ReadEnd);
 
     if (cu->cu_ReadNext == cu->cu_ReadEnd) {
-        CD32_Led(cu, FALSE);
         cu->cu_ReadEnd = 0;
+        if (sectors > 0) {
+            sect_start = cu->cu_ReadNext;
+            goto next_command;
+        }
+        CD32_Led(cu, FALSE);
     }
     return 0;
 
+lost_sector:
+    /* A reused stream may have run past a full ring. Restart once at
+     * the first uncopied sector, never replay a callback or mask an
+     * error from a fresh command. */
+    if (reused) {
+        CD32_PauseDrive(cu);
+        cu->cu_ReadEnd = 0;
+        goto next_command;
+    }
 failed:
     CD32_PauseDrive(cu);
     CD32_Led(cu, FALSE);

@@ -125,6 +125,7 @@ static ULONG BuildViewPort(struct amigavideo_staticdata *csd, struct amigabm_dat
 
     setfmode(csd, bmdata);
     setcoppercolors(csd, bmdata, bmdata->palette, TRUE);
+    bmdata->track_planes = FALSE;
     bmdata->displayed_pbm = bmdata->pbm;
     bmdata->bitmap_changed = FALSE;
     bmdata->bitmap_set_in_place = FALSE;
@@ -429,7 +430,10 @@ void AmigaVideo_DropViewPort(struct amigavideo_staticdata *csd,
         if (composited && bmdata->bmcl == vp->DspIns)
             bmdata->bmcl = NULL;
         if (bmdata->viewport == vp)
+        {
+            bmdata->track_planes = FALSE;
             bmdata->viewport = NULL;
+        }
     }
 
     /* It's safe to call these functions on NULL pointers */
@@ -875,6 +879,7 @@ static void ScrollPlanar(APTR context, struct HIDD_ViewPortData *vpd, struct Vie
     struct amigabm_data *bmdata = avpd->bitmap;
 
     AmigaVideo_PositionBitmap(context, bmdata, vp->DxOffset, vp->DyOffset);
+    AmigaVideo_ScrollPlanes(context, bmdata);
     vp->DxOffset = bmdata->leftedge;
     vp->DyOffset = bmdata->topedge;
 }
