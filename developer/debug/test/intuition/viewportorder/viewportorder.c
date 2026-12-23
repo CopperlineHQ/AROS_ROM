@@ -74,6 +74,88 @@ static void check_custom_view(struct View *view, struct Screen *front, struct Sc
     check(displayed(front), "title restored after application view");
 }
 
+struct app_viewport
+{
+    struct ViewPort vp;
+    struct RasInfo ri;
+    struct BitMap bitmap;
+};
+
+static BOOL make_viewport(struct app_viewport *port, struct View *view, BOOL lace)
+{
+    ULONG monitor = (GfxBase->DisplayFlags & PAL) ? PAL_MONITOR_ID : NTSC_MONITOR_ID;
+
+    InitVPort(&port->vp);
+    port->vp.Modes = lace ? LACE : 0;
+    port->vp.DWidth = 320;
+    port->vp.DHeight = lace ? 400 : 200;
+    port->vp.RasInfo = &port->ri;
+    port->ri.BitMap = &port->bitmap;
+    InitBitMap(&port->bitmap, 1, 320, port->vp.DHeight);
+    port->bitmap.Planes[0] = AllocRaster(320, port->vp.DHeight);
+    port->vp.ColorMap = GetColorMap(32);
+    if (!port->bitmap.Planes[0] || !port->vp.ColorMap)
+        return FALSE;
+    port->vp.ColorMap->VPModeID = monitor | port->vp.Modes;
+    port->vp.ColorMap->NormalDisplayInfo = FindDisplayInfo(port->vp.ColorMap->VPModeID);
+    return MakeVPort(view, &port->vp) == MVP_OK;
+}
+
+static void free_viewport(struct app_viewport *port)
+{
+    FreeVPortCopLists(&port->vp);
+    if (port->vp.ColorMap)
+        FreeColorMap(port->vp.ColorMap);
+    if (port->bitmap.Planes[0])
+        FreeRaster(port->bitmap.Planes[0], 320, port->vp.DHeight);
+}
+
+static void wait_fields(void)
+{
+    unsigned int frame;
+
+    for (frame = 0; frame < 10; frame++)
+        WaitTOF();
+}
+
+/* Uncover a viewport that the driver has to compose again to display, since
+ * only one of the two is interlaced. The application's View has to stay. */
+static void check_uncovered_viewport(BOOL lacedfront)
+{
+    struct View *saved = GfxBase->ActiView, view;
+    struct app_viewport ports[2] = { 0 }, *front = &ports[0], *rear = &ports[1];
+
+    InitView(&view);
+    view.Modes = LACE;
+    if (make_viewport(rear, &view, !lacedfront) && make_viewport(front, &view, lacedfront))
+    {
+        view.ViewPort = &front->vp;
+        front->vp.Next = &rear->vp;
+        check(MrgCop(&view) == MCOP_OK, "merge application view of two viewports");
+        LoadView(&view);
+        wait_fields();
+        check(GfxBase->ActiView == &view && GfxBase->LOFlist == front->vp.DspIns->CopLStart,
+              "front viewport covers the application view");
+        front->vp.DyOffset = lacedfront ? 200 : 100;
+        ScrollVPort(&front->vp);
+        wait_fields();
+        check(GfxBase->ActiView == &view, lacedfront ?
+              "application view stays when its interlaced viewport uncovers another" :
+              "application view stays when its interlaced viewport is uncovered");
+        check(rear->vp.DspIns->CopSStart && GfxBase->LOFlist == rear->vp.DspIns->CopLStart &&
+              GfxBase->SHFlist == rear->vp.DspIns->CopSStart,
+              "uncovered viewport is displayed in both fields");
+    }
+    else
+        check(FALSE, "prepare application viewports");
+    LoadView(saved);
+    wait_fields();
+    free_viewport(front);
+    free_viewport(rear);
+    FreeCprList(view.LOFCprList);
+    FreeCprList(view.SHFCprList);
+}
+
 int main(void)
 {
     struct Screen *title, *one = NULL, *two = NULL;
@@ -121,6 +203,9 @@ int main(void)
     LoadView(view);
     check(displayed(title), "restore the title after blanking");
     check_custom_view(view, title, two);
+    check_uncovered_viewport(TRUE);
+    check_uncovered_viewport(FALSE);
+    check(displayed(title), "title restored after uncovering viewports");
     check(CloseScreen(title), "close title");
     title = NULL;
     check(displayed(one), "first background screen becomes visible");

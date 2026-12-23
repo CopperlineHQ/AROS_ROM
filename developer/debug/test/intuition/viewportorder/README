@@ -17,6 +17,10 @@ RethinkDisplay, MrgCop, blanking and restoring the view. A separate View
 using the same prepared viewports should follow its own order. The test
 also moves a screen forward and back and closes the screens.
 
+Another View has two viewports, of which one is interlaced. Scrolling the
+front one down makes the driver compose the display again. The View should
+stay active and show the uncovered viewport.
+
 Run this test from a quiet CD startup with no initial screen to cover the
 Emerald Mines handoff. Closing the last custom screen should restore the
 Workbench screen. Closing Workbench explicitly should leave no screen.

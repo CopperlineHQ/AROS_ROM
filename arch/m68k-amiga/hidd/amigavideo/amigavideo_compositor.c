@@ -7,39 +7,38 @@
 #include <graphics/modeid.h>
 #include <hidd/gfx.h>
 #include <proto/exec.h>
-#include <proto/intuition.h>
+#include <proto/graphics.h>
 
 #include "amigavideo_hidd.h"
 #include "amigavideo_compositor.h"
 #include "amigavideo_bitmap.h"
 #include "../../graphics/viewport_order.h"
 
-static void DisplayServiceTask(struct IntuitionBase *IntuitionBase)
+static void DisplayServiceTask(struct amigavideo_staticdata *csd)
 {
-    while (!(Wait(SIGBREAKF_CTRL_C | SIGBREAKF_CTRL_F) & SIGBREAKF_CTRL_C))
-        RethinkDisplay();
+    struct GfxBase *GfxBase = (struct GfxBase *)csd->cs_GfxBase;
 
-    CloseLibrary((struct Library *)IntuitionBase);
+    while (!(Wait(SIGBREAKF_CTRL_C | SIGBREAKF_CTRL_F) & SIGBREAKF_CTRL_C))
+    {
+        /* Compose the View on display again. It can belong to an application,
+         * so do not let Intuition replace it. A viewport that is being rebuilt
+         * has no complete Copper list, and is composed when that is done. */
+        ObtainSemaphore(GfxBase->ActiViewCprSemaphore);
+        if (GfxBase->ActiView && !rebuildpending(csd))
+            LoadView(GfxBase->ActiView);
+        ReleaseSemaphore(GfxBase->ActiViewCprSemaphore);
+    }
 }
 
 static void StartDisplayService(struct amigavideo_staticdata *csd)
 {
-    struct IntuitionBase *IntuitionBase =
-        (struct IntuitionBase *)OpenLibrary("intuition.library", 0);
-
-    if (IntuitionBase)
-    {
-        csd->svcTask = NewCreateTask(
-            TASKTAG_NAME, "AmigaVideo display housekeeper",
-            TASKTAG_PRI, 127,
-            TASKTAG_STACKSIZE, 2048,
-            TASKTAG_PC, DisplayServiceTask,
-            TASKTAG_ARG1, IntuitionBase,
-            TAG_DONE);
-
-        if (!csd->svcTask)
-            CloseLibrary((struct Library *)IntuitionBase);
-    }
+    csd->svcTask = NewCreateTask(
+        TASKTAG_NAME, "AmigaVideo display housekeeper",
+        TASKTAG_PRI, 127,
+        TASKTAG_STACKSIZE, 4096,
+        TASKTAG_PC, DisplayServiceTask,
+        TASKTAG_ARG1, csd,
+        TAG_DONE);
 }
 
 void AmigaVideo_InitComposition(struct amigavideo_staticdata *csd)
@@ -116,7 +115,7 @@ void AmigaVideo_Compose(struct amigavideo_staticdata *csd, struct amigavideo_vpd
 
     if (viewports)
     {
-        LONG screen_start, screen_finish = (STANDARD_DENISE_MAX << 1);
+        struct amigabm_data *front = NULL;
         struct copper2data *clfirst;
         int scdepth = 0;
 
@@ -129,9 +128,10 @@ void AmigaVideo_Compose(struct amigavideo_staticdata *csd, struct amigavideo_vpd
             if (bmdata->node.ln_Pri >= 0)
                 continue;
             bmdata->viewport = vp->viewport;
+            bmdata->rebuilt = FALSE;
             bmdata->node.ln_Pri = scdepth++;
 
-            /* Only an interlaced viewport can require a rethink when
+            /* Only an interlaced viewport can require a new composition when
              * VBlank brings an obscured screen back into view. */
             if (bmdata->interlace && !csd->svcTask)
                 StartDisplayService(csd);
@@ -143,9 +143,7 @@ void AmigaVideo_Compose(struct amigavideo_staticdata *csd, struct amigavideo_vpd
               bug("[AmigaVideo:Compositor] %s:    y = %d\n", __func__, (LONG)bmdata->topedge);
              )
 
-            if ((LONG)bmdata->topedge < (LONG)screen_finish)
-                screen_finish = bmdata->topedge - (bmdata->copld.extralines + 1);
-            else
+            if (front && visiblerows(bmdata, front) <= 1)
             {
                 D(bug("[AmigaVideo:Compositor] %s: # screen is obscured - skipping...\n", __func__);)
                 AddTail(&csd->obscuredbms, &bmdata->node);
@@ -178,27 +176,15 @@ void AmigaVideo_Compose(struct amigavideo_staticdata *csd, struct amigavideo_vpd
                     break;
             }
             /*
-             * enqueue the bitmap based on its Y co-ord, so
-             * that the list can be iterated over chaining the copperlist's ..
+             * The viewports come front to back, and a screen is only visible
+             * above those in front of it. Adding each one at the head keeps
+             * the list in the order in which the copperlists are chained.
              */
-            ForeachNode(&csd->compositedbms, bmdatprev)
-            {
-                if (bmdata->topedge < bmdatprev->topedge)
-                    break;
-            }
-            if (bmdatprev)
-            {
-                bmdata->node.ln_Pred                = bmdatprev->node.ln_Pred;
-                bmdata->node.ln_Succ                = &bmdatprev->node;
-                bmdatprev->node.ln_Pred->ln_Succ    = &bmdata->node;
-                bmdatprev->node.ln_Pred             = &bmdata->node;
-            }
-            else
-                AddTail(&csd->compositedbms, &bmdata->node);
+            AddHead(&csd->compositedbms, &bmdata->node);
+            front = bmdata;
         }
 
         setpalntsc(csd);
-        screen_finish = 0;
 
         D(
             bug("[AmigaVideo:Compositor] %s: display = %dx%d", __func__, visdwidth, visdheight);
@@ -229,22 +215,9 @@ void AmigaVideo_Compose(struct amigavideo_staticdata *csd, struct amigavideo_vpd
             }
 
             /* calculate and adjust the screens visible region */
-            screen_start = bmdata->topedge;
-            if (bmdata->node.ln_Succ && bmdata->node.ln_Succ->ln_Succ)
-            {
-                screen_finish = ((struct amigabm_data *)(bmdata->node.ln_Succ))->topedge - (((struct amigabm_data *)(bmdata->node.ln_Succ))->copld.extralines + 1);
-                if ((bmdata->interlace != 0) && (((struct amigabm_data *)(bmdata->node.ln_Succ))->interlace == 0))
-                    screen_finish <<= 1;
-                else if ((bmdata->interlace == 0) && (((struct amigabm_data *)(bmdata->node.ln_Succ))->interlace != 0))
-                    screen_finish >>= 1;
-            }
-            else
-            {
-                /* The bitmap height is relative to its display top edge. */
-                screen_finish = bmdata->topedge + viewportLines(bmdata) - 1;
-            }
-            setdisplayheight(csd, bmdata, (screen_finish - screen_start) + 1);
-            D(bug("[AmigaVideo:Compositor] %s:  -- screen range = %d -> %d (%d rows)\n", __func__, screen_start, screen_finish, bmdata->displayheight);)
+            front = (struct amigabm_data *)GetSucc(&bmdata->node);
+            setdisplayheight(csd, bmdata, front ? visiblerows(bmdata, front) : viewportLines(bmdata));
+            D(bug("[AmigaVideo:Compositor] %s:  -- screen starts at %d (%d rows)\n", __func__, bmdata->topedge, bmdata->displayheight);)
             setcopperscroll(csd, bmdata, ((csd->interlaced == TRUE) || (bmdata->interlace != 0)));
 
 #if USE_UCOP_DIRECT
