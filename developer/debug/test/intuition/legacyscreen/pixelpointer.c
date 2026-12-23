@@ -35,6 +35,37 @@ static BOOL position(struct IOStdReq *io, struct Screen *screen, WORD x, WORD y)
     return screen->MouseX == x && screen->MouseY == y;
 }
 
+/* Word Construction Set writes unqualified raw mouse deltas from its
+ * CD32 pad handler. Each write must move the pointer from its last position. */
+static BOOL raw_motion(struct IOStdReq *io, struct Screen *screen)
+{
+    WORD x = screen->MouseX, y = screen->MouseY;
+
+    static const UWORD qualifiers[] = { 0, 0, IEQUALIFIER_LEFTBUTTON, IEQUALIFIER_LSHIFT };
+
+    for (unsigned int i = 0; i < sizeof(qualifiers) / sizeof(qualifiers[0]); i++)
+    {
+        struct InputEvent event = {0};
+
+        event.ie_Class = IECLASS_RAWMOUSE;
+        event.ie_Qualifier = qualifiers[i];
+        event.ie_Code = IECODE_NOBUTTON;
+        event.ie_X = 6;
+        event.ie_Y = -6;
+        io->io_Command = IND_WRITEEVENT;
+        io->io_Data = &event;
+        io->io_Length = sizeof(event);
+        if (DoIO((struct IORequest *)io))
+            return FALSE;
+        Delay(2);
+        if (screen->MouseX <= x || screen->MouseY >= y)
+            return FALSE;
+        x = screen->MouseX;
+        y = screen->MouseY;
+    }
+    return TRUE;
+}
+
 int main(void)
 {
     struct MsgPort *port = CreateMsgPort();
@@ -70,6 +101,7 @@ int main(void)
             if (screen)
             {
                 passed += position(io, screen, 160, 100);
+                passed += raw_motion(io, screen);
                 passed += position(io, screen, 73, 41);
                 CloseScreen(screen);
             }
@@ -82,6 +114,6 @@ int main(void)
         DeleteIORequest((struct IORequest *)io);
     if (port)
         DeleteMsgPort(port);
-    bug("PIXEL POINTER TEST: %lu/6 passed\n", passed);
-    return passed == 6 ? RETURN_OK : RETURN_FAIL;
+    bug("PIXEL POINTER TEST: %lu/9 passed\n", passed);
+    return passed == 9 ? RETURN_OK : RETURN_FAIL;
 }

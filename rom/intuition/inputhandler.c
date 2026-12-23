@@ -371,13 +371,10 @@ static void HandleIntuiReplyPort(struct IIHData *iihdata, struct IntuitionBase *
                 {
                     struct Window *w = im->IDCMPWindow;
 
-                    EndRequest(w->DMRequest, w);
-
-                    ih_fire_intuimessage(w,
-                                     IDCMP_REQSET,
-                                     0,
-                                     w,
-                                     IntuitionBase);
+                    /* The application may have detached the requester
+                     * or opened another one while verifying the click. */
+                    if (w->DMRequest && !w->FirstRequest)
+                        Request(w->DMRequest, w);
                 }
                 break;
 
@@ -1104,20 +1101,12 @@ static struct Gadget *Process_RawMouse(struct InputEvent *ie, struct IIHData *ii
         {
             ih_fire_intuimessage(w,
                      IDCMP_REQVERIFY,
-                     MENUHOT,
+                     0,
                      NULL,
                      IntuitionBase);
         }
-        else if (Request(w->DMRequest, w))
-        {
-            req = w->DMRequest;
-            
-            ih_fire_intuimessage(w,
-                     IDCMP_REQSET,
-                     0,
-                     w,
-                     IntuitionBase);
-        }
+        else
+            Request(w->DMRequest, w);
         *keep_event = FALSE;
         break;
         }

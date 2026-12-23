@@ -1,0 +1,11 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+USER_LDFLAGS := -static
+
+#MM test-intuition-requestevents : includes linklibs
+
+%build_progs mmake=test-intuition-requestevents \
+    files=requestevents targetdir=$(AROS_TESTS)/intuition/requestevents
+
+%common
