@@ -1531,24 +1531,8 @@ struct menudecor_data
 	ULONG	userbuffersize;
 };
 
-/* Classic Intuition tracks the pointer in high-resolution, interlaced
- * display coordinates. Native planar screens convert those to screen pixels;
- * HIDD bitmaps already use the display driver's coordinate conversion. */
-#ifdef __mc68000__
-/* Out of line on m68k (misc.c): their bodies are too large to repeat at
- * every call site in the ROM. Elsewhere the scale is always 1. */
+/* Display to screen pixel ratios supplied by intuition_arch.c. */
 UWORD int_MouseScaleX(const struct Screen *screen);
 UWORD int_MouseScaleY(const struct Screen *screen);
-#else
-static inline UWORD int_MouseScaleX(const struct Screen *screen)
-{
-    return 1;
-}
-
-static inline UWORD int_MouseScaleY(const struct Screen *screen)
-{
-    return 1;
-}
-#endif
 
 #endif /* INTUITION_INTERN_H */
