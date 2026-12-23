@@ -222,6 +222,34 @@ static void test_covered(WORD o, WORD n)
     check("old screen shown again", ok);
 }
 
+/* Move the covering screen down instead. This screen is narrower than its rows,
+ * so the wider AGA fetch needs another modulo. */
+static void test_uncovered(ULONG key)
+{
+    BOOL lace = key == LORESLACE_KEY;
+    WORD height = lace ? 2 * rows : rows;
+    struct Screen *old = open_old(key, 0, 304, height), *cover;
+    ULONG plane = 0;
+    BOOL ok = FALSE;
+
+    if (old)
+    {
+        ok = intact("before AGA", &old->ViewPort, 304, lace, &plane);
+        SetChipRev(SETCHIPREV_BEST);
+        cover = open_screen(key, 0, 320, height, 2, FALSE);
+        ok &= cover != NULL;
+        if (cover)
+            MoveScreen(cover, 0, lace ? 180 : 90);
+        frames(5);
+        ok &= intact("uncovered", &old->ViewPort, 304, lace, &plane);
+        if (cover)
+            CloseScreen(cover);
+        CloseScreen(old);
+    }
+    check(lace ? "old interlaced screen uncovered by MoveScreen()" :
+                 "old screen uncovered by MoveScreen()", ok);
+}
+
 static void test_both_visible(void)
 {
     struct Screen *old = open_old(LORES_KEY, 100, 320, 100), *back = NULL;
@@ -392,6 +420,8 @@ int main(void)
     for (o = 0; o < 3; ++o)
         for (n = 0; n < 3; ++n)
             test_covered(o, n);
+    test_uncovered(LORES_KEY);
+    test_uncovered(LORESLACE_KEY);
     test_both_visible();
     test_border();
     test_view();
