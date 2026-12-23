@@ -1148,7 +1148,8 @@ BOOL setmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm, BOOL st
 
     setbitmap(csd, bm);
 
-    setspritepos(csd, csd->spritex, csd->spritey, bm->res, bm->interlace, bm->diwstartx);
+    /* The list being built may belong to a screen behind the pointer. */
+    movesprite(csd, csd->spritex, csd->spritey, -1);
     
     for(i=1;i<8;i++)
       new_setspritepos(csd, csd->new_spritex[i], csd->new_spritey[i], bm->res, bm->interlace, i);

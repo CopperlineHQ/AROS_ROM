@@ -80,7 +80,7 @@ static BOOL calibrated_motion(struct IOStdReq *io, struct Screen *screen)
     event.ie_Class = IECLASS_RAWMOUSE;
     event.ie_Code = IECODE_NOBUTTON;
     event.ie_Qualifier = IEQUALIFIER_RELATIVEMOUSE;
-    event.ie_X = 184 * 2 * prefs.PointerTicks;
+    event.ie_X = 184 * (screen->Width == 320 ? 2 : 1) * prefs.PointerTicks;
     event.ie_Y = 70 * 2 * prefs.PointerTicks;
     io->io_Command = IND_WRITEEVENT;
     io->io_Data = &event;
@@ -131,6 +131,41 @@ static BOOL cursor_origin(struct Screen *screen)
     return passed;
 }
 
+static BOOL behind(struct Screen *front)
+{
+    struct Window *win = OpenWindowTags(NULL, WA_CustomScreen, (IPTR)front,
+        WA_Borderless, TRUE, WA_Activate, TRUE, WA_Width, 100, WA_Height, 100, TAG_DONE);
+    UWORD *data = AllocMem(72, MEMF_CHIP | MEMF_CLEAR);
+    UBYTE *planes = AllocMem(16000, MEMF_CHIP | MEMF_CLEAR);
+    BOOL ok = FALSE;
+    if (win && data && planes) {
+        struct BitMap bm;
+        InitBitMap(&bm, 2, 320, 200);
+        bm.Planes[0] = planes;
+        bm.Planes[1] = planes + 8000;
+        data[2] = 0x8000;
+        SetPointer(win, data, 16, 16, 0, 0);
+        Delay(3);
+        UWORD pos = data[0], ctl = data[1];
+        struct Screen *back = OpenScreenTags(NULL, SA_Type, CUSTOMSCREEN,
+            SA_Behind, TRUE, SA_Depth, 2, SA_Width, 320, SA_Height, 200,
+            SA_DisplayID, LORES_KEY, SA_BitMap, (IPTR)&bm, TAG_DONE);
+        if (back) {
+            Delay(2);
+            ok = pos && data[0] == pos && data[1] == ctl;
+            bug("BEHIND POINTER: %lx/%lx -> %lx/%lx\n",
+                (ULONG)pos, (ULONG)ctl, (ULONG)data[0], (ULONG)data[1]);
+            CloseScreen(back);
+        }
+        ClearPointer(win);
+        WaitTOF();
+    }
+    if (win) CloseWindow(win);
+    if (data) FreeMem(data, 72);
+    if (planes) FreeMem(planes, 16000);
+    return ok;
+}
+
 int main(void)
 {
     struct MsgPort *port = CreateMsgPort();
@@ -141,16 +176,16 @@ int main(void)
         io = (struct IOStdReq *)CreateIORequest(port, sizeof(*io));
     if (io && !OpenDevice("input.device", 0, (struct IORequest *)io, 0))
     {
-        for (ULONG i = 0; i < 3; i++)
+        for (ULONG i = 0; i < 4; i++)
         {
             struct BitMap bitmap;
             struct Screen *screen;
-            ULONG width = i == 2 ? 640 : 320;
+            ULONG width = i >= 2 ? 640 : 320;
             ULONG size = width / 8 * 200;
             UBYTE *planes = NULL;
 
             /* Compare the normal screen with caller-supplied planar data. */
-            if (i)
+            if (i == 1 || i == 2)
             {
                 planes = AllocMem(size * 2, MEMF_CHIP | MEMF_CLEAR);
                 if (!planes)
@@ -161,15 +196,16 @@ int main(void)
             }
             screen = OpenScreenTags(NULL, SA_Type, CUSTOMSCREEN,
                 SA_Width, width, SA_Height, 200, SA_Depth, 2,
-                SA_DisplayID, i == 2 ? HIRES_KEY : LORES_KEY,
-                i ? SA_BitMap : TAG_IGNORE, (IPTR)&bitmap, TAG_DONE);
+                SA_DisplayID, i >= 2 ? HIRES_KEY : LORES_KEY,
+                planes ? SA_BitMap : TAG_IGNORE, (IPTR)&bitmap, TAG_DONE);
             if (screen)
             {
                 passed += position(io, screen, 160, 100);
                 passed += raw_motion(io, screen);
                 passed += position(io, screen, 73, 41);
-                if (i == 1)
-                    passed += calibrated_motion(io, screen);
+                passed += calibrated_motion(io, screen);
+                if (!i)
+                    passed += behind(screen);
                 if (i == 1)
                     passed += cursor_origin(screen);
                 CloseScreen(screen);
@@ -183,6 +219,6 @@ int main(void)
         DeleteIORequest((struct IORequest *)io);
     if (port)
         DeleteMsgPort(port);
-    bug("PIXEL POINTER TEST: %lu/11 passed\n", passed);
-    return passed == 11 ? RETURN_OK : RETURN_FAIL;
+    bug("PIXEL POINTER TEST: %lu/18 passed\n", passed);
+    return passed == 18 ? RETURN_OK : RETURN_FAIL;
 }
