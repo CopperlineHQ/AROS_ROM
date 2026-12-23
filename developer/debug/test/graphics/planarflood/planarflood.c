@@ -92,6 +92,42 @@ static void exercise(struct RastPort *rp, WORD dx, WORD dy)
     FreeRaster(memory, 64, 32);
 }
 
+/* 160 disconnected runs on alternating rows exceed the span stack.
+ * The intervening full rows connect all 48,000 non-boundary pixels. */
+static void fragmented(void)
+{
+    struct BitMap bm;
+    struct RastPort rp;
+    struct TmpRas tmp;
+    UBYTE *memory = AllocMem(24000, MEMF_CHIP | MEMF_CLEAR);
+    check(memory != NULL, "fragmented bitmap storage");
+    if (!memory)
+        return;
+    InitBitMap(&bm, 2, 320, 200);
+    bm.Planes[0] = memory;
+    bm.Planes[1] = memory + 8000;
+    InitRastPort(&rp);
+    rp.BitMap = &bm;
+    rp.TmpRas = InitTmpRas(&tmp, memory + 16000, 8000);
+    SetAPen(&rp, 2);
+    SetOutlinePen(&rp, 1);
+    for (int pattern = 0; pattern < 2; ++pattern) {
+        for (int y = 0; y < 200; ++y)
+            for (int x = 0; x < 40; ++x) {
+                memory[y * 40 + x] = pattern ? ((y & 1) ? 0x55 : 0) : (y < 100 ? 0 : 0x55);
+                memory[8000 + y * 40 + x] = 0;
+            }
+        check(Flood(&rp, 0, 0, 0), "fill fragmented region");
+        WaitBlit();
+        BOOL ok = TRUE;
+        for (int i = 0; i < 8000; ++i)
+            if ((memory[i] ^ memory[8000 + i]) != 0xff)
+                ok = FALSE;
+        check(ok, pattern ? "fill 25 percent dither" : "fill one-pixel comb");
+    }
+    FreeMem(memory, 24000);
+}
+
 int main(void)
 {
     struct MsgPort *port = CreateMsgPort();
@@ -114,6 +150,7 @@ int main(void)
     InitRastPort(&rp);
     rp.BitMap = &bm;
     exercise(&rp, 0, 0);
+    fragmented();
 
     /* A caller-constructed bitmap need not have BMF_STANDARD set. */
     bm.Flags = 0;

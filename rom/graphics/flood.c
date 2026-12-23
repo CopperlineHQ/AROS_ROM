@@ -154,7 +154,36 @@ static void mark_run(struct fillinfo *fi, LONG x, LONG y, struct span *run)
 
 #define STACKSIZE 100
 
-static BOOL build_mask(struct fillinfo *fi, WORD x, WORD y)
+/* The mask already records every visited pixel. If a comb or dither
+ * produces more runs than the stack holds, finish by sweeping adjacent
+ * rows in both directions. Each new mark consumes a complete horizontal
+ * run. A pass without a new mark proves the region is complete. */
+static void finish_mask(struct fillinfo *fi)
+{
+    BOOL changed;
+    do {
+        changed = FALSE;
+        for (LONG dir = 1; dir >= -1; dir -= 2) {
+            LONG row = dir > 0 ? fi->bounds.MinY : fi->bounds.MaxY;
+            for (; row + dir >= 0 && row + dir < fi->height; row += dir) {
+                const UBYTE *from = fi->mask + row * fi->bpr;
+                const UBYTE *to = fi->mask + (row + dir) * fi->bpr;
+                for (LONG x = fi->bounds.MinX; x <= fi->bounds.MaxX; ++x) {
+                    if (!(from[x >> 3] & ~to[x >> 3]))
+                        x |= 7;
+                    else if ((from[x >> 3] & XCOORD_TO_MASK(x)) && fillable(fi, x, row + dir)) {
+                        struct span run;
+                        mark_run(fi, x, row + dir, &run);
+                        x = run.right;
+                        changed = TRUE;
+                    }
+                }
+            }
+        }
+    } while (changed);
+}
+
+static void build_mask(struct fillinfo *fi, WORD x, WORD y)
 {
     struct span stack[STACKSIZE];
     ULONG count = 0;
@@ -172,15 +201,16 @@ static BOOL build_mask(struct fillinfo *fi, WORD x, WORD y)
                 if (visited[col >> 3] == 0xff)
                     col |= 7;
                 else if (fillable(fi, col, row)) {
-                    if (count == STACKSIZE)
-                        return FALSE;
+                    if (count == STACKSIZE) {
+                        finish_mask(fi);
+                        return;
+                    }
                     mark_run(fi, col, row, &stack[count]);
                     col = stack[count++].right;
                 }
             }
         }
     }
-    return TRUE;
 }
 
 /*****************************************************************************
@@ -223,6 +253,7 @@ static BOOL build_mask(struct fillinfo *fi, WORD x, WORD y)
     INTERNALS
 
     HISTORY
+        23-Dec-26 Finish complex regions after the span stack fills.
         18-Dec-26 Build connected runs in TmpRas and paint with the plane mask.
         27-11-96    digulla automatically created from
                             graphics_lib.fd and clib/graphics_protos.h
@@ -262,8 +293,9 @@ static BOOL build_mask(struct fillinfo *fi, WORD x, WORD y)
         success = TRUE;
         goto done;
     }
-    success = build_mask(&fi, x, y);
-    if (success) {
+    build_mask(&fi, x, y);
+    success = TRUE;
+    {
         /* Start on a word boundary so the mask remains aligned. BltPattern
          * handles layer translation, write masks, patterns and draw modes. */
         struct Rectangle *r = &fi.bounds;

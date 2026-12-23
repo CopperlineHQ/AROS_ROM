@@ -1692,6 +1692,9 @@ static LONG CD32_DoIO(struct IOStdReq *io, APTR priv)
             UWORD track = (UWORD)io->io_Offset;
             UWORD count = (UWORD)io->io_Length;
 
+            /* Defender of the Crown II sends CDTV_PLAYTRACK for track 3
+             * with io_Length zero. Treat this CDTV request as one track;
+             * CD_PLAYTRACK on cd.device still rejects a zero count. */
             if (cdtv && !count)
                 count = 1;
 
