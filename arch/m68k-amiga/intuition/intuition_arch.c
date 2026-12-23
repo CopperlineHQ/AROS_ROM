@@ -17,6 +17,25 @@
 #include "intuition_intern.h"
 #include "resident_policy.h"
 
+/* Intuition uses hires, interlaced pointer units on chipset displays.
+ * Both caller-owned planes and managed planar bitmaps need conversion.
+ * Chunky display drivers already use their own pixel coordinates. */
+static BOOL planarScreen(const struct Screen *screen)
+{
+    const struct BitMap *bm = screen ? screen->RastPort.BitMap : NULL;
+    return bm && (!IS_HIDD_BM(bm) || (bm->Flags & BMF_STANDARD));
+}
+
+UWORD int_MouseScaleX(const struct Screen *screen)
+{
+    return planarScreen(screen) && !(screen->ViewPort.Modes & (HIRES | SUPERHIRES)) ? 2 : 1;
+}
+
+UWORD int_MouseScaleY(const struct Screen *screen)
+{
+    return planarScreen(screen) && !(screen->ViewPort.Modes & LACE) ? 2 : 1;
+}
+
 struct ClassicPointerSprite
 {
     struct ExtSprite sprite;
@@ -64,6 +83,10 @@ void BuildScreenViewPorts(struct IntuitionBase *IntuitionBase)
 
 void InitDefaultPreferences(struct Preferences *prefs)
 {
+    /* Applications scale relative input by the advertised tick count.
+     * Start with the classic linear response, including large movements. */
+    prefs->PointerTicks = 1;
+    prefs->EnableCLI &= ~MOUSE_ACCEL;
     prefs->ViewInitX = STANDARD_VIEW_X;
     prefs->ViewInitY = STANDARD_VIEW_Y;
 }

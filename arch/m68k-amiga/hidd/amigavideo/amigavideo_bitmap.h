@@ -54,6 +54,9 @@ struct amigabm_data
     /* old stuff.. */
     struct BitMap               *pbm;
     struct BitMap               *displayed_pbm;
+    LONG                        plane_offset;
+    struct BitMap               *frame_header;
+    BOOL                        track_planes; /* ScrollVPort has flipped the displayed planes. */
     WORD                        width;
     WORD                        height;
     WORD                        viewportheight;
@@ -76,6 +79,7 @@ struct amigabm_data
     BOOL                        rebuilt;            /* copper program not composed yet */
     BOOL                        bitmap_changed;     /* pending copper plane update */
     BOOL                        bitmap_set_in_place;/* MakeVPort rebuild not needed */
+    BOOL                        defer_palette;      /* allow the player to stage its planes */
     BOOL                        palette_changed;    /* pending copper palette update */
 };
 

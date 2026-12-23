@@ -134,6 +134,7 @@ static ULONG BuildViewPort(struct amigavideo_staticdata *csd, struct amigabm_dat
 
     setfmode(csd, bmdata);
     setcoppercolors(csd, bmdata, bmdata->palette, TRUE);
+    bmdata->track_planes = FALSE;
     bmdata->displayed_pbm = bmdata->pbm;
     bmdata->bitmap_changed = FALSE;
     bmdata->bitmap_set_in_place = FALSE;
@@ -438,7 +439,10 @@ void AmigaVideo_DropViewPort(struct amigavideo_staticdata *csd,
         if (composited && bmdata->bmcl == vp->DspIns)
             bmdata->bmcl = NULL;
         if (bmdata->viewport == vp)
+        {
+            bmdata->track_planes = FALSE;
             bmdata->viewport = NULL;
+        }
     }
 
     /* It's safe to call these functions on NULL pointers */
@@ -813,6 +817,13 @@ static ULONG PreparePlanar(APTR context, struct HIDD_ViewPortData *vpd,
             return MVP_NO_MEM;
     }
 
+    /* Classic screens can enable EHB through ViewPort.Modes while
+     * retaining a plain monitor ID in their ColorMap. Use the effective
+     * mode for both Copper generation and the layout reuse check. */
+    if (classicPlanar(bitmap) && bitmap->Depth == 6 &&
+        (vp->Modes & EXTRA_HALFBRITE) && !(modeid & HAM_KEY))
+        modeid |= EXTRAHALFBRITE_KEY;
+
     same_layout = previous && previous->modeid == modeid &&
         previous->width == width && previous->height == bitmap->Rows &&
         previous->depth == bitmap->Depth && previous->bytesperrow == bitmap->BytesPerRow;
@@ -884,6 +895,7 @@ static void ScrollPlanar(APTR context, struct HIDD_ViewPortData *vpd, struct Vie
     struct amigabm_data *bmdata = avpd->bitmap;
 
     AmigaVideo_PositionBitmap(context, bmdata, vp->DxOffset, vp->DyOffset);
+    AmigaVideo_ScrollPlanes(context, bmdata);
     vp->DxOffset = bmdata->leftedge;
     vp->DyOffset = bmdata->topedge;
 }
@@ -897,6 +909,13 @@ static void ColorPlanar(APTR context, struct HIDD_ViewPortData *vpd, HIDDT_Color
     };
 
     setcolors(context, avpd->bitmap, &request);
+}
+
+static void ColorPlanar4(APTR context, struct HIDD_ViewPortData *vpd,
+                         const UWORD *colors, ULONG count)
+{
+    struct amigavideo_vpdata *avpd = vpd->UserData;
+    setcolors4(context, avpd->bitmap, colors, count);
 }
 
 static ULONG ReadPlanarPalette(APTR context, const struct BitMap *bitmap, HIDDT_Color *colors, ULONG capacity)
@@ -988,7 +1007,8 @@ void AmigaVideo_InitPlanarOps(struct amigavideo_staticdata *csd)
 {
     csd->planar = (struct NativePlanarOps){
         .context = csd, .prepare = PreparePlanar,
-        .scroll = ScrollPlanar, .colors = ColorPlanar, .palette = ReadPlanarPalette,
+        .scroll = ScrollPlanar, .colors = ColorPlanar, .colors4 = ColorPlanar4,
+        .palette = ReadPlanarPalette,
         .fill = FillPlanar, .template = TemplatePlanar,
         .pattern = PatternPlanar, .copy = CopyPlanar,
         .alignment = csd->aga ? 64 : 16,

@@ -100,6 +100,8 @@ struct CDVDBase
 
     PORT *Dback;
     MSG DummyMsg;
+    ULONG g_direct_sectors;   /* Zero unless the device permits caller buffers. */
+    IPTR g_direct_mask;
 #if !defined(DEBUG_USE_SERIAL) && (!defined(NDEBUG) || defined(DEBUG_SECTORS))
 	        /*  DEBUGGING		*/
     PORT *Dbport;       /*  owned by the debug process	*/

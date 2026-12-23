@@ -24,9 +24,11 @@ source = args.source or here.parents[5] / 'rom/filesys/CDVDFS/src/cdrom.c'
 text = source.read_text()
 names = ['CDCacheLowMemHandler', 'Sector_Buffer', 'IO_Buffer',
          'Recover_File_Cache', 'Find_Cache_Slot', 'Read_Chunk_Internal',
-         'Clear_Sector_Buffers']
+         'Clear_Sector_Buffers', 'Read_File_Chunk', 'Iso_Read_From_File']
 functions = []
 for name in names:
+    if name == 'Iso_Read_From_File':
+        text = (here.parents[5] / 'rom/filesys/CDVDFS/src/iso9660.c').read_text()
     pattern = (r'(?:static )?(?:AROS_INTH1\(' + name + r'[^\n]*\)|'
                r'AROS_UFH3\(\w+,\s*' + name + r',[^{;]*\)|'
                r'(?:void|int|UBYTE \*)\s*' + name + r'\s*\([^;]*?\))\s*\{')

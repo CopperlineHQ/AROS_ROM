@@ -31,8 +31,18 @@ struct ExecBase;
 #define AROS_USERFUNC_EXIT
 #define D(x) do {} while (0)
 struct FakeProcess { struct { int tc_State; } pr_Task; };
-struct FakeVolume { uint64_t read_end; };
-struct CDVDBase { struct FakeProcess *DosProc; struct FakeVolume *g_volume; };
+typedef struct FakeVolume {
+    uint64_t read_end;
+    struct CDROM *cd;
+    int blockshift;
+} VOLUME;
+struct CDVDBase {
+    struct FakeProcess *DosProc;
+    struct FakeVolume *g_volume;
+    int iso_errno;
+    ULONG g_direct_sectors;
+    IPTR g_direct_mask;
+};
 typedef struct SectorCacheSlot {
     long current_sector;
     uint32_t last_used;
@@ -50,6 +60,20 @@ typedef struct CDROM {
     SectorCacheSlot *cache_slots;
     ULONG cache_memory_type;
 } CDROM;
+struct FileRecord { uint32_t extent_loc, data_length, ext_attr_length; };
+typedef struct {
+    struct CDVDBase *global;
+    VOLUME *volume;
+    struct FileRecord *dir;
+    uint32_t pos;
+} CDROM_OBJ;
+#define ISOERR_SCSI_ERROR 1
+#define OBJ(o,field) ((o)->field)
+#define VOL(v,field) ((v)->field)
+#define Dir_Data_Length(d) ((d)->data_length)
+#define Dir_Extent_Loc(d) ((d)->extent_loc)
+#define CopyMem(src,dst,n) memcpy(dst,src,n)
+static unsigned largest_read, fail_next, unguarded;
 static unsigned allocations_left, io_count, live_allocations, bad_flags;
 static LONG (*allocation_interrupt)(struct MemHandlerData *, CDROM *, struct ExecBase *);
 static CDROM *allocation_cd;
@@ -74,8 +98,11 @@ static UBYTE expected(long sector, unsigned offset)
 }
 static int Read_From_Drive(CDROM *cd, UBYTE *buf, long n, long sector, int count)
 {
-    (void)cd; (void)n;
+    (void)n;
     io_count++;
+    if (!cd->cache_io_busy) unguarded++;
+    if ((unsigned)count > largest_read) largest_read = count;
+    if (fail_next) { fail_next = 0; return 0; }
     for (int i = 0; i < count * SCSI_BUFSIZE; i++)
         buf[i] = expected(sector + i / SCSI_BUFSIZE, i % SCSI_BUFSIZE);
     return 1;

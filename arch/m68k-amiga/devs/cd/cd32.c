@@ -236,7 +236,7 @@ static AROS_INTH1(CD32_XLCallbackInterrupt, struct CD32Unit *, cu)
 
 static int CD32_FirstSectorSlot(struct CD32Unit *cu, UWORD pending)
 {
-    ULONG firstPosition = ~0UL;
+    ULONG firstPosition = ~(ULONG)0;
     int first = -1;
     int i;
 
@@ -782,7 +782,9 @@ static LONG CD32_StartPlay(struct CD32Unit *cu, struct IOStdReq *io,
     sec2bcdmsf(start, &cmd[1]);
     sec2bcdmsf(start + length, &cmd[4]);
     cmd[7] = 0x00;
-    cmd[8] = (cu->cu_CDInfo.ReadSpeed >= 150) ? 0x40 : 0x00;
+    /* CDTV audio commands use single speed regardless of data speed. */
+    cmd[8] = io->io_Device == &cu->cu_CDBase->cb_Device &&
+        cu->cu_CDInfo.ReadSpeed >= 150 ? 0x40 : 0x00;
     cmd[9] = 0x00;
     cmd[10] = 0x04;
     cmd[11] = 0x00;
@@ -814,6 +816,25 @@ static LONG CD32_StartPlay(struct CD32Unit *cu, struct IOStdReq *io,
     return CDIO_PENDING;
 }
 
+static UWORD CD32_WaitForSector(struct CD32Unit *cu)
+{
+    UWORD pending;
+
+    CD32_IntEnable(cu, AKIKO_CDINT_PBX);
+    cd32TimeoutStart(cu, CD32_CMD_TIMEOUT_MS);
+    /* The timer and Akiko share SIGF_SINGLE. A late interrupt
+     * can wake us with every slot still armed. Keep the original
+     * deadline until there is data or the timer really expires. */
+    do {
+        Wait(SIGF_SINGLE);
+        pending = CD32_PBX_MASK & ~readw(AKIKO_CDPBX);
+    } while (!pending &&
+        !CheckIO((struct IORequest *)&cu->cu_CDBase->cb_TimerRequest));
+    CD32_IntDisable(cu, AKIKO_CDINT_PBX);
+    cd32TimeoutEnd(cu);
+    return pending;
+}
+
 static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
     void (*copy_sector)(APTR sector, APTR priv), APTR priv)
 {
@@ -822,20 +843,36 @@ static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
     UBYTE cmd_unpause[1] = { CHCD_UNPAUSE };
     int first;
     LONG track_end;
+    BOOL reused = FALSE;
     UWORD consumed;
     UWORD pending;
 
     cu->cu_CDInfo.Status &= ~(CDSTSF_PLAYING | CDSTSF_PAUSED |
         CDSTSF_SEARCH | CDSTSF_DIRECTION);
 
-    if (sect_start != cu->cu_ReadNext ||
-        sect_start + sectors > cu->cu_ReadEnd) {
+    /* A sequential request may straddle the command end. Drain the
+     * prefetched prefix first so the next command never seeks back to
+     * sectors that are already in the ring. */
+next_command:
+    /* For a short forward gap, consuming the intervening frames takes
+     * less time than a new seek. Never skip beyond the active command. */
+    if (!cu->cu_ReadEnd || sect_start < cu->cu_ReadNext ||
+        sect_start >= cu->cu_ReadEnd ||
+        sect_start - cu->cu_ReadNext > 2 * CD32_DATA_SLOTS) {
+        reused = FALSE;
         if (cu->cu_ReadEnd != 0)
             CD32_PauseDrive(cu);
 
         track_end = bcdmsf2sec(&cu->cu_CDTOC[1].Entry.Position.MSF) +
             cu->cu_TotalSectors;
-        cu->cu_ReadEnd = sect_start + sectors + CD32_DATA_SLOTS;
+        if (sect_start >= track_end) {
+            CD32_Led(cu, FALSE);
+            cu->cu_ReadEnd = 0;
+            return CDERR_SeekError;
+        }
+        /* Keep the stream open across small filesystem requests too.
+         * Restart at the first missing sector if the drive outruns the ring. */
+        cu->cu_ReadEnd = sect_start + sectors + cu->cu_CDInfo.ReadSpeed;
         if (cu->cu_ReadEnd > track_end)
             cu->cu_ReadEnd = track_end;
         cu->cu_ReadNext = sect_start;
@@ -850,7 +887,6 @@ static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
         cmd[10] = 0x04;  /* 0x04 to enable the motor */
         cmd[11] = 0x00;
 
-        writew(CD32_PBX_MASK, AKIKO_CDPBX);
         CD32_Led(cu, TRUE);
         CD32_Cmd(cu, cmd_unpause, 1, resp, sizeof(resp));
         err = CD32_Cmd(cu, cmd, sizeof(cmd), resp, sizeof(resp));
@@ -865,39 +901,42 @@ static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
          * drive. Complete its retained request as well, otherwise its caller
          * waits forever for an end-of-play packet that can no longer arrive. */
         CD32_CompleteSupersededPlay(cu);
+        /* As for CD_READXL, discard the previous command's final DMA
+         * completion only after the new command has taken over. */
+        writew(CD32_PBX_MASK, AKIKO_CDPBX);
         writel(readl(AKIKO_CDFLAG) | AKIKO_CDFLAG_ENABLE, AKIKO_CDFLAG);
+    } else {
+        reused = TRUE;
     }
 
     do {
         pending = CD32_PBX_MASK & ~readw(AKIKO_CDPBX);
         if (pending == 0) {
-            CD32_IntEnable(cu, AKIKO_CDINT_PBX);
-            cd32TimeoutStart(cu, CD32_CMD_TIMEOUT_MS);
-            Wait(SIGF_SINGLE);
-            cd32TimeoutEnd(cu);
-            CD32_IntDisable(cu, AKIKO_CDINT_PBX);
-            pending = CD32_PBX_MASK & ~readw(AKIKO_CDPBX);
+            pending = CD32_WaitForSector(cu);
             if (pending == 0) {
                 err = CDERR_NotSpecified;
-                goto failed;
+                goto lost_sector;
             }
         }
 
         consumed = 0;
-        while (pending != 0 && sectors > 0) {
+        while (pending != 0 && sectors > 0 && cu->cu_ReadNext < cu->cu_ReadEnd) {
             UWORD mask;
 
             first = CD32_FirstSectorSlot(cu, pending);
             if (CD32_XLSectorPosition(cu->cu_Data[first].Data) !=
                 cu->cu_ReadNext) {
                 err = CDERR_SeekError;
-                goto failed;
+                goto lost_sector;
             }
             mask = (UWORD)(1U << first);
             pending &= ~mask;
             consumed |= mask;
-            copy_sector(&cu->cu_Data[first], priv);
-            sectors--;
+            if (cu->cu_ReadNext >= sect_start) {
+                copy_sector(&cu->cu_Data[first], priv);
+                sect_start++;
+                sectors--;
+            }
             cu->cu_ReadNext++;
         }
 
@@ -906,14 +945,27 @@ static LONG CD32_CmdRead(struct CD32Unit *cu, LONG sect_start, LONG sectors,
          * sectors already present in the Akiko ring. */
         if (cu->cu_ReadNext < cu->cu_ReadEnd)
             writew(consumed, AKIKO_CDPBX);
-    } while (sectors > 0);
+    } while (sectors > 0 && cu->cu_ReadNext < cu->cu_ReadEnd);
 
     if (cu->cu_ReadNext == cu->cu_ReadEnd) {
-        CD32_Led(cu, FALSE);
         cu->cu_ReadEnd = 0;
+        if (sectors > 0) {
+            sect_start = cu->cu_ReadNext;
+            goto next_command;
+        }
+        CD32_Led(cu, FALSE);
     }
     return 0;
 
+lost_sector:
+    /* A reused stream may have run past a full ring. Restart once at
+     * the first uncopied sector, never replay a callback or mask an
+     * error from a fresh command. */
+    if (reused) {
+        CD32_PauseDrive(cu);
+        cu->cu_ReadEnd = 0;
+        goto next_command;
+    }
 failed:
     CD32_PauseDrive(cu);
     CD32_Led(cu, FALSE);
@@ -1277,8 +1329,11 @@ static VOID CD32_CopyREAD(APTR frame, APTR priv)
 
 /* CDTV command numbers belong to a separate namespace. In particular
  * command 44 means play here but attenuate on cd.device. */
-#define CDTV_PLAYLSN 44
-#define CDTV_TOCLSN  48
+#define CDTV_PLAYTRACK 43
+#define CDTV_PLAYLSN   44
+#define CDTV_TOCLSN    48
+#define CDTV_STOP      53
+#define CDTV_ATTENUATE 57
 
 struct CDTVEntry {
     UBYTE reserved, control, track, last;
@@ -1330,6 +1385,8 @@ static LONG CD32_CDTVTOC(struct CD32Unit *cu, struct IOStdReq *io)
 static LONG CD32_DoIO(struct IOStdReq *io, APTR priv)
 {
     struct CD32Unit *cu = priv;
+    UWORD command = io->io_Command;
+    BOOL cdtv = io->io_Device != &cu->cu_CDBase->cb_Device;
     LONG  err = CDERR_NOCMD;
     UBYTE cmd[16], res[16];
     LONG sect_start, sect_end, origin;
@@ -1337,11 +1394,24 @@ static LONG CD32_DoIO(struct IOStdReq *io, APTR priv)
 
     D(bug("%s:%p io_Command=%d\n", __func__, io, io->io_Command));
 
-    if (io->io_Device != &cu->cu_CDBase->cb_Device) {
-        switch (io->io_Command) {
+    if (cdtv) {
+        switch (command) {
         case CMD_READ:
             /* CDTV uses the native byte offsets and lengths for data reads. */
             break;
+        case CDTV_PLAYTRACK:
+            command = CD_PLAYTRACK;
+            break;
+        case CDTV_ATTENUATE:
+            command = CD_ATTENUATE;
+            break;
+        case CDTV_STOP:
+            /* The unit services the aborted request after this command,
+             * issuing one drive stop and replying to the original caller. */
+            if (cu->cu_PlayRequest)
+                cu->cu_PlayRequest->io_Flags |= IOF_ABORT;
+            io->io_Actual = 0;
+            return 0;
         case CDTV_TOCLSN:
             return CD32_CDTVTOC(cu, io);
         case CDTV_PLAYLSN:
@@ -1357,12 +1427,12 @@ static LONG CD32_DoIO(struct IOStdReq *io, APTR priv)
     /* Cached media queries leave the data stream running. Retain its range
      * so the next seek pauses it before releasing the sector DMA slots.
      * Actual media-change responses invalidate the range themselves. */
-    if (io->io_Command != CD_READ && io->io_Command != CD_INFO &&
-        io->io_Command != CD_CHANGENUM && io->io_Command != CD_CHANGESTATE &&
-        io->io_Command != CD_ADDFRAMEINT && io->io_Command != CD_REMFRAMEINT)
+    if (command != CD_READ && command != CD_INFO &&
+        command != CD_CHANGENUM && command != CD_CHANGESTATE &&
+        command != CD_ADDFRAMEINT && command != CD_REMFRAMEINT)
         cu->cu_ReadEnd = 0;
 
-    switch (io->io_Command) {
+    switch (command) {
     case CD_ADDFRAMEINT:
         {
             struct CD32FrameInt *frame;
@@ -1626,6 +1696,12 @@ static LONG CD32_DoIO(struct IOStdReq *io, APTR priv)
             UWORD track = (UWORD)io->io_Offset;
             UWORD count = (UWORD)io->io_Length;
 
+            /* Defender of the Crown II sends CDTV_PLAYTRACK for track 3
+             * with io_Length zero. Treat this CDTV request as one track;
+             * CD_PLAYTRACK on cd.device still rejects a zero count. */
+            if (cdtv && !count)
+                count = 1;
+
             if (count == 0) {
                 err = CDERR_BADLENGTH;
             } else if (track <= cu->cu_CDTOC[0].Summary.LastTrack) {
@@ -1639,6 +1715,10 @@ static LONG CD32_DoIO(struct IOStdReq *io, APTR priv)
                 } else {
                     end = bcdmsf2sec(&cu->cu_CDTOC[last].Entry.Position.MSF);
                 }
+                /* CDTV specifies the final frame of the requested
+                 * track, one frame before the following TOC entry. */
+                if (cdtv && end > start)
+                    end--;
                 err = end > start ?
                     CD32_StartPlay(cu, io, start, end - start) :
                     CDERR_BADLENGTH;

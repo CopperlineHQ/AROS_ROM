@@ -9,6 +9,16 @@
 #include "intuition_intern.h"
 
 /* Targets may replace these defaults through build_archspecific. */
+UWORD int_MouseScaleX(const struct Screen *screen)
+{
+    return 1;
+}
+
+UWORD int_MouseScaleY(const struct Screen *screen)
+{
+    return 1;
+}
+
 void AddScreenViewPort(struct Screen *screen, struct IntuitionBase *IntuitionBase)
 {
 }

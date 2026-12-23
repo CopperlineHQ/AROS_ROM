@@ -4,6 +4,11 @@ CD32 read-ahead regression
 Build with test-devices-cd-readahead or test-devices-cd-readahead-quick.
 The native Amiga CD component test group selects this test.
 
+A timed sequence first primes read-ahead, then reads 76 adjacent sectors in
+four 19-sector batches. Short delays let the drive fill slots between reads.
+The data must match the generated disc and the timed reads, including the
+delays, must take less than one second at double speed.
+
 Generate a disposable data disc on the host:
 
     python3 make_disc.py /tmp/cd-readahead.iso
@@ -26,4 +31,10 @@ Each generated data sector contains its sector number and inverse, followed
 by a predictable byte pattern. No commercial game or ROM is required to
 construct the disc. An unrelated disc will fail the data checks.
 
-Expect 80 reads, 0 failures and exit status 0.
+Expect a CD SEQUENTIAL timing line followed by the summary for the 80
+alternating reads, zero failures and exit status 0.
+
+The CD STRIDED check reads two sectors at a time with twelve sectors
+between requests. Verify seven ranges across DMA ring boundaries in
+under 1.5 seconds at double speed. Incorrect data and excessive seeks
+both count as failures.

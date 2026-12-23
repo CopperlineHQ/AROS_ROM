@@ -10,6 +10,11 @@ static inline ULONG AlternateSourceMode(ULONG mode)
     return INVALID_ID;
 }
 
+static inline BOOL UsePlanarSprite(ULONG width, ULONG height, ULONG depth)
+{
+    return FALSE;
+}
+
 static inline BOOL DeferSoftwareDisplay(struct GfxBase *GfxBase)
 {
     return FALSE;

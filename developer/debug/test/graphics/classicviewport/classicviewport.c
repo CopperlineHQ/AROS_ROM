@@ -5,7 +5,10 @@
     dimensions and plane addresses change. Native copper checks verify
     the display layout, rather than just the caller's modified structure.
 */
+#include <aros/asmcall.h>
 #include <aros/debug.h>
+#include <exec/interrupts.h>
+#include <hardware/intbits.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <proto/intuition.h>
@@ -61,6 +64,51 @@ static void rebuild(struct Screen *screen, struct BitMap *bitmap)
               (((ULONG)hi << 16) | lo) == (ULONG)bitmap->Planes[0],
               "copper uses current plane address");
     }
+}
+
+struct PaletteUpdate {
+    struct ViewPort *vp;
+    UWORD colors[32];
+    volatile BOOL done;
+};
+
+static AROS_INTH1(update_palette, struct PaletteUpdate *, update)
+{
+    AROS_INTFUNC_INIT
+
+    if (!update->done)
+    {
+        LoadRGB4(update->vp, update->colors, 32);
+        update->done = TRUE;
+    }
+    return 0;
+
+    AROS_INTFUNC_EXIT
+}
+
+static void interrupt_palette(struct ViewPort *vp)
+{
+    struct PaletteUpdate update = { .vp = vp };
+    struct Interrupt irq = {0};
+    ULONG rgb[3];
+
+    update.colors[1] = 0x123;
+    update.colors[31] = 0xc5a;
+    irq.is_Code = (APTR)update_palette;
+    irq.is_Data = &update;
+    irq.is_Node.ln_Type = NT_INTERRUPT;
+    irq.is_Node.ln_Name = "RGB4 VBlank test";
+    AddIntServer(INTB_VERTB, &irq);
+    for (int i = 0; i < 5 && !update.done; ++i)
+        WaitTOF();
+    RemIntServer(INTB_VERTB, &irq);
+    WaitTOF();
+    WaitTOF();
+    GetRGB32(vp->ColorMap, 31, 1, rgb);
+    check(update.done && rgb[0] == 0xcccccccc && rgb[1] == 0x55555555 &&
+          rgb[2] == 0xaaaaaaaa, "VBlank writes both nibbles of the last pen");
+    check(coppermove(vp, 0x182) == 0x123 && coppermove(vp, 0x1be) == 0xc5a,
+          "VBlank publishes the packed palette to the display");
 }
 
 static void lazy_user_copper(struct Screen *screen)
@@ -219,6 +267,21 @@ int main(void)
     check(screen->RastPort.BitMap == display,
           "raw custom drawing uses the embedded bitmap header");
     rebuild(screen, display);
+    /* A classic program can switch to half-bright on an existing
+     * six-plane viewport without replacing the screen's display ID. */
+    LONG con2 = coppermove(&screen->ViewPort, 0x104);
+    if (con2 >= 0 && (con2 & 0x0200))
+    {
+        screen->ViewPort.Modes |= EXTRA_HALFBRITE;
+        rebuild(screen, display);
+        con2 = coppermove(&screen->ViewPort, 0x104);
+        check(con2 >= 0 && !(con2 & 0x0200), "enable half-bright for pens 32-63");
+        screen->ViewPort.Modes &= ~EXTRA_HALFBRITE;
+        rebuild(screen, display);
+        con2 = coppermove(&screen->ViewPort, 0x104);
+        check(con2 >= 0 && (con2 & 0x0200), "restore independent AGA pens");
+    }
+    interrupt_palette(&screen->ViewPort);
     lazy_user_copper(screen);
 
     /* Legacy drawing code may replace plane pointers through RastPort.

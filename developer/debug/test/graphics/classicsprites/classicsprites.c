@@ -109,6 +109,151 @@ static void check_sprite_crop(void)
     }
 }
 
+static void check_planar_sprite(struct Screen *screen)
+{
+    struct ViewPort *vp = &screen->ViewPort;
+    static UBYTE planes[2][32][40];
+    struct BitMap source = {0};
+    struct RastPort rp;
+    struct ExtSprite *sprite;
+    struct TagItem tags[] = {
+        {SPRITEA_Width, 32}, {SPRITEA_OutputHeight, 32}, {TAG_DONE, 0}
+    };
+    ULONG i, start, fields, available, used;
+
+    /* The Final Gate converts a 32 x 32 region of a 320-pixel bitmap
+     * on every loading counter update. Time a batch to average out the
+     * phase of the first vertical blank on a stock CD32. */
+    InitBitMap(&source, 2, 320, 32);
+    source.Planes[0] = &planes[0][0][0];
+    source.Planes[1] = &planes[1][0][0];
+    for (i = 0; i < 32; ++i)
+    {
+        planes[0][i][0] = 0x80;
+        planes[0][i][1] = 0x01;
+        planes[1][i][1] = 0x01;
+        planes[1][i][2] = 0x80;
+        planes[1][i][3] = i & 1 ? 0x01 : 0;
+    }
+    InitRastPort(&rp);
+    available = AvailMem(MEMF_CHIP);
+    start = GfxBase->VBCounter;
+    for (i = 0; i < 4; ++i)
+    {
+        sprite = AllocSpriteDataA(&source, tags);
+        check(sprite != NULL, "allocate 32-pixel planar sprite");
+        if (!sprite)
+            return;
+        if (i != 3)
+            FreeSpriteData(sprite);
+    }
+    fields = GfxBase->VBCounter - start;
+    used = available - AvailMem(MEMF_CHIP);
+    bug("CLASSIC SPRITES: one 32 x 32 sprite uses %lu Chip bytes\n", (unsigned long)used);
+    check(used <= 512, "two-plane sprite fits in 512 bytes including its descriptors");
+    bug("CLASSIC SPRITES: fields for four planar conversions = %lu\n", (unsigned long)fields);
+    check(fields <= 12, "four planar conversions within twelve video fields");
+    planes[0][0][0] = 0;
+    rp.BitMap = sprite->es_BitMap;
+    check(sprite->es_wordwidth == 2 && sprite->es_SimpleSprite.height == 32 &&
+          ReadPixel(&rp, 0, 0) == 1 && ReadPixel(&rp, 15, 0) == 3 &&
+          ReadPixel(&rp, 16, 0) == 2 && ReadPixel(&rp, 31, 30) == 0 &&
+          ReadPixel(&rp, 31, 31) == 2, "planar pens across words and padded rows");
+    if (SetChipRev(SETCHIPREV_AA) & GFXF_AA_LISA)
+    {
+        UWORD *data;
+        start = GfxBase->VBCounter;
+        for (i = 0; i < 4; ++i)
+            check(ChangeExtSpriteA(vp, sprite, sprite, NULL) != 0, "install planar shape");
+        fields = GfxBase->VBCounter - start;
+        bug("CLASSIC SPRITES: fields for four shape changes = %lu\n", (unsigned long)fields);
+        check(fields <= 8, "four planar shape changes within eight video fields");
+        MoveSprite(vp, &sprite->es_SimpleSprite, 64, 12);
+        WaitTOF();
+        data = dmastream(0);
+        check(data && data[4] == 0x8001 && data[5] == 0 &&
+              data[6] == 1 && data[7] == 0x8000 && data[11] == 0x8001,
+              "AGA 32-pixel fetch has four words per sprite row");
+
+        {
+            struct TagItem channel[] = {{GSTAG_SPRITE_NUM, 4}, {TAG_DONE, 0}};
+            WORD slot = GetExtSpriteA(sprite, channel);
+
+            check(slot == 4, "reserve numbered extended sprite");
+            if (slot == 4)
+            {
+                UWORD *cursor = dmastream(0);
+                check(ChangeExtSpriteA(vp, sprite, sprite, NULL) != 0,
+                      "install numbered sprite");
+                MoveSprite(vp, &sprite->es_SimpleSprite, 64, 12);
+                WaitTOF();
+                data = dmastream(4);
+                check(data && data != cursor && dmastream(0) == cursor &&
+                      data[4] == 0x8001 && data[7] == 0x8000,
+                      "shape published on channel four independently of cursor");
+                if (data)
+                {
+                    UWORD pos = data[0];
+                    MoveSprite(vp, &sprite->es_SimpleSprite, 80, 14);
+                    WaitTOF();
+                    check(data[0] == pos + 0x208, "move numbered sprite on its own channel");
+                    pos = data[0];
+                    check(ChangeExtSpriteA(vp, sprite, sprite, NULL) != 0,
+                          "replace numbered shape");
+                    WaitTOF();
+                    check(data[0] == pos, "shape change preserves numbered sprite position");
+                }
+                /* SetPointer must not shrink channel 4, and replacing
+                 * channel 4 must not change the DMA stride under channel 0. */
+                struct Window *win = OpenWindowTags(NULL, WA_CustomScreen, (IPTR)screen,
+                    WA_Borderless, TRUE, WA_Activate, TRUE, WA_Width, 100,
+                    WA_Height, 50, TAG_DONE);
+                UWORD *small = AllocMem(12 * sizeof(UWORD), MEMF_CHIP | MEMF_CLEAR);
+                check(win && small, "mixed-width pointer setup");
+                if (win && small) {
+                    small[2] = 0x1234;
+                    small[3] = 0x5678;
+                    small[4] = 0x4321;
+                    SetPointer(win, small, 4, 16, 0, 0);
+                    WaitTOF();
+                    check(((UWORD *)GfxBase->copinit)[15] == 4,
+                          "narrow pointer keeps the wide sprite fetch");
+                    check(ChangeExtSpriteA(vp, sprite, sprite, NULL), "reinstall wide sprite");
+                    WaitTOF();
+                    cursor = dmastream(0);
+                    data = dmastream(4);
+                    check(cursor && cursor[4] == 0x1234 && !cursor[5] &&
+                          cursor[6] == 0x5678 && !cursor[7] && cursor[8] == 0x4321 &&
+                          data && data[4] == 0x8001 && data[7] == 0x8000,
+                          "pointer and numbered sprite share padded DMA rows");
+                    ClearPointer(win);
+                    WaitTOF();
+                }
+                FreeSprite(slot);
+                if (win) CloseWindow(win);
+                if (small) FreeMem(small, 12 * sizeof(UWORD));
+            }
+        }
+    }
+    FreeSpriteData(sprite);
+
+    planes[0][0][0] = 0x80;
+    InitBitMap(&source, 8, 16, 32);
+    source.Planes[0] = NULL;
+    source.Planes[1] = (PLANEPTR)-1;
+    source.Planes[7] = &planes[0][0][0];
+    sprite = AllocSpriteDataA(&source, tags);
+    check(sprite != NULL, "allocate narrow planar sprite");
+    if (sprite)
+    {
+        rp.BitMap = sprite->es_BitMap;
+        check(ReadPixel(&rp, 0, 0) == 130 && ReadPixel(&rp, 1, 0) == 2 &&
+              ReadPixel(&rp, 15, 0) == 130 && ReadPixel(&rp, 16, 0) == 0 &&
+              ReadPixel(&rp, 31, 0) == 0, "constant planes and transparent right padding");
+        FreeSpriteData(sprite);
+    }
+}
+
 static void position(struct ViewPort *vp, struct SimpleSprite *s)
 {
     struct View *view = GfxBase->ActiView;
@@ -186,6 +331,7 @@ int main(void)
         check(FALSE, "open sprite screen");
         goto end;
     }
+    check_planar_sprite(screen);
     SetRGB4(&screen->ViewPort, 0, 0, 0, 0);
     SetRGB4(&screen->ViewPort, 21, 15, 0, 0);
     SetRGB4(&screen->ViewPort, 22, 0, 15, 0);

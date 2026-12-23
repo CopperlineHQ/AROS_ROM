@@ -24,6 +24,84 @@ static UBYTE expected(ULONG sector, ULONG offset)
     return sector * 17 + offset;
 }
 
+/* A request can begin inside the prefetched window and end beyond it.
+ * A backwards seek for each such request stalls a double-speed stream. */
+static BOOL sequential_reads(struct IOStdReq *io)
+{
+    struct DateStamp start, end;
+    const ULONG first = 256, blocks = 4;
+    ULONG i;
+    LONG ticks;
+    UBYTE *data = AllocMem(blocks * LONG_READ_SIZE, MEMF_CHIP);
+    BOOL ok = FALSE;
+
+    if (!data)
+        return FALSE;
+    io->io_Command = CD_READ;
+    io->io_Data = data;
+    io->io_Offset = (first - 2) * SECTOR_SIZE;
+    io->io_Length = 2 * SECTOR_SIZE;
+    if (DoIO((struct IORequest *)io) || io->io_Actual != io->io_Length)
+        goto done;
+    Delay(5);
+    DateStamp(&start);
+    for (i = 0; i < blocks; ++i)
+    {
+        /* Leave time for the drive to prefetch while the client works. */
+        if (i)
+            Delay(2);
+        io->io_Offset = first * SECTOR_SIZE + i * LONG_READ_SIZE;
+        io->io_Data = data + i * LONG_READ_SIZE;
+        io->io_Length = LONG_READ_SIZE;
+        if (DoIO((struct IORequest *)io) || io->io_Actual != LONG_READ_SIZE)
+            goto done;
+    }
+    DateStamp(&end);
+    ticks = ((end.ds_Days - start.ds_Days) * 1440 + end.ds_Minute - start.ds_Minute)
+        * 60 * TICKS_PER_SECOND + end.ds_Tick - start.ds_Tick;
+    bug("CD SEQUENTIAL: 76 sectors in %ld ticks at %ld Hz\n", ticks, (LONG)TICKS_PER_SECOND);
+    for (i = 0; i < blocks * LONG_READ_SIZE; ++i)
+        if (data[i] != expected(first + i / SECTOR_SIZE, i % SECTOR_SIZE))
+        {
+            bug("CD SEQUENTIAL FAIL: byte %lu\n", i);
+            goto done;
+        }
+    ok = ticks >= 0 && ticks < TICKS_PER_SECOND;
+done:
+    FreeMem(data, blocks * LONG_READ_SIZE);
+    return ok;
+}
+
+/* Alternating small files can leave a short gap to the next range.
+ * Check every returned byte, including when a gap crosses a DMA ring. */
+static BOOL strided_reads(struct IOStdReq *io, UBYTE *data)
+{
+    struct DateStamp start, end;
+    LONG ticks;
+
+    io->io_Command = CD_READ;
+    io->io_Data = data;
+    io->io_Length = 2 * SECTOR_SIZE;
+    io->io_Offset = 400 * SECTOR_SIZE;
+    if (DoIO((struct IORequest *)io))
+        return FALSE;
+    DateStamp(&start);
+    for (ULONG sector = 414; sector <= 498; sector += 14)
+    {
+        io->io_Offset = sector * SECTOR_SIZE;
+        if (DoIO((struct IORequest *)io) || io->io_Actual != io->io_Length)
+            return FALSE;
+        for (ULONG i = 0; i < io->io_Length; ++i)
+            if (data[i] != expected(sector + i / SECTOR_SIZE, i % SECTOR_SIZE))
+                return FALSE;
+    }
+    DateStamp(&end);
+    ticks = ((end.ds_Days - start.ds_Days) * 1440 + end.ds_Minute - start.ds_Minute)
+        * 60 * TICKS_PER_SECOND + end.ds_Tick - start.ds_Tick;
+    bug("CD STRIDED: seven reads in %ld ticks at %ld Hz\n", ticks, (LONG)TICKS_PER_SECOND);
+    return ticks >= 0 && ticks < TICKS_PER_SECOND * 3 / 2;
+}
+
 int main(void)
 {
     static const ULONG sectors[] = { 64, 512, 128, 544, 96, 576, 160, 608 };
@@ -55,6 +133,18 @@ int main(void)
     {
         failures++;
         goto end;
+    }
+
+    if (!sequential_reads(io))
+    {
+        bug("CD SEQUENTIAL FAIL: expected 76 consecutive sectors in under one second\n");
+        failures++;
+    }
+
+    if (!strided_reads(io, buffer))
+    {
+        bug("CD STRIDED FAIL: incorrect data or excessive seek time\n");
+        failures++;
     }
 
     /* Keep the four short-read rounds, then cross multiple DMA ring

@@ -19,3 +19,8 @@ Other cases cover failed/partial recovery, preserving DMA requirements,
 no-expunge allocations, metadata traffic, active I/O, concurrent reclamation
 during an allocator wait, and repeated memory pressure. Pass an original cdrom.c using --source and --expect-failure to
 check that the original implementation fails the observable cache cases.
+
+The ISO stream checks exercise Iso_Read_From_File with two consecutive
+150,480-byte reads and a partial final read. They verify the returned bytes,
+guards, file position, drive request count, transfer limit, unaligned fallback,
+error handling and operation after reclaiming the cache.
