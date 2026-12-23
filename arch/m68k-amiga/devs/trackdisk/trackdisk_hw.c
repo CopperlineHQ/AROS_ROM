@@ -272,34 +272,27 @@ static inline UWORD td_dma_length(struct TDU *tdu, struct TrackDiskBase *tdb)
 
 void td_release_scratch(struct TrackDiskBase *tdb)
 {
-    /* Reserve the workspace for a write as soon as the request is accepted.
-     * A later flush must be able to encode the dirty track even under pressure. */
-    if (tdb->td_tcSlotSize == TD_TRACKCACHE_DISABLED && !tdb->td_dirty)
+    /* The full workspace stays allocated. A short read window only stands in
+     * for one that did not fit, so give it back and try again next time. */
+    if (tdb->td_DMABytes < DISK_BUFFERSIZE)
         td_free_dma(tdb);
 }
 
-static APTR td_alloc_databuffer(struct TrackDiskBase *tdb, ULONG size)
+static APTR td_alloc_databuffer(ULONG size)
 {
-    APTR buffer = NULL;
-
-    /* Without a read cache the blitter decodes into this buffer. */
-    if (tdb->td_tcSlotSize == TD_TRACKCACHE_DISABLED && tdb->td_GfxBase)
-        buffer = AllocMem(size, MEMF_CHIP);
-    /* Otherwise only the CPU uses it. Keep it at the top of RAM with the
-     * task stacks, clear of the Chip RAM that Kickstart leaves free. */
-    if (!buffer)
-        buffer = AllocMem(size, MEMF_ANY | MEMF_REVERSE);
-    return buffer;
+    /* Keep it at the top of RAM with the task stacks, clear of the Chip RAM
+     * that Kickstart leaves free. */
+    return AllocMem(size, MEMF_ANY | MEMF_REVERSE);
 }
 
-/* A machine that keeps the track workspace takes it when the device
- * starts, as Kickstart does. The DMA buffer then sits with the other
- * boot-time allocations whether or not a disk is in a drive at boot. */
+/* Take the track workspace when the device starts, as Kickstart does. The
+ * DMA buffer then sits with the other boot-time allocations whether or not
+ * a disk is in a drive at boot. */
 void td_reserve_buffers(struct TrackDiskBase *tdb)
 {
     td_ensure_dma(tdb, FALSE);
     if (!tdb->td_DataBuffer)
-        tdb->td_DataBuffer = td_alloc_databuffer(tdb, (tdb->td_supportHD ? 22 : 11) * 512);
+        tdb->td_DataBuffer = td_alloc_databuffer((tdb->td_supportHD ? 22 : 11) * 512);
 }
 
 static UBYTE checkbuffer(struct TDU *tdu, struct TrackDiskBase *tdb)
@@ -322,7 +315,7 @@ static UBYTE checkbuffer(struct TDU *tdu, struct TrackDiskBase *tdb)
     }
     if (!tdb->td_DataBuffer)
     {
-        tdb->td_DataBuffer = td_alloc_databuffer(tdb, (tdb->td_supportHD ? 22 : 11) * 512);
+        tdb->td_DataBuffer = td_alloc_databuffer((tdb->td_supportHD ? 22 : 11) * 512);
     }
     return tdb->td_DataBuffer ? 0 : TDERR_NoMem;
 }
