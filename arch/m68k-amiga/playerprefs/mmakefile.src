@@ -1,0 +1,16 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+
+# Native CDTV library tests exercise both ROM interfaces on a CD32.
+#MM- test-amiga-m68k : test-libraries-cdtv
+#MM- test-amiga-m68k-quick : test-libraries-cdtv-quick
+#MM- test-libraries-cdtv : test-libraries-cdtv-abi
+#MM- test-libraries-cdtv-quick : test-libraries-cdtv-abi-quick
+
+OPTIMIZATION_CFLAGS := $(ROM_OPTIMIZATION_CFLAGS)
+
+%build_module mmake=kernel-amiga-m68k-playerprefs \
+    modname=playerprefs modtype=library files=playerprefs
+
+%common

@@ -69,6 +69,7 @@ VOID AmigaVideo_ScrollPlanes(struct amigavideo_staticdata *, struct amigabm_data
 BOOL PrepareClassicCursor(struct amigavideo_staticdata *, const UWORD *, WORD, WORD, WORD, BOOL);
 VOID setspritevisible(struct amigavideo_staticdata *, BOOL);
 
+void setcolors4(struct amigavideo_staticdata *, struct amigabm_data *, const UWORD *, ULONG);
 BOOL setcolors(struct amigavideo_staticdata *, struct amigabm_data *, struct pHidd_BitMap_SetColors *);
 VOID setscroll(struct amigavideo_staticdata *, struct amigabm_data*);
 

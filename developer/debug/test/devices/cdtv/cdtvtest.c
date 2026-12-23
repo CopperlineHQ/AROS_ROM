@@ -11,6 +11,9 @@
 #include <proto/dos.h>
 #include <proto/exec.h>
 
+#define CDTV_PLAYTRACK 43
+#define CDTV_STOP 53
+#define CDTV_ATTENUATE 57
 #define CDTV_PLAYLSN 44
 #define CDTV_TOCLSN  48
 #define REQUEST(io) ((struct IORequest *)(io))
@@ -99,6 +102,28 @@ static void exercise(struct IOStdReq *tv, struct IOStdReq *cd)
     check(!command(cd, CD_PAUSE, 0, 0, NULL), "unpause drive");
     check(command(tv, CDTV_PLAYLSN, start, 0, NULL) == CDERR_BADLENGTH,
           "reject empty play interval");
+    check(!command(tv, CDTV_ATTENUATE, 0x7fff, 0, NULL) &&
+          tv->io_Actual == 0x7fff, "CDTV volume");
+    check(command(cd, CD_PLAYTRACK, 2, 0, NULL) == CDERR_BADLENGTH,
+          "native play still requires a count");
+    struct IOStdReq stop = *tv;
+    tv->io_Command = CDTV_PLAYTRACK;
+    tv->io_Offset = 2;
+    tv->io_Length = 0;
+    SendIO(REQUEST(tv));
+    Delay(8);
+    check(!CheckIO(REQUEST(tv)) &&
+          !command(cd, CD_INFO, 0, sizeof(info), &info) &&
+          (info.Status & CDSTSF_PLAYING), "CDTV zero count plays one track");
+    check(!command(&stop, CDTV_STOP, 0, 0, NULL) && !stop.io_Actual,
+          "stop via second request");
+    Delay(3);
+    check(CheckIO(REQUEST(tv)) != NULL, "stop replies to play");
+    if (!CheckIO(REQUEST(tv)))
+        AbortIO(REQUEST(tv));
+    check(WaitIO(REQUEST(tv)) == CDERR_ABORTED && tv->io_Command == CDTV_PLAYTRACK &&
+          !tv->io_Length && !GetMsg(tv->io_Message.mn_ReplyPort),
+          "single aborted reply preserves CDTV command and length");
     tv->io_Command = CDTV_PLAYLSN;
     tv->io_Offset = start;
     tv->io_Length = 300;
