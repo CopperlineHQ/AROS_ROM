@@ -109,8 +109,9 @@ static void check_sprite_crop(void)
     }
 }
 
-static void check_planar_sprite(struct ViewPort *vp)
+static void check_planar_sprite(struct Screen *screen)
 {
+    struct ViewPort *vp = &screen->ViewPort;
     static UBYTE planes[2][32][40];
     struct BitMap source = {0};
     struct RastPort rp;
@@ -202,7 +203,35 @@ static void check_planar_sprite(struct ViewPort *vp)
                     WaitTOF();
                     check(data[0] == pos, "shape change preserves numbered sprite position");
                 }
+                /* SetPointer must not shrink channel 4, and replacing
+                 * channel 4 must not change the DMA stride under channel 0. */
+                struct Window *win = OpenWindowTags(NULL, WA_CustomScreen, (IPTR)screen,
+                    WA_Borderless, TRUE, WA_Activate, TRUE, WA_Width, 100,
+                    WA_Height, 50, TAG_DONE);
+                UWORD *small = AllocMem(12 * sizeof(UWORD), MEMF_CHIP | MEMF_CLEAR);
+                check(win && small, "mixed-width pointer setup");
+                if (win && small) {
+                    small[2] = 0x1234;
+                    small[3] = 0x5678;
+                    small[4] = 0x4321;
+                    SetPointer(win, small, 4, 16, 0, 0);
+                    WaitTOF();
+                    check(((UWORD *)GfxBase->copinit)[15] == 4,
+                          "narrow pointer keeps the wide sprite fetch");
+                    check(ChangeExtSpriteA(vp, sprite, sprite, NULL), "reinstall wide sprite");
+                    WaitTOF();
+                    cursor = dmastream(0);
+                    data = dmastream(4);
+                    check(cursor && cursor[4] == 0x1234 && !cursor[5] &&
+                          cursor[6] == 0x5678 && !cursor[7] && cursor[8] == 0x4321 &&
+                          data && data[4] == 0x8001 && data[7] == 0x8000,
+                          "pointer and numbered sprite share padded DMA rows");
+                    ClearPointer(win);
+                    WaitTOF();
+                }
                 FreeSprite(slot);
+                if (win) CloseWindow(win);
+                if (small) FreeMem(small, 12 * sizeof(UWORD));
             }
         }
     }
@@ -302,7 +331,7 @@ int main(void)
         check(FALSE, "open sprite screen");
         goto end;
     }
-    check_planar_sprite(&screen->ViewPort);
+    check_planar_sprite(screen);
     SetRGB4(&screen->ViewPort, 0, 0, 0, 0);
     SetRGB4(&screen->ViewPort, 21, 15, 0, 0);
     SetRGB4(&screen->ViewPort, 22, 0, 15, 0);

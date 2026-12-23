@@ -412,7 +412,6 @@ BOOL AmigaVideoDisplay__Hidd_Display__SetCursorShape(OOP_Class *cl, OOP_Object *
     if (width > maxw || height > maxh)
         return FALSE;
 
-    csd->classic_cursor_data = NULL;
     OOP_GetAttr(o, aHidd_Display_GfxHidd, (IPTR *)&gfx);
     if (!setsprite(csd->amigagfxclass, gfx, width, height, msg))
         return FALSE;
@@ -450,11 +449,11 @@ BOOL AmigaVideoCl__Hidd_AmigaGfx__SetClassicCursorData(OOP_Class *cl, OOP_Object
     if (!msg->data || msg->height <= 0 || msg->height > 128 ||
         !(TypeOfMem(msg->data) & MEMF_CHIP))
         return FALSE;
-    csd->classic_cursor_data = msg->data;
+    if (!PrepareClassicCursor(csd, msg->data, msg->height, msg->xoffset, msg->yoffset, TRUE))
+        return FALSE;
     csd->classic_cursor_height = msg->height;
     csd->classic_cursor_xoffset = msg->xoffset;
     csd->classic_cursor_yoffset = msg->yoffset;
-    csd->fmode_spr = 0;
     setspritevisible(csd, csd->cursorvisible);
     return TRUE;
 }
@@ -503,14 +502,9 @@ BOOL AmigaVideoCl__Hidd_AmigaGfx__SetClassicCursorImage(OOP_Class *cl, OOP_Objec
     struct amigavideo_staticdata *csd = CSD(cl);
 
     if (!msg->pixels || msg->height <= 0 || msg->height > 32 ||
-        !PrepareCursorBuffer(csd, 16, msg->height, 2, msg->xoffset, msg->yoffset))
+        !PrepareClassicCursor(csd, msg->pixels, msg->height, msg->xoffset, msg->yoffset, FALSE))
         return FALSE;
 
-    /* The driver owns the DMA buffer. The pointer object's source can go
-     * away as soon as Intuition successfully installs another shape. */
-    memcpy(csd->sprite + 2, msg->pixels, msg->height * 2 * sizeof(UWORD));
-    csd->classic_cursor_data = NULL;
-    csd->fmode_spr = 0;
     movesprite(csd, csd->spritex, csd->spritey, -1);
     setspritevisible(csd, csd->cursorvisible);
     return TRUE;

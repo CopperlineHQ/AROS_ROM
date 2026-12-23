@@ -54,7 +54,8 @@ struct amigabm_data
     struct BitMap               *pbm;
     struct BitMap               *displayed_pbm;
     LONG                        plane_offset;
-    const struct Screen         *legacy_screen; /* Validated for this viewport by ScrollVPort. */
+    struct BitMap               *frame_header;
+    BOOL                        track_planes; /* ScrollVPort has flipped the displayed planes. */
     WORD                        width;
     WORD                        height;
     WORD                        viewportheight;

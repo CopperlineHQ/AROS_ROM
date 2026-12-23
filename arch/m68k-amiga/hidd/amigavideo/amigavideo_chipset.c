@@ -17,7 +17,6 @@
 #include <graphics/modeid.h>
 #include <graphics/sprite.h>
 #include <intuition/intuitionbase.h>
-#include <intuition/screens.h>
 
 #include "amigavideo_hidd.h"
 #include "amigavideo_bitmap.h"
@@ -399,66 +398,95 @@ static VOID setcopperplanes(const struct BitMap *source, struct amigabm_data *bm
 
 static BOOL copperchangedanger(struct amigabm_data *bm);
 
-/* Classic players flip frames by changing Screen.BitMap.Planes and
- * calling ScrollVPort without moving the screen. The managed bitmap
- * still owns its original planes. Only change the live display pointers. */
+/* ScrollVPort publishes the display header, even when the caller
+ * changes the planes of the same BitMap in place. Compare with the
+ * actual DMA addresses, not another alias of the modified header. */
+static BOOL planesChanged(const struct amigabm_data *bm, const struct BitMap *image)
+{
+    const UWORD *cop = bm->copld.copper2_bpl;
+    for (UWORD i = 0; i < bm->depth; ++i, cop += 4) {
+        ULONG displayed = ((ULONG)cop[1] << 16) | cop[3];
+        if (displayed != (ULONG)image->Planes[bm->bploffsets[i]] + bm->plane_offset)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/* The Final Gate replaces a complete 8-plane frame in the embedded
+ * header of a narrow, non-doubled screen. Its RasInfo stays on the
+ * driver's original planes. Never interpret a partial edit or a plane
+ * swap in the obsolete snapshot as a frame, or override RasInfo edits. */
+static struct BitMap *embeddedFrame(struct amigabm_data *bm, struct BitMap *image)
+{
+    struct IntuitionBase *ibase;
+    struct Screen *screen;
+    struct BitMap *frame;
+    ULONG stride = (ULONG)bm->bytesperrow * bm->height;
+
+    if (!IS_HIDD_BM(image) || bm->depth != 8 || bm->width != 160 ||
+        bm->height != 100 || (bm->modeid & LORESSDBL_KEY) || !bm->pbm)
+        return NULL;
+    ibase = (struct IntuitionBase *)FindName(&SysBase->LibList, "intuition.library");
+    for (screen = ibase ? ibase->FirstScreen : NULL; screen; screen = screen->NextScreen)
+        if (&screen->ViewPort == bm->viewport)
+            break;
+    if (!screen || screen->RastPort.BitMap != image)
+        return NULL;
+    frame = &screen->BitMap_OBSOLETE;
+    if (frame->Depth != 8 || frame->BytesPerRow != bm->bytesperrow || frame->Rows != bm->height)
+        return NULL;
+    for (int i = 0; i < 8; ++i)
+        if (image->Planes[i] != bm->pbm->Planes[i] || frame->Planes[i] == image->Planes[i] ||
+            (IPTR)frame->Planes[i] != (IPTR)frame->Planes[0] + i * stride)
+            return NULL;
+    return frame;
+}
+
+VOID AmigaVideo_ScrollPlanes(struct amigavideo_staticdata *csd, struct amigabm_data *bm)
+{
+    struct RasInfo *ri = bm->viewport ? bm->viewport->RasInfo : NULL;
+    struct BitMap *image = ri ? ri->BitMap : NULL;
+
+    struct BitMap *frame;
+
+    if (!image || !bm->copld.copper2_bpl || bm->depth > 8 ||
+        image->Depth != bm->depth || image->BytesPerRow != bm->bytesperrow ||
+        image->Rows != bm->height)
+        return;
+    frame = embeddedFrame(bm, image);
+    if (frame)
+        image = frame;
+    if (!planesChanged(bm, image))
+        return;
+    for (UWORD i = 0; i < bm->depth; i++)
+        if (!image->Planes[i] || ((IPTR)image->Planes[i] & 1) ||
+            !(TypeOfMem(image->Planes[i]) & MEMF_CHIP))
+            return;
+
+    while (copperchangedanger(bm))
+        ;
+    Disable();
+    if (bm->palette_changed)
+        commitcopperchanges(csd, bm, FALSE);
+    setcopperplanes(image, bm, &bm->copld, bm->plane_offset, FALSE);
+    if (bm->copsd.copper2_bpl)
+        setcopperplanes(image, bm, &bm->copsd, bm->plane_offset, bm->interlace);
+    bm->track_planes = TRUE;
+    bm->frame_header = frame;
+    Enable();
+}
+
 BOOL AmigaVideoDisplay__Hidd_Display__ViewPortPositionChange(OOP_Class *cl,
     OOP_Object *o, struct pHidd_Display_ViewPortPositionChange *msg)
 {
     struct amigavideo_staticdata *csd = CSD(cl);
     struct Library *OOPBase = csd->cs_OOPBase;
-    struct amigabm_data *bm;
-    struct IntuitionBase *ibase;
-    struct Screen *screen;
 
-    if (!msg->bitMap || OOP_OCLASS(msg->bitMap) != csd->amigabmclass)
-        return FALSE;
-    bm = OOP_INST_DATA(csd->amigabmclass, msg->bitMap);
-    if (!bm->viewport || !bm->copld.copper2_bpl || !bm->pbm || bm->depth > 8)
-        return FALSE;
-
-    Forbid();
-    ibase = (struct IntuitionBase *)FindName(&SysBase->LibList, "intuition.library");
-    for (screen = ibase ? ibase->FirstScreen : NULL; screen; screen = screen->NextScreen)
-    {
-        struct BitMap *image = &screen->BitMap_OBSOLETE;
-        BOOL changed = FALSE;
-        UWORD i;
-
-        if (&screen->ViewPort != bm->viewport)
-            continue;
-        if (!screen->RastPort.BitMap || !IS_HIDD_BM(screen->RastPort.BitMap) ||
-            HIDD_BM_OBJ(screen->RastPort.BitMap) != msg->bitMap ||
-            !IS_HIDD_BM(image) || image->Depth != bm->depth ||
-            image->BytesPerRow != bm->bytesperrow || image->Rows != bm->height)
-            break;
-        for (i = 0; i < bm->depth; ++i)
-        {
-            if (image->Planes[i] == bm->pbm->Planes[i])
-                continue;
-            if (!image->Planes[i] || ((IPTR)image->Planes[i] & 1) ||
-                !(TypeOfMem(image->Planes[i]) & MEMF_CHIP))
-                break;
-            changed = TRUE;
-        }
-        if (i == bm->depth && (changed || bm->legacy_screen))
-        {
-            /* Publish a pending LoadRGB32 with this frame, before the
-             * Copper reads either half of the update. */
-            while (copperchangedanger(bm))
-                ;
-            Disable();
-            if (bm->palette_changed)
-                commitcopperchanges(csd, bm, FALSE);
-            setcopperplanes(image, bm, &bm->copld, bm->plane_offset, FALSE);
-            if (bm->interlace && bm->copsd.copper2_bpl)
-                setcopperplanes(image, bm, &bm->copsd, bm->plane_offset, TRUE);
-            bm->legacy_screen = changed ? screen : NULL;
-            Enable();
-        }
-        break;
+    if (msg->bitMap && OOP_OCLASS(msg->bitMap) == csd->amigabmclass) {
+        Forbid();
+        AmigaVideo_ScrollPlanes(csd, OOP_INST_DATA(csd->amigabmclass, msg->bitMap));
+        Permit();
     }
-    Permit();
     return FALSE;
 }
 
@@ -672,7 +700,7 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
 
     /* update the bitmaps copper plane-pointers */
     bm->plane_offset = offset;
-    bm->legacy_screen = NULL;
+    bm->track_planes = FALSE;
     setcopperplanes(bm->pbm, bm, c2d, offset, odd);
 
     xdelay <<= 2 - bm->res;
@@ -1136,26 +1164,116 @@ UBYTE av__PickPen(struct amigavideo_staticdata *csd, ULONG pixel)
     return retval;
 }
 
-/* Convert a pointer or sprite shape to hardware sprite data. cursor selects
-   the mouse pointer's state, otherwise sprite spritenum's. */
-BOOL PrepareCursorBuffer(struct amigavideo_staticdata *csd, WORD width, WORD height,
-                         UWORD fetchsize, WORD xoffset, WORD yoffset)
+/* FMODE selects one DMA stride for all channels, including the cursor.
+ * Keep logical widths separately. Prepare every replacement before changing
+ * any live pointer so allocation failure leaves the old layout usable. */
+static BOOL prepareSprite(struct amigavideo_staticdata *csd, int channel,
+                          WORD width, WORD height, WORD xoffset, WORD yoffset)
 {
-    if (width != csd->sprite_width || height != csd->sprite_height)
-    {
-        ULONG size = fetchsize * (height + 2) * 2;
-        UWORD *sprite = AllocMem(size, MEMF_CHIP | MEMF_CLEAR);
-        if (!sprite)
+    struct GfxBase *GfxBase = (APTR)csd->cs_GfxBase;
+    UWORD *replacement[8] = {0}, sizes[8];
+    UBYTE oldmode = csd->fmode_spr, mode;
+    WORD widest = width;
+    UWORD active = GfxBase->ExtSprites | 1;
+    int i;
+
+    if (channel && csd->sprite_width > widest)
+        widest = csd->sprite_width;
+    for (i = 1; i < 8; ++i)
+        if (i != channel && (active & (1 << i)) && csd->new_sprite_width[i] > widest)
+            widest = csd->new_sprite_width[i];
+    mode = widest > 32 ? 2 : widest > 16 ? 1 : 0;
+
+    for (i = 0; i < 8; ++i) {
+        WORD h = i ? csd->new_sprite_height[i] : csd->sprite_height;
+        UWORD *src = i ? csd->new_sprite[i] : csd->sprite;
+        if (i != channel && (!src || mode == oldmode))
+            continue;
+        if (mode == oldmode && h == height && src)
+            continue;
+        if (i == channel)
+            h = height;
+        sizes[i] = (h + 2) * (4 << mode);
+        replacement[i] = AllocMem(sizes[i], MEMF_CHIP | MEMF_CLEAR);
+        if (!replacement[i]) {
+            while (i--)
+                if (replacement[i])
+                    FreeMem(replacement[i], sizes[i]);
             return FALSE;
-        resetsprite(csd);
-        csd->sprite = sprite;
-        csd->spritedatasize = size;
-        csd->sprite_width = width;
-        csd->sprite_height = height;
+        }
+        if (i != channel) {
+            UWORD *dst = replacement[i];
+            UWORD step = 1 << oldmode, words = 1 << mode;
+            if (!i && csd->classic_cursor_data && !oldmode)
+                src = csd->classic_cursor_data;
+            for (int row = 0; row < 2 * (h + 1); ++row) {
+                for (int j = 0; j < step && j < words; ++j)
+                    dst[j] = src[j];
+                src += step;
+                dst += words;
+            }
+        }
     }
 
-    csd->sprite_offset_x = xoffset;
-    csd->sprite_offset_y = yoffset;
+    Disable();
+    csd->fmode_spr = mode;
+    if (channel) {
+        csd->new_sprite_width[channel] = width;
+        csd->new_sprite_height[channel] = height;
+        csd->new_sprite_offset_x[channel] = xoffset;
+        csd->new_sprite_offset_y[channel] = yoffset;
+    } else {
+        csd->sprite_width = width;
+        csd->sprite_height = height;
+        csd->sprite_offset_x = xoffset;
+        csd->sprite_offset_y = yoffset;
+        csd->classic_cursor_data = NULL;
+    }
+    for (i = 0; i < 8; ++i) {
+        if (replacement[i]) {
+            UWORD **buffer = i ? &csd->new_sprite[i] : &csd->sprite;
+            UWORD *size = i ? &csd->new_spritedatasize[i] : &csd->spritedatasize;
+            UWORD *old = *buffer, oldsize = *size;
+            *buffer = replacement[i];
+            *size = sizes[i];
+            replacement[i] = old;
+            sizes[i] = oldsize;
+            if (i)
+                new_setspritevisible(csd, csd->spritevisible[i] && (active & (1 << i)), i);
+            else
+                setspritevisible(csd, csd->cursorvisible);
+        }
+    }
+    if (mode != oldmode) {
+        struct amigabm_data *bm;
+        ForeachNode(&csd->compositedbms, bm)
+            setfmode(csd, bm);
+    }
+    Enable();
+    for (i = 0; i < 8; ++i)
+        if (replacement[i])
+            FreeMem(replacement[i], sizes[i]);
+    return TRUE;
+}
+
+BOOL PrepareClassicCursor(struct amigavideo_staticdata *csd, const UWORD *data,
+                          WORD height, WORD xoffset, WORD yoffset, BOOL direct)
+{
+    if (!prepareSprite(csd, 0, 16, height, xoffset, yoffset))
+        return FALSE;
+    if (direct)
+        csd->classic_cursor_data = (UWORD *)data;
+    if (!direct || csd->fmode_spr) {
+        UWORD stride = 1 << csd->fmode_spr;
+        UWORD *dst = csd->sprite + stride * 2;
+        if (direct)
+            data += 2;
+        for (int i = 0; i < height * 2; ++i) {
+            *dst++ = *data++;
+            for (int j = 1; j < stride; ++j)
+                *dst++ = 0;
+        }
+    }
     return TRUE;
 }
 
@@ -1195,35 +1313,15 @@ static BOOL setspriteshape(OOP_Class *cl, OOP_Object *o, WORD width, WORD height
     else if (width == 16 || width == 32 || width == 64)
         OOP_GetAttr(shape, aHidd_PlanarBM_BitMap, (IPTR *)&planar);
 
-    if (csd->aga && csd->aga_enabled && width > 16)
-        csd->fmode_spr = width <= 32 ? 1 : 2;
+    if (!csd->aga_enabled || width <= 16)
+        width = 16;
     else
-        csd->fmode_spr = 0;
-    D(bug("[AmigaVideo] %s: fmode_spr = %x\n", __func__, csd->fmode_spr));
+        width = width <= 32 ? 32 : 64;
+    if (!prepareSprite(csd, cursor ? 0 : spritenum, width, height, xoffset, yoffset))
+        return FALSE;
     fetchsize = 2 << csd->fmode_spr;
     width = 16 << csd->fmode_spr;
-
-    if (cursor)
-    {
-        if (!PrepareCursorBuffer(csd, width, height, fetchsize, xoffset, yoffset))
-            return FALSE;
-        p = csd->sprite;
-    }
-    else
-    {
-        if (width != csd->new_sprite_width[spritenum] || height != csd->new_sprite_height[spritenum]) {
-            new_resetsprite(csd, spritenum);
-            csd->new_spritedatasize[spritenum] = fetchsize * 2 + fetchsize * height * 2 + fetchsize * 2;
-            csd->new_sprite[spritenum] = AllocMem(csd->new_spritedatasize[spritenum], MEMF_CHIP | MEMF_CLEAR);
-            if (!csd->new_sprite[spritenum])
-                return FALSE;
-            csd->new_sprite_width[spritenum] = width;
-            csd->new_sprite_height[spritenum] = height;
-            csd->new_sprite_offset_x[spritenum] = xoffset;
-            csd->new_sprite_offset_y[spritenum] = yoffset;
-        }
-        p = csd->new_sprite[spritenum];
-    }
+    p = cursor ? csd->sprite : csd->new_sprite[spritenum];
     p += fetchsize;
     /* A matching two-plane interleaved bitmap already has DMA order. */
     if (planar && planar->Depth == 2 && (planar->Flags & BMF_INTERLEAVED) &&
@@ -1384,7 +1482,7 @@ VOID setspritevisible(struct amigavideo_staticdata *csd, BOOL visible)
 
     csd->cursorvisible = visible;
     pointsprite(csd, csd->copper1_spritept,
-                csd->classic_cursor_data ? csd->classic_cursor_data : csd->sprite,
+                csd->classic_cursor_data && !csd->fmode_spr ? csd->classic_cursor_data : csd->sprite,
                 csd->spritey, visible);
 }
 
@@ -1435,7 +1533,7 @@ BOOL setcolors(struct amigavideo_staticdata *csd, struct amigabm_data *bm, struc
          * the first plane. Allow one field for that handoff. Do not
          * renew the delay if a palette animation keeps writing. */
         if (!bm->palette_changed)
-            bm->defer_palette = bm->vis && bm->legacy_screen && !msg->firstColor &&
+            bm->defer_palette = bm->vis && bm->track_planes && !msg->firstColor &&
                                 msg->numColors >= bm->use_colors;
         bm->palette_changed = TRUE;
     }
@@ -1828,20 +1926,12 @@ static VOID gfx_vblank_doupdatescroll(struct amigavideo_staticdata *csd)
  * the proposed planes. A palette-only change still takes effect at VBlank. */
 static BOOL legacy_flip_pending(const struct amigabm_data *bm)
 {
-    const struct Screen *screen = bm->legacy_screen;
-    const UWORD *cop = bm->copld.copper2_bpl;
-    UWORD i;
-
-    if (!screen || &screen->ViewPort != bm->viewport || !cop)
+    if (!bm->track_planes || !bm->viewport || !bm->copld.copper2_bpl)
         return FALSE;
-    for (i = 0; i < bm->depth; ++i, cop += 4)
-    {
-        ULONG displayed = ((ULONG)cop[1] << 16) | cop[3];
-        PLANEPTR plane = screen->BitMap_OBSOLETE.Planes[bm->bploffsets[i]];
-        if (displayed != (ULONG)plane + bm->plane_offset)
-            return TRUE;
-    }
-    return FALSE;
+    if (bm->frame_header)
+        return planesChanged(bm, bm->frame_header);
+    const struct RasInfo *ri = bm->viewport->RasInfo;
+    return ri && ri->BitMap && ri->BitMap->Depth == bm->depth && planesChanged(bm, ri->BitMap);
 }
 
 static AROS_INTH1(gfx_vblank, struct amigavideo_staticdata*, csd)

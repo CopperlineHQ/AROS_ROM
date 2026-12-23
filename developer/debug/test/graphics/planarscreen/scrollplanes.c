@@ -2,6 +2,7 @@
 
 #include <aros/debug.h>
 #include <dos/dos.h>
+#include <exec/memory.h>
 #include <graphics/copper.h>
 #include <graphics/gfxbase.h>
 #include <graphics/modeid.h>
@@ -26,6 +27,36 @@ static ULONG plane_address(struct ViewPort *vp, UWORD plane)
 {
     return (copper_value(vp, 0xe0 + 4 * plane) << 16) |
             copper_value(vp, 0xe2 + 4 * plane);
+}
+
+static BOOL custom_flip(ULONG monitor)
+{
+    struct BitMap bm;
+    BOOL ok = FALSE;
+    InitBitMap(&bm, 2, 320, 100);
+    UBYTE *planes = AllocMem(8000, MEMF_CHIP | MEMF_CLEAR);
+    if (!planes)
+        return FALSE;
+    bm.Planes[0] = planes;
+    bm.Planes[1] = planes + 4000;
+    struct Screen *s = OpenScreenTags(NULL, SA_Type, CUSTOMSCREEN, SA_Quiet, TRUE,
+        SA_DisplayID, monitor, SA_ShowTitle, FALSE, SA_Width, 320, SA_Height, 100,
+        SA_Depth, 2, SA_BitMap, (IPTR)&bm, TAG_DONE);
+    if (s) {
+        struct ViewPort *v = &s->ViewPort;
+        struct BitMap *image = v->RasInfo->BitMap;
+        image->Planes[0] = planes + 4000;
+        ScrollVPort(v);
+        WaitTOF();
+        ok = plane_address(v, 0) == (IPTR)(planes + 4000);
+        image->Planes[0] = planes;
+        ScrollVPort(v);
+        WaitTOF();
+        ok &= plane_address(v, 0) == (IPTR)planes;
+        CloseScreen(s);
+    }
+    FreeMem(planes, 8000);
+    return ok;
 }
 
 int main(void)
@@ -58,7 +89,7 @@ int main(void)
         return RETURN_FAIL;
     }
     vp = &screen->ViewPort;
-    legacy = &screen->BitMap_OBSOLETE;
+    legacy = vp->RasInfo->BitMap;
     first = legacy->Planes[0];
     second = legacy->Planes[1];
 
@@ -69,8 +100,13 @@ int main(void)
     positioned = (copper_value(vp, 0x8e) & 255) == 0x81 + 80 &&
                  plane_address(vp, 0) == (IPTR)first;
 
-    /* Old players exchange frame addresses in the embedded screen header
-     * without changing the viewport's position or transferring ownership. */
+    screen->BitMap_OBSOLETE.Planes[0] = second;
+    ScrollVPort(vp);
+    WaitTOF();
+    BOOL snapshot = plane_address(vp, 0) == (IPTR)first;
+    screen->BitMap_OBSOLETE.Planes[0] = first;
+
+    /* Only the bitmap selected by RasInfo supplies the new frame. */
     SetRGB4(vp, 1, 0x0a, 0x0b, 0x0c);
     legacy->Planes[0] = second;
     legacy->Planes[1] = first;
@@ -156,7 +192,10 @@ int main(void)
     }
     CloseScreen(screen);
     CloseScreen(back);
-    return positioned && flipped && restored && palette && held && paired &&
+    BOOL custom = custom_flip(monitor);
+    bug("SCROLL SOURCE TEST: snapshot ignored %ld, custom flip %ld\n",
+        (LONG)snapshot, (LONG)custom);
+    return snapshot && custom && positioned && flipped && restored && palette && held && paired &&
            standalone && accurate && staged && full_only && bands ?
            RETURN_OK : RETURN_FAIL;
 }
