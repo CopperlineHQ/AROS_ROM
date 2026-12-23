@@ -40,6 +40,7 @@ struct amigabm_data
     UBYTE                       res; // 0 = lores, 1 = hires, 2 = shres
     BYTE                        sprite_res;
     UBYTE                       interlace;
+    UBYTE                       fmode_bpl; // 0, 1, 2 = 16, 32, 64 bit fetches; set with the DMA window below
     WORD                        modulopre, modulo;
     UWORD                       ddfstrt, ddfstop;
     UWORD                       use_colors;

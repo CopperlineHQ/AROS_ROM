@@ -57,6 +57,7 @@ VOID setdisplayheight(struct amigavideo_staticdata *, struct amigabm_data *, LON
 LONG visiblerows(const struct amigabm_data *, const struct amigabm_data *);
 BOOL rebuildpending(struct amigavideo_staticdata *);
 VOID resetmode(struct amigavideo_staticdata *);
+BOOL setfetchwindow(struct amigavideo_staticdata *, struct amigabm_data *, BOOL);
 BOOL setmode(struct amigavideo_staticdata *, struct amigabm_data *, BOOL);
 BOOL setbitmap(struct amigavideo_staticdata *, struct amigabm_data*);
 VOID initcustom(struct amigavideo_staticdata *);

@@ -100,6 +100,12 @@ static ULONG BuildViewPort(struct amigavideo_staticdata *csd, struct amigabm_dat
         if (!setmode(csd, bmdata, standalone))
             return MVP_NO_DISPLAY;
     }
+    else
+    {
+        /* The bitmap can be older than the current chipset setting. The new
+         * list selects its FMODE, so its DMA window has to match. */
+        setfetchwindow(csd, bmdata, FALSE);
+    }
 
     if (!bmdata->bmcl)
         return MVP_NO_DSPINS;

@@ -248,7 +248,7 @@ static void spriteFetch(UWORD *word, SIPTR offset, UWORD fmode)
 VOID setfmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm)
 {
     UWORD fmode;
-    fmode  =  csd->fmode_bpl == 2 ? 3 : csd->fmode_bpl;
+    fmode  =  bm ? (bm->fmode_bpl == 2 ? 3 : bm->fmode_bpl) : 0;
     fmode |= (csd->fmode_spr == 2 ? 3 : csd->fmode_spr) << 2;
     if (bm && (bm->modeid & LORESSDBL_KEY))
         fmode |= 0x4000; /* BSCAN2 selects the modulo by scan line. */
@@ -524,7 +524,7 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
 
     D(bug("[AmigaVideo] %s(0x%p)\n", __func__, c2));
 
-    fmodewidth = 16 << csd->fmode_bpl;
+    fmodewidth = 16 << bm->fmode_bpl;
     x = bm->leftedge;
     y = bm->diwstarty + (bm->topedge >> bm->interlace);
 
@@ -537,7 +537,7 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
         y = bm->diwstarty;
     }
 
-    xmaxscroll = 1 << (1 + csd->fmode_bpl);
+    xmaxscroll = 1 << (1 + bm->fmode_bpl);
     xdelay = (x + bm->diwstartx - csd->startx) & (fmodewidth - 1);
     xscroll = -x;
 
@@ -557,7 +557,7 @@ static VOID setcopperscroll2(struct amigavideo_staticdata *csd, struct amigabm_d
     offset = ((xscroll + (xmaxscroll << 3) - 1) >> 3) & ~(xmaxscroll - 1);
     offset -= bitmap_row_offset(yscroll, bm->bytesperrow) << (bm->interlace ? 1 : 0);
 
-    minearly = 1 << fetchunits[csd->fmode_bpl * 4 + bm->res];
+    minearly = 1 << fetchunits[bm->fmode_bpl * 4 + bm->res];
     if (x & (fmodewidth - 1)) {
         /* Fine delay wraps relative to the display origin. An earlier
          * DMA start consumes another fetch unit independently of that
@@ -829,6 +829,7 @@ UWORD *populatebmcopperlist(struct amigavideo_staticdata *csd, struct amigabm_da
         COPPEROUT(c, 0x106, palette_bplcon3)
     } else {
         // ocs/ecs
+        c2d->copper2_palette_aga_lo = NULL;
         for (i = 0; i < bm->use_colors; i++) {
             COPPEROUT(c, 0x180 + i * 2, 0x000)
         }
@@ -922,7 +923,7 @@ BOOL setbitmap(struct amigavideo_staticdata *csd, struct amigabm_data *bm)
     D(bug("[AmigaVideo] %s()\n", __func__));
 
     bm->modulo = bm->bytesperrow - bm->modulopre / (4 >> bm->res);
-    bm->modulo &= ~((2 << csd->fmode_bpl) - 1);
+    bm->modulo &= ~((2 << bm->fmode_bpl) - 1);
 
     if (bm->bmcl && bm->bmcl->CopLStart)
         setcopperscrollbm(csd, bm);
@@ -932,16 +933,16 @@ BOOL setbitmap(struct amigavideo_staticdata *csd, struct amigabm_data *bm)
         return TRUE;
 }
 
-BOOL setmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm, BOOL standalone)
+/* Select the bitplane fetch width of a screen and the DMA window for it. The
+ * window is only valid for that width, so always set the two together. */
+BOOL setfetchwindow(struct amigavideo_staticdata *csd, struct amigabm_data *bm, BOOL standalone)
 {
-    volatile struct Custom *custom = (struct Custom*)0xdff000;
     struct GfxBase *GfxBase = (APTR)csd->cs_GfxBase;
-    UWORD *c;
     UWORD ddfstrt, ddfstop;
     UBYTE fetchunit, maxplanes;
     UWORD fetchpixels, fetchspan, viewwidth;
     UBYTE i;
-    BYTE bestmode;
+    BYTE bestmode = 0;
 
     D(bug("[AmigaVideo] %s(0x%p)\n", __func__, bm));
 
@@ -954,20 +955,18 @@ BOOL setmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm, BOOL st
         csd->aga_enabled = TRUE;
     }
 
-    csd->fmode_bpl = 0;
     if (csd->aga && csd->aga_enabled)
     {
         bestmode = bestbplfetchmode(bm);
         if (bestmode < 0)
             return FALSE;
-        csd->fmode_bpl = bestmode;
     }
 
-    fetchunit = fetchunits[csd->fmode_bpl * 4 + bm->res];
-    maxplanes = fm_maxplanes[csd->fmode_bpl * 4 + bm->res];
+    fetchunit = fetchunits[bestmode * 4 + bm->res];
+    maxplanes = fm_maxplanes[bestmode * 4 + bm->res];
 
     D(bug("[AmigaVideo] %s: res %d fmode %d depth %d maxplanes %d aga %d agae %d\n",
-        __func__, bm->res, csd->fmode_bpl, bm->depth, maxplanes, csd->aga, csd->aga_enabled));
+        __func__, bm->res, bestmode, bm->depth, maxplanes, csd->aga, csd->aga_enabled));
 
     if (bm->depth > (1 << maxplanes))
         return FALSE;
@@ -1010,6 +1009,8 @@ BOOL setmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm, BOOL st
     bm->modulopre = ddfstop - ddfstrt + fetchspan;
     bm->ddfstrt = ddfstrt;
     bm->ddfstop = ddfstop;
+    bm->fmode_bpl = bestmode;
+    bm->displaywidth = viewwidth;
 
     if ((bm->modeid & HAM_KEY) && bm->depth > 6) {
         bm->bploffsets[0] = 6;
@@ -1023,9 +1024,17 @@ BOOL setmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm, BOOL st
             bm->bploffsets[i] = i;
     }
 
-    setfmode(csd, bm);
-    bm->displaywidth = viewwidth;
+    return TRUE;
+}
 
+BOOL setmode(struct amigavideo_staticdata *csd, struct amigabm_data *bm, BOOL standalone)
+{
+    UBYTE i;
+
+    if (!setfetchwindow(csd, bm, standalone))
+        return FALSE;
+
+    setfmode(csd, bm);
     setbitmap(csd, bm);
 
     setspritepos(csd, csd->spritex, csd->spritey, bm->res, bm->interlace);
@@ -1467,6 +1476,13 @@ static AROS_INTH1(gfx_beamsync, struct amigavideo_staticdata*, csd)
     AROS_INTFUNC_EXIT
 }
 
+/* The background color in a screen's list. A list built with AGA enabled
+ * selects a color bank first. AGA can have been switched since. */
+static UWORD backgroundcolor(const struct amigabm_data *bm)
+{
+    return bm->copld.copper2_palette[bm->copld.copper2_palette_aga_lo ? 3 : 1];
+}
+
 /* the BPLCON words of copper1 follow the topmost screen */
 static void updatecopper1bplcon(struct amigavideo_staticdata *csd, struct amigabm_data *bm)
 {
@@ -1483,16 +1499,7 @@ VOID updatecopper1top(struct amigavideo_staticdata *csd, struct amigabm_data *bm
     /* Blanking clears FMODE. Restore the sprite width before Copper 1
      * fetches the pointer. The viewport sets its own bitplane width. */
     csd->copper1[15] = bm->copld.copper2_fmode ? (*bm->copld.copper2_fmode & 0x0c) : 0;
-    if (csd->aga && csd->aga_enabled)
-    {
-        csd->copper1[7] = bm->copld.copper2_palette[3];
-        csd->copper1[11] = bm->copld.copper2_palette[3];
-    }
-    else
-    {
-        csd->copper1[7] = bm->copld.copper2_palette[1];
-        csd->copper1[11] = bm->copld.copper2_palette[1];
-    }
+    csd->copper1[7] = csd->copper1[11] = backgroundcolor(bm);
 }
 
 /* update the copper1 data to reflect the requested bm */
@@ -1501,24 +1508,8 @@ static void updatecopper1frombm(struct amigavideo_staticdata *csd, struct amigab
     D(bug("[AmigaVideo] %s(0x%p)\n", __func__, bm));
 
     updatecopper1bplcon(csd, bm);
-    if (bm->copld.copper2_palette)
-    {
-        if (csd->aga_enabled)
-        {
-            csd->copper1[7] = bm->copld.copper2_palette[3];
-            csd->copper1[11] = bm->copld.copper2_palette[3];
-        }
-        else
-        {
-            csd->copper1[7] = bm->copld.copper2_palette[1];
-            csd->copper1[11] = bm->copld.copper2_palette[1];
-        }
-    }
-    else
-    {
-        csd->copper1[7] = DEFAULT_BORDER_GRAY;
-        csd->copper1[11] = DEFAULT_BORDER_GRAY;
-    }
+    csd->copper1[7] = csd->copper1[11] =
+        bm->copld.copper2_palette ? backgroundcolor(bm) : DEFAULT_BORDER_GRAY;
     if (bm->copld.copper2_fmode)
         csd->copper1[15] = *bm->copld.copper2_fmode;
     else
@@ -1996,7 +1987,8 @@ VOID AmigaVideoCl__Hidd_AmigaGfx__EnableAGA(OOP_Class *cl, OOP_Object *o, void *
      * allocations were sized without the AGA colour/fmode entries, so
      * rebuilding them in place with AGA-sized content overruns the
      * allocation and tramples low chip memory (including AbsExecBase).
-     * They continue to display exactly as they did before this call.
-     * Screens opened from now on are built with AGA-sized lists.
+     * They continue to display exactly as they did before this call, with
+     * the fetch width and DMA window they were built for. MakeVPort()
+     * allocates a new list, and selects the AGA fetch width and window for it.
      */
 }

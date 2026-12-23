@@ -23,6 +23,8 @@ include $(SRCDIR)/$(CURDIR)/make.opts
 #MM- test-graphics-amiga-m68k-quick : test-graphics-loadviewinterrupts-quick
 #MM- test-graphics-amiga-m68k : test-graphics-copperlistmemory
 #MM- test-graphics-amiga-m68k-quick : test-graphics-copperlistmemory-quick
+#MM- test-graphics-amiga-m68k : test-graphics-agaswitch
+#MM- test-graphics-amiga-m68k-quick : test-graphics-agaswitch-quick
 #MM- test-graphics-amiga-m68k : test-graphics-nativecompositor
 #MM- test-graphics-amiga-m68k-quick : test-graphics-nativecompositor-quick
 #MM- test-graphics-amiga-m68k : test-graphics-interlaceworker

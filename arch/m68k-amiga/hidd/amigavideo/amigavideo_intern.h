@@ -124,7 +124,7 @@ struct amigavideo_staticdata
     UWORD                       bplcon0_null,
                                 bplcon1, bplcon2, bplcon3, bplcon4;
 
-    UBYTE                       fmode_bpl, fmode_spr;
+    UBYTE                       fmode_spr;
 
     UWORD                       max_colors;
     ULONG                       dpms_level;
