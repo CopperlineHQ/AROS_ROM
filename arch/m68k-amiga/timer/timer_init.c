@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2020, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc: Timer startup and device commands
 */
@@ -10,7 +10,7 @@
 
     implementation notes:
 
-    - CIAA-A: normal timer jobs (microhz/e-clock)
+    - CIAA-A: normal timer jobs (can move to CIAB-B or CIAB-A)
     - CIAA-B: E-clock counter (can move to CIAB-A or CIAB-B)
     - vblank interrupt used for vblank timer unit
 
@@ -84,12 +84,73 @@ static void set_eclock(struct TimerBase *tb, WORD intbit)
     tb->tb_eclock_res = tb->tb_cia[cia];
 }
 
+/* Some 1.x programs, including Another World, use CIAA timer A for
+ * playback. As on Kickstart 3.1, lend it to them while keeping the
+ * one-shot timer needed by trackdisk.device available on CIAB. */
+static void set_micro(struct TimerBase *tb, WORD cia, WORD bit)
+{
+    tb->tb_micro_cia = (struct CIA *)(cia ? 0xbfd000 : 0xbfe001);
+    tb->tb_micro_cr = (UBYTE *)tb->tb_micro_cia + (bit ? 0xf00 : 0xe00);
+    tb->tb_micro_lo = (UBYTE *)tb->tb_micro_cia + (bit ? 0x600 : 0x400);
+    tb->tb_micro_hi = tb->tb_micro_lo + 0x100;
+    tb->tb_micro_intbit = bit;
+    tb->tb_micro_res = tb->tb_cia[cia];
+}
+
+/* Called with interrupts disabled. Reserve the destination first so a
+ * failed claim leaves the running timer and its pending request intact. */
+static BOOL move_micro(struct TimerBase *tb, WORD cia, WORD bit)
+{
+    UBYTE oldmask = 1 << tb->tb_micro_intbit;
+    UBYTE control, hi, lo;
+    BOOL pending;
+
+    if ((tb->tb_cia[cia] == tb->tb_eclock_res && bit == tb->tb_eclock_intbit) ||
+        AddICRVector(tb->tb_cia[cia], bit, &tb->tb_ciaint_timer))
+        return FALSE;
+
+    control = *tb->tb_micro_cr;
+    *tb->tb_micro_cr = control & ~1;
+    lo = *tb->tb_micro_lo;
+    hi = *tb->tb_micro_hi;
+    pending = (SetICR(tb->tb_micro_res, oldmask) & oldmask) != 0;
+    RemICRVector(tb->tb_micro_res, tb->tb_micro_intbit, &tb->tb_ciaint_timer);
+    set_micro(tb, cia, bit);
+    *tb->tb_micro_cr = 0x08 | (cia ? 0 : (*tb->tb_micro_cr & 0x40));
+    SetICR(tb->tb_micro_res, 1 << bit);
+
+    /* A queued software kick or an expired one-shot must be delivered
+     * once. Otherwise resume the remaining count without changing the
+     * full interval accounted by ciaint_timer(). */
+    if (tb->tb_micro_on) {
+        if (pending || !(control & 1))
+            SetICR(tb->tb_micro_res, 0x80 | (1 << bit));
+        else {
+            *tb->tb_micro_lo = lo;
+            *tb->tb_micro_hi = hi;
+        }
+    }
+    return TRUE;
+}
+
 static void TimerHook(struct Resource *cia, struct TimerBase *tb, WORD iCRBit)
 {
     WORD cnt;
     BOOL intactive;
     UBYTE hi, lo;
 
+    if (cia == tb->tb_cia[0]) {
+        if (iCRBit == CIAICRB_TA && tb->tb_micro_res == cia) {
+            if (!move_micro(tb, 1, CIAICRB_TB))
+                move_micro(tb, 1, CIAICRB_TA);
+            return;
+        }
+        /* RemICRVector reports the release of timer A with -1. */
+        if (iCRBit == -1 && tb->tb_micro_res != cia) {
+            move_micro(tb, 0, CIAICRB_TA);
+            return;
+        }
+    }
     if (tb->tb_eclock_res != cia || tb->tb_eclock_intbit != iCRBit)
         return;
     /* We are in Disabled state already
@@ -208,14 +269,7 @@ static int GM_UNIQUENAME(Init)(LIBBASETYPEPTR LIBBASE)
     LIBBASE->tb_cia[1] = OpenResource("ciab.resource");
     if (!LIBBASE->tb_cia[0] || !LIBBASE->tb_cia[1])
         Alert(AT_DeadEnd | AG_OpenRes | AO_CIARsrc);
-    LIBBASE->tb_eclock_res = LIBBASE->tb_micro_res = LIBBASE->tb_cia[0];
-
-    /* CIA-A timer A = microhz */
-    LIBBASE->tb_micro_cia = (struct CIA*)0xbfe001;
-    LIBBASE->tb_micro_cr = (UBYTE*)LIBBASE->tb_micro_cia + 0xe00;
-    LIBBASE->tb_micro_lo = (UBYTE*)LIBBASE->tb_micro_cia + 0x400;
-    LIBBASE->tb_micro_hi = (UBYTE*)LIBBASE->tb_micro_cia + 0x500;
-    LIBBASE->tb_micro_intbit = 0;
+    set_micro(LIBBASE, 0, CIAICRB_TA);
 
     inter = &LIBBASE->tb_ciaint_timer;
     inter->is_Node.ln_Pri = 0;
@@ -245,11 +299,7 @@ static int GM_UNIQUENAME(Init)(LIBBASETYPEPTR LIBBASE)
         Alert(AT_DeadEnd | AG_NoMemory | AO_CIARsrc);
     start_eclock (LIBBASE, 0xffff);
 
-    /* Emulate AOS 2.0+ feature which moves 2.0+ only E-clock timer out of
-     * the way if some other (Usually 1.x) program assumes CIAA-B is always
-     * free and wants to allocate it. This is m68k AROS hack, there is no
-     * official API.
-     */
+    /* Private hook for moving the system timers when clients claim a CIA. */
     fakeinter.is_Code = (APTR)TimerHook;
     fakeinter.is_Data = LIBBASE;
     AddICRVector(LIBBASE->tb_cia[0], -1, &fakeinter);

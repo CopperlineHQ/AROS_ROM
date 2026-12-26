@@ -1,0 +1,11 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+USER_LDFLAGS := -static
+
+#MM test-timer-ciahandoff : includes linklibs kernel-cia-includes
+
+%build_progs mmake=test-timer-ciahandoff \
+    files=ciahandoff targetdir=$(AROS_TESTS)/timer
+
+%common
