@@ -1,5 +1,9 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
 
 include $(SRCDIR)/config/aros.cfg
+
+#MM- test-timer-amiga-m68k : test-timer-ciahandoff
+#MM- test-timer-amiga-m68k-quick : test-timer-ciahandoff-quick
 
 FILES := timer_init abortio beginio readeclock lowlevel getsystime getuptime common_init ticks initcustom
 
