@@ -75,6 +75,17 @@ static AROS_UFH3(APTR, AllocFunc,
     AROS_USERFUNC_EXIT
 }
 
+#ifdef DOS_PREFERRED_HUNK
+/* Only LoadSeg's own allocator may change allocation order. Callers
+ * supplying callbacks to InternalLoadSeg can depend on that order. */
+LONG internal_PreferredHunk(SIPTR *funcs, const ULONG *sizes, ULONG count)
+{
+    if (funcs[1] != (SIPTR)AllocFunc)
+        return -1;
+    return DOS_PREFERRED_HUNK(sizes, count);
+}
+#endif
+
 static AROS_UFH3(void, FreeFunc,
         AROS_UFHA(APTR, buffer, A1),
         AROS_UFHA(ULONG, length, D0),
@@ -160,7 +171,8 @@ static AROS_UFH3(void, FreeFunc,
     {
         D(bug("[LoadSeg] Loading '%s'...\n", name));
 
-        SetVBuf(file, NULL, BUF_FULL, 4096);
+        /* ReadFunc uses unbuffered Read(). The format reader already
+         * buffers small reads. Leave any later stdio buffer lazy. */
         segs = InternalLoadSeg(file, BNULL, FunctionArray, NULL);
         /* We cache the IoErr(), since Close() will alter it */
         err = IoErr();

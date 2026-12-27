@@ -186,17 +186,17 @@ static void check_low_chip_memory(struct IOStdReq *io, ULONG workspace)
           "sector remains unchanged on disk");
 }
 
-static void check_unavailable_workspace(struct IOStdReq *io)
+static void check_reserved_workspace(struct IOStdReq *io)
 {
     struct reservation reserved;
 
     limit_chip(&reserved, 1024);
     if (check(reserved.count && AvailMem(MEMF_CHIP | MEMF_LARGEST) <= 1024,
-              "leave too little Chip RAM even for a short capture"))
+              "leave only 1 KiB for uncached reads"))
     {
         check(verify(io, NEIGHBOR_SECTOR, 0), "serve the cached track without DMA space");
-        check(!transfer(io, CMD_READ, OTHER_TRACK_SECTOR) && io->io_Error == TDERR_NoMem &&
-              io->io_Actual == 0, "report a cache miss when no DMA buffer fits");
+        check(verify(io, OTHER_TRACK_SECTOR, 0) && verify(io, NEIGHBOR_SECTOR, 0),
+              "read uncached sectors on two tracks with only 1 KiB free");
     }
     release_chip(&reserved);
     check(verify(io, OTHER_TRACK_SECTOR, 0), "retry the read after releasing Chip RAM");
@@ -261,7 +261,7 @@ int main(void)
     if (check(verify(io, NEIGHBOR_SECTOR, 0), "prime the track again under tighter pressure"))
         check_low_chip_memory(io, 1536);
     if (check(verify(io, NEIGHBOR_SECTOR, 0), "prime the track before exhausting the workspace"))
-        check_unavailable_workspace(io);
+        check_reserved_workspace(io);
 
 cleanup:
     if (opened)

@@ -7,6 +7,6 @@ USER_LDFLAGS := -static
 #MM test-dos-hunkplacement : includes linklibs
 
 %build_progs mmake=test-dos-hunkplacement \
-    files=hunkplacement targetdir=$(AROS_TESTS)/dos/hunkplacement
+    files="hunkplacement splitram" targetdir=$(AROS_TESTS)/dos/hunkplacement
 
 %common

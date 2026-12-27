@@ -559,7 +559,13 @@ static void TD_BootNode(
     devnode = MakeDosNode(pp);
 
     if (devnode)
+    {
+        /* Use the native DOS process stack for the ROM floppy handler
+         * on small machines. Filesystems can supply their own stack. */
+        if (AvailMem(MEMF_PUBLIC | MEMF_TOTAL) <= 1024 * 1024)
+            devnode->dn_StackSize = 8192;
         AddBootNode(pp[DE_BOOTPRI + 4], 0, devnode, NULL);
+    }
 }
 /* Kickstart 1.x compatible offsets of the base pointers (see struct TrackDiskBase) */
 typedef char td_check_sysbase[(offsetof(struct TrackDiskBase, td_SysBase) == 0x34) ? 1 : -1];
@@ -610,7 +616,10 @@ static int GM_UNIQUENAME(init)(LIBBASETYPEPTR TDBase)
      * back to Chip RAM after each clean request. Larger machines take the
      * workspace now, before anything boots, as Kickstart does. */
     if (AvailMem(MEMF_PUBLIC | MEMF_TOTAL) <= 1024 * 1024)
+    {
         TDBase->td_tcSlotSize = TD_TRACKCACHE_DISABLED;
+        TDBase->td_ReadWindow = AllocMem(TD_READ_WINDOW, MEMF_CHIP);
+    }
     else
     {
         td_reserve_buffers(TDBase);

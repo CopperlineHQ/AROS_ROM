@@ -253,7 +253,7 @@
 
     if (ses == (BPTR)SYS_DupStream)
     {
-        ses = OpenFromLock(DupLockFromFH(me->pr_CES));
+        ses = OpenFromLock(DupLockFromFH(me->pr_CES ? me->pr_CES : me->pr_COS));
         if (!ses) goto end;
 
         ses_opened = TRUE;
@@ -606,6 +606,8 @@ LONG internal_RunBootShell(APTR entry, BPTR sis, BPTR sos, BPTR script, BOOL laz
         dp->dp_Arg7 = (IPTR)ea;         /* freed by CliInitRun() */
         if (lazy_console)
             ea->ea_Flags |= EAF_AUTOCONSOLE;
+        if (IsInteractive(sos))
+            ea->ea_Flags |= EAF_ERRORFOLLOWSOUTPUT;
         ea = NULL;
         currdir = BNULL;                /* handed to CliInitRun() */
 

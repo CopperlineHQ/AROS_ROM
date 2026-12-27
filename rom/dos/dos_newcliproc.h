@@ -22,5 +22,6 @@ struct ExtArg
 #define EAF_CLOSECES (1L << 0)
 #define EAF_INITIALCOMMAND (1L << 1)
 #define EAF_AUTOCONSOLE (1L << 2)
+#define EAF_ERRORFOLLOWSOUTPUT (1L << 3)
 
 #endif /* DOS_NEWCLIPROC_H */

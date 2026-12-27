@@ -203,6 +203,11 @@ static int hunk_skip(struct HunkReader *hr, ULONG count)
     return seek_forward(hr->fh, count, hr->funcarray, hr->srb, hr->DOSBase);
 }
 
+#ifdef DOS_PREFERRED_HUNK
+/* The standalone loadseg link library has no LoadSeg front end. */
+extern LONG internal_PreferredHunk(SIPTR *, const ULONG *, ULONG) __attribute__((weak));
+#endif
+
 BPTR InternalLoadSeg_AOS(BPTR fh,
                          BPTR table,
                          SIPTR * funcarray,
@@ -214,6 +219,7 @@ BPTR InternalLoadSeg_AOS(BPTR fh,
 
   BPTR *hunktab = BADDR(table);
   BPTR firsthunk = BNULL, prevhunk = BNULL;
+  LONG preferred = -1;
   ULONG lcount, hunktype, first, last, curhunk, lasthunk, numhunks;
   UWORD wcount;
   LONG t;
@@ -289,6 +295,26 @@ BPTR InternalLoadSeg_AOS(BPTR fh,
 
   D(bug("\tLast hunk: %ld\n", last));
         
+#ifdef DOS_PREFERRED_HUNK
+  /* Look ahead only in a complete, already buffered size table. Keep the
+   * read cursor, public segment links and relocation indices in file order.
+   * The cleared table owns the reservation, including on an early error. */
+  if (internal_PreferredHunk && !table && first == 0 && numhunks > 1 &&
+      last == numhunks - 1 && srb->avail <= LOADSEG_HUNK_BUFFER &&
+      numhunks <= srb->avail / sizeof(ULONG)) {
+    const ULONG *sizes = (const ULONG *)((UBYTE *)srb->buffer + srb->offset);
+    preferred = internal_PreferredHunk(funcarray, sizes, numhunks);
+    if (preferred >= 0) {
+      ULONG bytes = (AROS_BE2LONG(sizes[preferred]) & 0xFFFFFF) * 4;
+      APTR link = ilsAllocVec(bytes, MEMF_PUBLIC | MEMF_CLEAR | MEMF_31BIT | MEMF_FAST);
+      if (link)
+        hunktab[preferred] = MKBADDR(link);
+      else
+        preferred = -1;
+    }
+  }
+#endif
+
   for (i = first; i <= numhunks; i++) {
     UBYTE *hunkptr;
     ULONG hunksize;
@@ -331,7 +357,8 @@ BPTR InternalLoadSeg_AOS(BPTR fh,
      * Keymap files can be correctly processed and used.
      */
     hunksize = lcount * 4;
-    hunkptr = ilsAllocVec(hunksize, req | MEMF_31BIT);
+    hunkptr = i == preferred ? BADDR(hunktab[i]) :
+        ilsAllocVec(hunksize, req | MEMF_31BIT);
     if (!hunkptr)
       ERROR(ERROR_NO_FREE_STORE);
     hunktab[i] = MKBADDR(hunkptr);

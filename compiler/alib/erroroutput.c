@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2011, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc:
 */
@@ -18,8 +18,8 @@
         void)
 
 /*  FUNCTION
-        Returns the current error stream or 0 if there is no current
-        input stream.
+        Returns the current error stream, falling back to the current
+        output stream when no separate error stream is selected.
 
     INPUTS
 
@@ -42,6 +42,5 @@
     /* Get pointer to process structure */
     struct Process *me=(struct Process *)FindTask(NULL);
 
-    /* Nothing spectacular */
-    return me->pr_CES;
+    return me->pr_CES ? me->pr_CES : me->pr_COS;
 }

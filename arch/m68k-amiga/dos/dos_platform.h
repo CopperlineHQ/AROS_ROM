@@ -3,6 +3,9 @@
 
 /* Copyright (C) 2026, The AROS Development Team. All rights reserved. */
 
+LONG dos_PreferredHunk(const ULONG *sizes, ULONG count);
+#define DOS_PREFERRED_HUNK dos_PreferredHunk
+
 APTR dos_AllocCommandStack(BPTR segList, ULONG stacksize);
 void dos_FreeCommandStack(APTR stack, ULONG stacksize);
 BOOL dos_GuardPackedRead(BPTR file, APTR buffer);

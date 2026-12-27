@@ -8,6 +8,7 @@
 #include <dos/cliinit.h>
 #include <dos/dosextens.h>
 #include <dos/dostags.h>
+#include <exec/memory.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
 
@@ -46,6 +47,26 @@ int main(int argc, char **argv)
 
     if (argc < 2 || strcmp(argv[1], "CHILD") != 0)
     {
+        if (AvailMem(MEMF_PUBLIC | MEMF_TOTAL) <= 1024 * 1024)
+        {
+            /* Exercise both filesystem paths before checking the live
+             * handler's footprint on a floppy boot. */
+            BPTR lock = Lock("DF0:S/Startup-Sequence", ACCESS_READ);
+            check(lock != BNULL, "read the boot floppy directory");
+            if (lock)
+                UnLock(lock);
+            lock = Lock("DF0:S/bootreuse-missing", ACCESS_READ);
+            check(!lock && IoErr() == ERROR_OBJECT_NOT_FOUND,
+                  "missing file returns a normal filesystem error");
+            if (lock)
+                UnLock(lock);
+
+            Forbid();
+            struct Task *handler = FindTask("DF0");
+            ULONG stack = handler ? (IPTR)handler->tc_SPUpper - (IPTR)handler->tc_SPLower : 0;
+            Permit();
+            check(stack && stack <= 8192, "floppy handler fits an 8 KiB stack budget");
+        }
         Forbid();
         boot_task_exists = FindTask("Boot Mount") != NULL;
         Permit();

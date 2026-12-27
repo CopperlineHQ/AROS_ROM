@@ -629,6 +629,14 @@ static void stderrlogic(struct Process *me, fcb *fcb)
         fcb->handle = me->pr_CES;
         fcb->privflags |= _FCB_DONTCLOSE_FH;
     }
+    else if (me->pr_COS)
+    {
+        /* DOS permits an implicit error stream. Borrow stdout without
+         * changing the buffering mode of the shared file handle. */
+        fcb->handle = me->pr_COS;
+        fcb->privflags |= _FCB_DONTCLOSE_FH;
+        return;
+    }
     else
     {
         fcb->handle = Open("NIL:", MODE_OLDFILE);
