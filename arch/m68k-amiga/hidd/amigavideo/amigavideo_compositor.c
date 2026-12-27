@@ -3,6 +3,7 @@
 */
 
 /* Native Copper-list composition. */
+#include <exec/memory.h>
 #include <graphics/monitor.h>
 #include <graphics/modeid.h>
 #include <hidd/gfx.h>
@@ -76,6 +77,35 @@ static void emptybmstack(struct List *stack)
             bmdata->bmcl->CopSStart = NULL;
         }
     }
+}
+
+/* A classic application can pass finished Copper lists to LoadView()
+ * without calling MakeVPort() or MrgCop(). There is then no bitmap for
+ * the compositor. Leave managed and hidden screens on their usual path. */
+static BOOL loadDirectView(struct amigavideo_staticdata *csd, struct GfxBase *GfxBase)
+{
+    struct View *view = GfxBase->ActiView;
+    UWORD *lof, *shf;
+
+    if (!view || !view->LOFCprList)
+        return FALSE;
+    for (struct ViewPort *vp = view->ViewPort; vp; vp = vp->Next)
+        if ((vp->Modes & VP_HIDE) || GfxLookUp(vp))
+            return FALSE;
+
+    lof = view->LOFCprList->start;
+    shf = (view->Modes & LACE) && view->SHFCprList ? view->SHFCprList->start : lof;
+    if (!lof || !shf || (((IPTR)lof | (IPTR)shf) & 1) ||
+        !(TypeOfMem(lof) & MEMF_CHIP) || (shf != lof && !(TypeOfMem(shf) & MEMF_CHIP)))
+        return FALSE;
+
+    /* The caller owns both fields. VBlank selects them as usual. */
+    Disable();
+    csd->copper1[15] = 0;
+    GfxBase->LOFlist = lof;
+    GfxBase->SHFlist = shf;
+    Enable();
+    return TRUE;
 }
 
 void AmigaVideo_Compose(struct amigavideo_staticdata *csd, struct amigavideo_vpdata *viewports,
@@ -367,7 +397,7 @@ void AmigaVideo_Compose(struct amigavideo_staticdata *csd, struct amigavideo_vpd
                 csd->acb(csd->acbdata, NULL);
         }
     }
-    else {
+    else if (first || !loadDirectView(csd, GfxBase)) {
         D(bug("[AmigaVideo:Compositor] %s:  no visible screens .. blanking\n", __func__);)
         resetmode(csd);
 

@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2020, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc:
 */
@@ -96,6 +96,10 @@
     {
         IntuitionBase = (struct IntuitionBase *)DOSBase->dl_IntuitionBase;
     }
+
+    /* Do not wait for a default disk prompt the caller cannot see. */
+    if (!window && flags == IDCMP_DISKINSERTED && DOS_PRIVATE_DISPLAY(IntuitionBase))
+        return 1;
 
     /* Create localised gadget texts */
     strcpy(gtPtr, DosGetString(MSG_STRING_RETRY));
