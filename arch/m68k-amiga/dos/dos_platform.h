@@ -3,6 +3,10 @@
 
 /* Copyright (C) 2026, The AROS Development Team. All rights reserved. */
 
+struct IntuitionBase;
+BOOL dos_PrivateDisplay(struct IntuitionBase *ibase);
+#define DOS_PRIVATE_DISPLAY(ibase) dos_PrivateDisplay(ibase)
+
 LONG dos_PreferredHunk(const ULONG *sizes, ULONG count);
 #define DOS_PREFERRED_HUNK dos_PreferredHunk
 
