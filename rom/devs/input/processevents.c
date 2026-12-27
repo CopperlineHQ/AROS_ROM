@@ -46,8 +46,7 @@
 
 #define SEND_KEYTIMER_REQUEST(timerio,time)             \
         timerio->tr_node.io_Command = TR_ADDREQUEST;    \
-        timerio->tr_time.tv_secs = time.tv_secs;        \
-        timerio->tr_time.tv_micro = time.tv_micro;      \
+        CopyRepeatTime(&timerio->tr_time, &(time));     \
         SendIO((struct IORequest *)timerio)
 
 #define ABORT_KEYTIMER_REQUEST \
@@ -149,7 +148,12 @@ void ProcessEvents(struct inputbase *InputDevice)
     struct MsgPort *kbdmp, *gpdmp;
     struct IOStdReq *kbdio, *gpdio;
     struct InputEvent *kbdie, *gpdie, keyrepeatie;
+#ifdef INPUT_WATCH_WORKER
+    struct Interrupt *reset = &InputDevice->ResetHandler;
+#else
     struct Interrupt resethandler;
+    struct Interrupt *reset = &resethandler;
+#endif
     struct Library *TimerBase;
 
     struct GamePortTrigger mouseTrigger = {
@@ -205,15 +209,15 @@ void ProcessEvents(struct inputbase *InputDevice)
 
     InputDevice->ResetSig = 1L << AllocSignal(-1);
 
-    resethandler.is_Node.ln_Name = "input.device reset handler";
-    resethandler.is_Node.ln_Type = NT_INTERRUPT;
-    resethandler.is_Node.ln_Pri = -128;
+    reset->is_Node.ln_Name = "input.device reset handler";
+    reset->is_Node.ln_Type = NT_INTERRUPT;
+    reset->is_Node.ln_Pri = -128;
 
-    resethandler.is_Code = (VOID_FUNC) ResetHandler;
-    resethandler.is_Data = InputDevice;
+    reset->is_Code = (VOID_FUNC) ResetHandler;
+    reset->is_Data = InputDevice;
 
     kbdio->io_Command = KBD_ADDRESETHANDLER;
-    kbdio->io_Data = &resethandler;
+    kbdio->io_Data = reset;
     DoIO((struct IORequest *)kbdio);
 
     kbdie = AllocMem(sizeof(struct InputEvent), MEMF_PUBLIC | MEMF_CLEAR);
@@ -251,6 +255,13 @@ void ProcessEvents(struct inputbase *InputDevice)
         Alert(AT_DeadEnd | AG_NoMemory | AN_Unknown);
 
 
+#ifdef INPUT_WATCH_WORKER
+    /* Record the reply ports before arming any long-lived reads. */
+    InputDevice->WorkerPorts[0] = timermp;
+    InputDevice->WorkerPorts[1] = keytimermp;
+    InputDevice->WorkerPorts[2] = kbdmp;
+    InputDevice->WorkerPorts[3] = gpdmp;
+#endif
     /* Send an initial request to the keyboard device */
     SEND_KBD_REQUEST(kbdio, kbdie);
 
@@ -260,7 +271,8 @@ void ProcessEvents(struct inputbase *InputDevice)
     /* ...and to timer.device */
     SEND_TIMER_REQUEST(timerio);
 
-    commandsig = 1 << InputDevice->CommandPort->mp_SigBit;
+    struct MsgPort *commands = InputDevice->CommandPort;
+    commandsig = 1 << commands->mp_SigBit;
 
     kbdsig = 1 << kbdmp->mp_SigBit;
     gpdsig = 1 << gpdmp->mp_SigBit;
@@ -295,7 +307,7 @@ void ProcessEvents(struct inputbase *InputDevice)
 
             /* Get all commands from the port */
             while ((ioreq =
-                    (struct IOStdReq *)GetMsg(InputDevice->CommandPort)))
+                    (struct IOStdReq *)GetMsg(commands)))
             {
 
                 switch (ioreq->io_Command)
@@ -441,20 +453,12 @@ void ProcessEvents(struct inputbase *InputDevice)
                         ForwardQueuedEvents(InputDevice);
                     } break;
 
+#ifndef INPUT_QUICK_REPEAT
                 case IND_SETTHRESH:
-                    InputDevice->KeyRepeatThreshold.tv_secs =
-                        ((struct timerequest *)ioreq)->tr_time.tv_secs;
-                    InputDevice->KeyRepeatThreshold.tv_micro =
-                        ((struct timerequest *)ioreq)->tr_time.tv_micro;
-                    break;
-
                 case IND_SETPERIOD:
-                    InputDevice->KeyRepeatInterval.tv_secs =
-                        ((struct timerequest *)ioreq)->tr_time.tv_secs;
-                    InputDevice->KeyRepeatInterval.tv_micro =
-                        ((struct timerequest *)ioreq)->tr_time.tv_micro;
+                    SetRepeatTime(InputDevice, (struct timerequest *)ioreq);
                     break;
-
+#endif
                 }
 
                 ReplyMsg((struct Message *)ioreq);
@@ -622,7 +626,7 @@ void ProcessEvents(struct inputbase *InputDevice)
             }
 
             resetio.io_Command = KBD_RESETHANDLERDONE;
-            resetio.io_Data = &resethandler;
+            resetio.io_Data = reset;
 
             /* Relying on this cmd being done quick, here */
 

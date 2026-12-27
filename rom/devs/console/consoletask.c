@@ -13,6 +13,7 @@
 #include <proto/console.h>
 #include <exec/io.h>
 #include <exec/alerts.h>
+#include <exec/errors.h>
 #include <exec/rawfmt.h>
 #include <dos/dos.h>
 #include <devices/input.h>
@@ -178,6 +179,8 @@ static ULONG pasteData(struct intConUnit *icu,
 #include <bootconsole_support.h>
 #endif
 
+BOOL InputWorkerGone(struct Device *) __attribute__((weak));
+
 VOID consoleTaskEntry(struct ConsoleBase *ConsoleDevice)
 {
     LONG waitsigs = 0L, wakeupsig, commandsig, inputsig;
@@ -198,6 +201,10 @@ VOID consoleTaskEntry(struct ConsoleBase *ConsoleDevice)
     inputio.io_Data = ConsoleDevice->inputHandler;
     inputio.io_Command = IND_ADDHANDLER;
     LONG error = DoIO((struct IORequest *)&inputio);
+    /* A takeover may have removed input before the first console
+     * opens. Keep console output usable even without keyboard input. */
+    if (error == IOERR_ABORTED && InputWorkerGone && InputWorkerGone(inputio.io_Device))
+        error = 0;
     CloseDevice((struct IORequest *)&inputio);
     if (error)
         Alert(AT_DeadEnd | AN_ConsoleDev | AG_OpenDev | AO_Unknown);

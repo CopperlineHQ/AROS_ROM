@@ -87,7 +87,7 @@ static VOID int_closescreen(struct CloseScreenActionMsg *msg,
     struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
     struct LayersBase *LayersBase = GetPrivIBase(IntuitionBase)->LayersBase;
     struct CloseScreenActionMsg msg;
-    BOOL bootScreen;
+    BOOL workbench, restore;
 //      ULONG lock;
 
     DEBUG_CLOSESCREEN(dprintf("CloseScreen: Screen 0x%lx\n", (ULONG)screen));
@@ -103,7 +103,8 @@ static VOID int_closescreen(struct CloseScreenActionMsg *msg,
     /* Notify that the screen is going to close */
     sn_DoNotify(SCREENNOTIFY_TYPE_CLOSESCREEN, screen, IBase->ScreenNotifyBase);
 #endif
-    if (screen != GetPrivIBase(IntuitionBase)->WorkBench)
+    workbench = screen == GetPrivIBase(IntuitionBase)->WorkBench;
+    if (!workbench)
         FireScreenNotifyMessage((IPTR) screen, SNOTIFY_BEFORE_CLOSESCREEN, IntuitionBase);
 
     /* there's a second check below for public screens */
@@ -151,6 +152,11 @@ static VOID int_closescreen(struct CloseScreenActionMsg *msg,
 
     msg.Screen = screen;
     DoSyncAction((APTR)int_closescreen,&msg.msg,IntuitionBase);
+
+    /* A program may close the desktop through CloseScreen directly.
+     * Retire its reference under the public screen lock on success. */
+    if (!IS(screen)->pubScrNode && screen == IBase->WorkBench)
+        IBase->WorkBench = NULL;
 
     DEBUG_CLOSESCREEN(dprintf("CloseScreen: UnLockPubScreenList\n"));
     UnlockPubScreenList();
@@ -289,16 +295,14 @@ static VOID int_closescreen(struct CloseScreenActionMsg *msg,
     ReleaseSharedPointer(((struct IntScreen *)screen)->Pointer, IntuitionBase);
 
     /* Free the memory */
-    bootScreen = (IS(screen)->SpecialFlags & SF_BootScreen) != 0;
+    restore = !(IS(screen)->SpecialFlags & (SF_BootScreen | SF_ClosingWorkbench));
     DisposeObject(screen);
 
     /* AROS: Send notification */
-    if (screen != GetPrivIBase(IntuitionBase)->WorkBench)
-    {
+    if (!workbench)
         FireScreenNotifyMessage((IPTR) screen, SNOTIFY_AFTER_CLOSESCREEN, IntuitionBase);
-        if (!bootScreen && !IntuitionBase->FirstScreen)
-            RestoreDefaultScreen(IntuitionBase);
-    }
+    if (restore && !IntuitionBase->FirstScreen)
+        RestoreDefaultScreen(IntuitionBase);
 
     DEBUG_CLOSESCREEN(dprintf("CloseScreen: ok\n"));
 
@@ -358,7 +362,10 @@ static VOID int_closescreen(struct CloseScreenActionMsg *msg,
 
     DEBUG_CLOSESCREEN(dprintf("CloseScreen: LockIBase\n"));
 
-    if (!ILOCKCHECK(((struct IntuiActionMsg *)msg))) lock = LockIBase(0);
+    /* A caller running its own action becomes the owner here. Remember
+     * whether we took the lock instead of checking ownership again. */
+    BOOL takeLock = !ILOCKCHECK(((struct IntuiActionMsg *)msg));
+    if (takeLock) lock = LockIBase(0);
 
     DEBUG_CLOSESCREEN(dprintf("CloseScreen: LockIBase done\n"));
 
@@ -404,7 +411,7 @@ static VOID int_closescreen(struct CloseScreenActionMsg *msg,
             }
 
             DEBUG_CLOSESCREEN(dprintf("CloseScreen: UnLockIBase\n"));
-            if (!ILOCKCHECK(((struct IntuiActionMsg *)msg))) UnlockIBase(lock);
+            if (takeLock) UnlockIBase(lock);
             DEBUG_CLOSESCREEN(dprintf("CloseScreen: UnLockIBase done\n"));
 
 #ifdef TIMEVALWINDOWACTIVATION
@@ -425,7 +432,7 @@ static VOID int_closescreen(struct CloseScreenActionMsg *msg,
     }
 
     DEBUG_CLOSESCREEN(dprintf("CloseScreen: UnLockIBase\n"));
-    if (!ILOCKCHECK(((struct IntuiActionMsg *)msg))) UnlockIBase(lock);
+    if (takeLock) UnlockIBase(lock);
     DEBUG_CLOSESCREEN(dprintf("CloseScreen: UnLockIBase done\n"));
 
     return;

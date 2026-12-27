@@ -23,6 +23,10 @@
 #   include <exec/semaphores.h>
 #endif
 #include <devices/input.h>
+#ifdef INPUT_WATCH_WORKER
+#include <utility/hooks.h>
+#include <exec/interrupts.h>
+#endif
 #ifndef DEVICES_INPUTEVENT_H
 #   include <devices/inputevent.h>
 #endif
@@ -69,11 +73,30 @@ struct inputbase
     UBYTE Prev2DownCode;
     UBYTE Prev2DownQual;
     BOOL Stopped;
+#ifdef INPUT_WATCH_WORKER
+    struct Hook WorkerHook;
+    struct MsgPort *WorkerPorts[4];
+    struct Interrupt ResetHandler;
+#endif
 #ifdef AMIGA_BOOT_CONSOLE
     void (*BootConsolePump)(APTR, struct ExecBase *);
     APTR BootConsoleState;
 #endif
 };
+
+#ifdef INPUT_QUICK_REPEAT
+#include <quickrepeat.h>
+#else
+/* Both reads and writes run in the input task. */
+#define CopyRepeatTime(to, from) (*(to) = *(from))
+#endif
+
+static inline void SetRepeatTime(struct inputbase *base, const struct timerequest *req)
+{
+    struct timeval *setting = req->tr_node.io_Command == IND_SETTHRESH
+        ? &base->KeyRepeatThreshold : &base->KeyRepeatInterval;
+    CopyRepeatTime(setting, &req->tr_time);
+}
 
 /* Prototypes */
 VOID ProcessEvents(struct inputbase *InputDevice);

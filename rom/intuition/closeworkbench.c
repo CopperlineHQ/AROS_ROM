@@ -1,6 +1,6 @@
 /*
-    Copyright (C) 1995-2013, The AROS Development Team. All rights reserved.
-    Copyright (C) 2001-2003, The MorphOS Development Team. All Rights Reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
+    Copyright (C) 2001-2026, The MorphOS Development Team. All Rights Reserved.
 */
 
 #include "intuition_intern.h"
@@ -104,10 +104,10 @@
     if( wbscreen != NULL )
     {
         DEBUG_CLOSEWORKBENCH(dprintf("CloseWorkBench: CloseScreen\n"));
+        IS(wbscreen)->SpecialFlags |= SF_ClosingWorkbench;
         if (CloseScreen(wbscreen))
         {
             DEBUG_CLOSEWORKBENCH(dprintf("CloseWorkBench: CloseScreen worked\n"));
-            GetPrivIBase(IntuitionBase)->WorkBench = NULL;
             wbscreen = NULL;
             retval = TRUE;
         }
@@ -119,6 +119,7 @@
              */
 
             DEBUG_CLOSEWORKBENCH(dprintf("CloseWorkBench: CloseScreen failed\n"));
+            IS(wbscreen)->SpecialFlags &= ~SF_ClosingWorkbench;
             GetPrivScreen(wbscreen)->pubScrNode->psn_VisitorCount++;
             retval = FALSE;
         }

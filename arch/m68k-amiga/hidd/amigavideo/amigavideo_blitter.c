@@ -187,6 +187,38 @@ BOOL blit_copybox(struct amigavideo_staticdata *data, struct BitMap *srcbm, stru
     srcwidth = srcx2 / 16 - srcx / 16 + 1;
     dstwidth = dstx2 / 16 - dstx / 16 + 1;
 
+    /* A shifted source may require an extra word. Even a masked-out
+     * destination word is read and written by DMA. Crossing the stride
+     * can overwrite the preceding result on a descending blit. */
+    if (srcwidth > dstwidth && (dstx / 16 + srcwidth) * 2 > dstbm->BytesPerRow)
+    {
+        /* Saving a cursor background is frequent and has no spare word.
+         * Extract one word per row without touching adjacent rows. */
+        if (mode != vHidd_GC_DrawMode_Copy || w != 16 || srcbm == dstbm)
+            return FALSE;
+        WaitBlit();
+        for (i = 0; i < dstbm->Depth; ++i) {
+            PLANEPTR out = dstbm->Planes[i];
+            PLANEPTR in = i < srcbm->Depth ? srcbm->Planes[i] : NULL;
+            if ((i < 8 && !(mask & (1 << i))) || !out || out == (PLANEPTR)-1)
+                continue;
+            ULONG offset = srcoffset;
+            out += dstoffset;
+            for (UWORD row = 0; row < h; ++row) {
+                UWORD value = in ? 0xffff : 0;
+                if (in && in != (PLANEPTR)-1) {
+                    ULONG pair;
+                    __builtin_memcpy(&pair, in + offset, sizeof(pair));
+                    value = pair >> (16 - (srcx & 15));
+                }
+                __builtin_memcpy(out, &value, sizeof(value));
+                offset += srcbm->BytesPerRow;
+                out += dstbm->BytesPerRow;
+            }
+        }
+        return TRUE;
+    }
+
     srcx &= 15;
     dstx &= 15;
     dstx2 &= 15;

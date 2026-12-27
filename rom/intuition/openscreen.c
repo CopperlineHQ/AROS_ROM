@@ -2541,7 +2541,10 @@ VOID int_openscreen(struct OpenScreenActionMsg *msg,
         AddTail(list, (struct Node *)IS(screen)->pubScrNode);
     }
 
-    if (!ILOCKCHECK(((struct IntuiActionMsg *)msg))) lock = LockIBase((IPTR)NULL);
+    /* A caller running its own action becomes the owner here. Remember
+     * whether we took the lock instead of checking ownership again. */
+    BOOL takeLock = !ILOCKCHECK(((struct IntuiActionMsg *)msg));
+    if (takeLock) lock = LockIBase((IPTR)NULL);
 
     oldFirstScreen = IntuitionBase->FirstScreen;
     if (ns->Type & SCREENBEHIND)
@@ -2596,7 +2599,7 @@ VOID int_openscreen(struct OpenScreenActionMsg *msg,
     }
 #endif
 
-    if (!ILOCKCHECK(((struct IntuiActionMsg *)msg))) UnlockIBase(lock);
+    if (takeLock) UnlockIBase(lock);
 
     D(bug("set active screen\n"));
 

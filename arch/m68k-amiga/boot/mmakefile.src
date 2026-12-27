@@ -355,7 +355,7 @@ $(KOBJSDIR)/%.d : %.c
 	$(Q)$(OBJCOPY) --localize-symbols $@.sym $< $@
 
 %/input_device.ko: %/input_device.o
-	$(Q)$(NM_PLAIN) --defined-only $< | cut -d' ' -f3 | sed '/^InputBootConAttach$$/d' >$@.sym
+	$(Q)$(NM_PLAIN) --defined-only $< | cut -d' ' -f3 | sed -e '/^InputBootConAttach$$/d' -e '/^InputWorkerGone$$/d' >$@.sym
 	$(Q)$(OBJCOPY) --localize-symbols $@.sym $< $@
 
 %.ko: %.o

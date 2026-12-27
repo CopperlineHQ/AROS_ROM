@@ -45,10 +45,14 @@ static BOOL custom_flip(ULONG monitor)
     if (s) {
         struct ViewPort *v = &s->ViewPort;
         struct BitMap *image = v->RasInfo->BitMap;
+        /* Application-supplied planes use the same origin as an ordinary
+         * Intuition screen. DIWSTRT is in low-resolution coordinates. */
+        ULONG origin = copper_value(v, 0x8e) & 255;
+        bug("CUSTOM SCREEN ORIGIN: %lx\n", origin);
         image->Planes[0] = planes + 4000;
         ScrollVPort(v);
         WaitTOF();
-        ok = plane_address(v, 0) == (IPTR)(planes + 4000);
+        ok = origin == 0x81 && plane_address(v, 0) == (IPTR)(planes + 4000);
         image->Planes[0] = planes;
         ScrollVPort(v);
         WaitTOF();

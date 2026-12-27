@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2015, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc: Input device
 */
@@ -45,6 +45,10 @@ static const UWORD SupportedCommands[] =
 #endif
 
 
+#ifdef INPUT_WATCH_WORKER
+#include <worker.h>
+#endif
+
 static int GM_UNIQUENAME(Init) (LIBBASETYPEPTR InputDevice)
 {
     NEWLIST(&(InputDevice->HandlerList));
@@ -73,6 +77,9 @@ static int GM_UNIQUENAME(Init) (LIBBASETYPEPTR InputDevice)
 
     if (InputDevice->InputTask)
     {
+#ifdef INPUT_WATCH_WORKER
+        WatchInputWorker(InputDevice);
+#endif
         D(bug("[InputDev] Done\n"));
         return TRUE;
     }
@@ -146,12 +153,18 @@ AROS_LH1(void, beginio,
         break;
 #endif
 
+    case IND_SETTHRESH:
+    case IND_SETPERIOD:
+#ifdef INPUT_QUICK_REPEAT
+        SetRepeatTime(InputDevice, (struct timerequest *)ioreq);
+        break;
+#else
+        /* Fall through to the input task. */
+#endif
     case IND_ADDHANDLER:
     case IND_REMHANDLER:
     case IND_WRITEEVENT:
     case IND_ADDEVENT:
-    case IND_SETTHRESH:
-    case IND_SETPERIOD:
     case CMD_RESET:
     case CMD_STOP:
     case CMD_START:
@@ -165,14 +178,20 @@ AROS_LH1(void, beginio,
 
     if (!done_quick)
     {
-        /* Mark IO request to be done non-quick */
+#ifdef INPUT_WATCH_WORKER
+        if (!QueueInputCommand(InputDevice, ioreq))
+        {
+            error = IOERR_ABORTED;
+            done_quick = TRUE;
+        }
+#else
         ioreq->io_Flags &= ~IOF_QUICK;
-        /* Send to input device task */
         PutMsg(InputDevice->CommandPort, &ioreq->io_Message);
+#endif
     }
-    else
-    {
 
+    if (done_quick)
+    {
         /* If the quick bit is not set but the IO request was done quick,
          * reply the message to tell we're through
          */

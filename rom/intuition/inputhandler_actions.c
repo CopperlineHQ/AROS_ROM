@@ -600,6 +600,24 @@ void DoMoveSizeWindow(struct Window *targetwindow, LONG NewLeftEdge, LONG NewTop
 
 /*******************************************************************************************************/
 
+/* Optional on devices whose worker can be removed by applications. */
+BOOL InputWorkerGone(struct Device *) __attribute__((weak));
+
+static BOOL workerGone(struct IntuitionBase *IntuitionBase)
+{
+    struct IOStdReq *io = GetPrivIBase(IntuitionBase)->InputIO;
+    return InputWorkerGone && io && InputWorkerGone(io->io_Device);
+}
+
+/* Without a worker, serialize callers in the same way as the input
+ * handler. Finish any older actions before running a new one. */
+static void runPending(struct IIHData *iihd, struct IntuitionBase *IntuitionBase)
+{
+    ObtainSemaphore(&GetPrivIBase(IntuitionBase)->InputHandlerLock);
+    HandleIntuiActions(iihd, IntuitionBase);
+    ReleaseSemaphore(&GetPrivIBase(IntuitionBase)->InputHandlerLock);
+}
+
 void DoSyncAction(void (*func)(struct IntuiActionMsg *, struct IntuitionBase *),
                   struct IntuiActionMsg *msg,
                   struct IntuitionBase *IntuitionBase)
@@ -648,7 +666,12 @@ void DoSyncAction(void (*func)(struct IntuiActionMsg *, struct IntuitionBase *),
 
         if (!msg->done)
         {
-            DoIO((APTR)&req);
+            /* The worker can also disappear while DoIO is pending.
+             * Its aborted wakeup leaves our stack message on the queue. */
+            if (!workerGone(IntuitionBase))
+                DoIO((APTR)&req);
+            if (!msg->done && workerGone(IntuitionBase))
+                runPending(iihd, IntuitionBase);
             while (!msg->done)
             {
                 Wait(SIGF_INTUITION);
@@ -685,6 +708,8 @@ BOOL DoASyncAction(void (*func)(struct IntuiActionMsg *, struct IntuitionBase *)
         AddTail((struct List *)GetPrivIBase(IntuitionBase)->IntuiActionQueue, (struct Node *)new_msg);
         ReleaseSemaphore(&GetPrivIBase(IntuitionBase)->IntuiActionLock);
 
+        if (workerGone(IntuitionBase))
+            runPending(iihd, IntuitionBase);
         return TRUE;
     }
     else
@@ -702,7 +727,7 @@ void HandleIntuiActions(struct IIHData *iihdata,
 
     D(bug("Handle Intuition action messages\n"));
 
-    if (iihdata->ActiveSysGadget)
+    if (iihdata->ActiveSysGadget && !workerGone(IntuitionBase))
     {
         D(bug("Handle Intuition action messages. Doing nothing because of active drag or resize gadget!\n"));
         return;

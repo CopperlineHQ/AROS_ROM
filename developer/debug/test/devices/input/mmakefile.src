@@ -7,7 +7,7 @@ USER_LDFLAGS := -static
 #MM- test-devices-input-quick : test-devices-input-native-quick
 #MM test-devices-input-native : includes linklibs
 
-%build_progs mmake=test-devices-input-native files=nativeinput targetdir=$(AROS_TESTS)/Devices/Input
+%build_progs mmake=test-devices-input-native files="nativeinput quickrepeat removedinput" targetdir=$(AROS_TESTS)/Devices/Input
 
 #MM- test-devices-input : test-devices-input-relativejoy
 #MM- test-devices-input-quick : test-devices-input-relativejoy-quick

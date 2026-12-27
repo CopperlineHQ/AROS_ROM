@@ -793,6 +793,7 @@ void UpdateScreenBitMap(struct Screen *s, struct IntuitionBase *IntuitionBase);
 #define SF_InvisibleBar     (0x0004)
 #define SF_AppearingBar     (0x0008)
 #define SF_BootScreen       (0x0010) /* Temporary dosboot display */
+#define SF_ClosingWorkbench (0x0040) /* CloseWorkBench suppresses automatic reopen */
 #define SF_Draggable	    (0x0020) /* Screen can be dragged		     */
 /* The mode's COMPF_* composition flags, shifted up by eight (openscreen.c) */
 #define SF_ComposeAbove	    (COMPF_ABOVE << 8) /* Composition capabilities */
