@@ -19,22 +19,25 @@
 #include "blitter.h"
 #include "resident_policy.h"
 
+static BOOL intuitionView(const struct View *view, struct GfxBase *GfxBase)
+{
+    struct IntuitionBase *ibase;
+    BOOL managed;
+
+    Forbid();
+    ibase = (struct IntuitionBase *)FindName(&SysBase->LibList, "intuition.library");
+    managed = ibase && view == &ibase->ViewLord;
+    Permit();
+    return managed;
+}
+
 /* Intuition composes and links its own screen fragments. A standalone
  * application View can instead take ownership of its merged program. */
 static BOOL applicationCopper(const struct View *view, const struct ViewPort *vp,
                               struct GfxBase *GfxBase)
 {
-    struct IntuitionBase *ibase;
-    BOOL application;
-
-    if (!view || !vp || view->ViewPort != vp || vp->Next ||
-        !vp->UCopIns || !vp->UCopIns->FirstCopList)
-        return FALSE;
-    Forbid();
-    ibase = (struct IntuitionBase *)FindName(&SysBase->LibList, "intuition.library");
-    application = !ibase || view != &ibase->ViewLord;
-    Permit();
-    return application;
+    return view && vp && view->ViewPort == vp && !vp->Next &&
+        vp->UCopIns && vp->UCopIns->FirstCopList && !intuitionView(view, GfxBase);
 }
 
 static ULONG BuildViewPort(struct amigavideo_staticdata *csd, struct amigabm_data *bmdata,
@@ -51,7 +54,9 @@ static ULONG BuildViewPort(struct amigavideo_staticdata *csd, struct amigabm_dat
         BOOL standalone = classic && native && applicationCopper(view, vp, GfxBase);
 
         bmdata->bytesperrow = vp->RasInfo->BitMap->BytesPerRow;
-        if (classic)
+        /* An Intuition screen keeps the monitor origin even when the
+         * application supplies the planes instead of AllocBitMap(). */
+        if (classic && !intuitionView(view, GfxBase))
         {
             bmdata->diwstartx = (view ? view->DxOffset : 0) +
                                 STANDARD_VIEW_X - (standalone ? 0 : STANDARD_XOFFSET);
