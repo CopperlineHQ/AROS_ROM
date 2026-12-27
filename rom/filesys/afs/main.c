@@ -203,6 +203,11 @@ static VOID onFlushTimer(struct AFSBase *handler, struct Volume *volume)
         return; /* Retry/Cancel already ran; only an explicit flush retries now. */
     }
 
+    /* A reader can temporarily prevent publication. Retry even when
+     * continued packet traffic postpones flushing the disk. */
+    if (volume->volumenode && !volume->volumenodeadded)
+        addDosVolume(handler, volume);
+
     if (handler->timer_flags & TIMER_RESTART) {
         startFlushTimer(handler);
     } else {
@@ -211,10 +216,6 @@ static VOID onFlushTimer(struct AFSBase *handler, struct Volume *volume)
         /* D(bug("[afs] Alarm rang.\n")); */
         if (((volume->dostype == ID_DOS_DISK) || (volume->dostype == ID_DOS_muFS_DISK)) && mediumPresent(&volume->ioh))
         {
-            /* Check if publishing the volume node needs to be retried */
-            if ((volume->volumenode != NULL) && !volume->volumenodeadded)
-                    addDosVolume(handler, volume);
-
             if (!flushCache(handler, volume))
             {
                     if (!volume->writefailed)
@@ -378,6 +379,13 @@ LONG AFS_work(struct ExecBase *SysBase)
         ULONG changemask = 1L << SIGBREAKB_CTRL_F;
         ULONG notifymask = 1L << handler->notify_mp->mp_SigBit;
         ULONG sigs;
+
+        /* A disk change can be the last event the handler receives.
+         * Keep a retry scheduled until the new volume is visible. */
+        if (volume->volumenode && !volume->volumenodeadded &&
+            !volume->cachepending && !volume->writefailed &&
+            !(handler->timer_flags & TIMER_ACTIVE))
+            startFlushTimer(handler);
 
         sigs = Wait(packetmask | timermask | changemask | notifymask);
 
