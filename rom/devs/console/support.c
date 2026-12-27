@@ -349,9 +349,17 @@ static BOOL string2command(BYTE *cmd_ptr, UBYTE ** writestr_ptr,
         csi = TRUE;
         csi_toparse = toparse - 1;
     }
-    else if (toparse >= 2)
+    else if (toparse >= 2 && write_str[0] == ESC)
     {
-        if ((write_str[0] == ESC) && (write_str[1] == '['))
+        /* ESC c clears the display and homes the cursor. Consume both
+         * bytes so the 'c' does not become part of the following text. */
+        if (write_str[1] == 'c')
+        {
+            *cmd_ptr = C_FORMFEED;
+            *writestr_ptr = write_str + 2;
+            ReturnBool("StringToCommand", TRUE);
+        }
+        if (write_str[1] == '[')
         {
             csi_str += 2;
             csi_toparse = toparse - 2;

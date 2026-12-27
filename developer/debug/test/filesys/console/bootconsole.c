@@ -5,15 +5,37 @@
     prompt. The "wait" case expects a character after the first timeout.
     The "close" case needs no input: it opens, duplicates and closes
     streams while a wait is outstanding.
+    "reset" checks cursor position after ESC c, including split writes.
 */
 
 #include <aros/debug.h>
+#include <devices/conunit.h>
 #include <dos/dos.h>
 #include <dos/dosextens.h>
 #include <exec/memory.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
 #include <string.h>
+
+static BOOL test_reset(void)
+{
+    struct InfoData info = {0};
+    struct IOStdReq *request;
+    struct ConUnit *unit;
+    BPTR output = Output();
+
+    if (Write(output, "old\ntext", 8) != 8 ||
+        !DoPkt(GetConsoleTask(), ACTION_DISK_INFO, MKBADDR(&info), 0, 0, 0, 0))
+        return FALSE;
+    request = (struct IOStdReq *)info.id_InUse;
+    if (!request || !request->io_Unit)
+        return FALSE;
+    unit = (struct ConUnit *)request->io_Unit;
+    if (Write(output, "\033cOK", 4) != 4 || unit->cu_XCP != 2 || unit->cu_YCP != 0)
+        return FALSE;
+    return Write(output, "\033", 1) == 1 && Write(output, "c!", 2) == 2 &&
+        unit->cu_XCP == 1 && unit->cu_YCP == 0;
+}
 
 static BOOL test_break(void)
 {
@@ -155,6 +177,12 @@ static BOOL test_close(void)
 
 int main(int argc, char **argv)
 {
+    if (argc > 1 && strcmp(argv[1], "reset") == 0)
+    {
+        BOOL passed = test_reset();
+        bug("BOOT CONSOLE RESET: %s\n", passed ? "pass" : "fail");
+        return passed ? RETURN_OK : RETURN_FAIL;
+    }
     BOOL wait = argc > 1 && strcmp(argv[1], "wait") == 0;
     BOOL close = argc > 1 && strcmp(argv[1], "close") == 0;
     BOOL passed = wait ? test_wait() : close ? test_close() : test_break();
