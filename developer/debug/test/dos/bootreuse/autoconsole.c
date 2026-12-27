@@ -120,6 +120,19 @@ int main(int argc, char **argv)
         result &= console_info(&first);
     result &= console_info(&second) && first.id_VolumeNode == second.id_VolumeNode &&
         first.id_InUse == second.id_InUse && FindTask("console.device");
+    if (result && !strcmp(mode, "write"))
+    {
+        /* Our single line should follow the boot greeting. Flushing the
+         * stream must not append a buffered greeting after that line. */
+        struct IOStdReq *request = (struct IOStdReq *)first.id_InUse;
+        struct ConUnit *unit = (struct ConUnit *)request->io_Unit;
+        WORD row = unit->cu_YCP;
+        BOOL flushed = Flush(Output());
+
+        bug("AUTO CONSOLE write: row %ld -> %ld, changed signals %08lx\n",
+            (LONG)row, (LONG)unit->cu_YCP, signals ^ self->tc_SigAlloc);
+        result &= flushed && row > 1 && unit->cu_YCP == row;
+    }
     struct Screen *screen = IntuitionBase->FirstScreen;
     BOOL visible = screen && screen->Width == 640 && screen->Height == 256 &&
         screen->RastPort.BitMap->Depth == 2;
