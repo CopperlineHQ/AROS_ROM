@@ -1,6 +1,6 @@
 # Copyright (C) 2026, The AROS Development Team. All rights reserved.
 
-USER_CPPFLAGS += -DAMIGA_BOOT_CONSOLE
+USER_CPPFLAGS += -DAMIGA_BOOT_CONSOLE -DINPUT_WATCH_WORKER
 USER_INCLUDES += -I$(SRCDIR)/arch/m68k-amiga/devs/input
 
 # Classic applications such as Word Construction Set inject relative

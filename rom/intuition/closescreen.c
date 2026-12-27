@@ -358,7 +358,10 @@ static VOID int_closescreen(struct CloseScreenActionMsg *msg,
 
     DEBUG_CLOSESCREEN(dprintf("CloseScreen: LockIBase\n"));
 
-    if (!ILOCKCHECK(((struct IntuiActionMsg *)msg))) lock = LockIBase(0);
+    /* A caller running its own action becomes the owner here. Remember
+     * whether we took the lock instead of checking ownership again. */
+    BOOL takeLock = !ILOCKCHECK(((struct IntuiActionMsg *)msg));
+    if (takeLock) lock = LockIBase(0);
 
     DEBUG_CLOSESCREEN(dprintf("CloseScreen: LockIBase done\n"));
 
@@ -404,7 +407,7 @@ static VOID int_closescreen(struct CloseScreenActionMsg *msg,
             }
 
             DEBUG_CLOSESCREEN(dprintf("CloseScreen: UnLockIBase\n"));
-            if (!ILOCKCHECK(((struct IntuiActionMsg *)msg))) UnlockIBase(lock);
+            if (takeLock) UnlockIBase(lock);
             DEBUG_CLOSESCREEN(dprintf("CloseScreen: UnLockIBase done\n"));
 
 #ifdef TIMEVALWINDOWACTIVATION
@@ -425,7 +428,7 @@ static VOID int_closescreen(struct CloseScreenActionMsg *msg,
     }
 
     DEBUG_CLOSESCREEN(dprintf("CloseScreen: UnLockIBase\n"));
-    if (!ILOCKCHECK(((struct IntuiActionMsg *)msg))) UnlockIBase(lock);
+    if (takeLock) UnlockIBase(lock);
     DEBUG_CLOSESCREEN(dprintf("CloseScreen: UnLockIBase done\n"));
 
     return;

@@ -23,6 +23,10 @@
 #   include <exec/semaphores.h>
 #endif
 #include <devices/input.h>
+#ifdef INPUT_WATCH_WORKER
+#include <utility/hooks.h>
+#include <exec/interrupts.h>
+#endif
 #ifndef DEVICES_INPUTEVENT_H
 #   include <devices/inputevent.h>
 #endif
@@ -69,6 +73,11 @@ struct inputbase
     UBYTE Prev2DownCode;
     UBYTE Prev2DownQual;
     BOOL Stopped;
+#ifdef INPUT_WATCH_WORKER
+    struct Hook WorkerHook;
+    struct MsgPort *WorkerPorts[4];
+    struct Interrupt ResetHandler;
+#endif
 #ifdef AMIGA_BOOT_CONSOLE
     void (*BootConsolePump)(APTR, struct ExecBase *);
     APTR BootConsoleState;

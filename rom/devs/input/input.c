@@ -45,6 +45,10 @@ static const UWORD SupportedCommands[] =
 #endif
 
 
+#ifdef INPUT_WATCH_WORKER
+#include <worker.h>
+#endif
+
 static int GM_UNIQUENAME(Init) (LIBBASETYPEPTR InputDevice)
 {
     NEWLIST(&(InputDevice->HandlerList));
@@ -73,6 +77,9 @@ static int GM_UNIQUENAME(Init) (LIBBASETYPEPTR InputDevice)
 
     if (InputDevice->InputTask)
     {
+#ifdef INPUT_WATCH_WORKER
+        WatchInputWorker(InputDevice);
+#endif
         D(bug("[InputDev] Done\n"));
         return TRUE;
     }
@@ -171,14 +178,20 @@ AROS_LH1(void, beginio,
 
     if (!done_quick)
     {
-        /* Mark IO request to be done non-quick */
+#ifdef INPUT_WATCH_WORKER
+        if (!QueueInputCommand(InputDevice, ioreq))
+        {
+            error = IOERR_ABORTED;
+            done_quick = TRUE;
+        }
+#else
         ioreq->io_Flags &= ~IOF_QUICK;
-        /* Send to input device task */
         PutMsg(InputDevice->CommandPort, &ioreq->io_Message);
+#endif
     }
-    else
-    {
 
+    if (done_quick)
+    {
         /* If the quick bit is not set but the IO request was done quick,
          * reply the message to tell we're through
          */

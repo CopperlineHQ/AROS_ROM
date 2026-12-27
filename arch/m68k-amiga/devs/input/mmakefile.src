@@ -2,6 +2,8 @@
 
 include $(SRCDIR)/config/aros.cfg
 
+#MM- kernel-input : kernel-task-includes
+#MM- kernel-input-kobj : kernel-task-includes
 #MM kernel-amiga-m68k-input-kobj : kernel-cia-includes kernel-potgo-includes
 #MM- test-amiga-m68k : test-devices-input
 #MM- test-amiga-m68k-quick : test-devices-input-quick
