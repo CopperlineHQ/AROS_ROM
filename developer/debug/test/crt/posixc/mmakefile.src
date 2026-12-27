@@ -29,6 +29,7 @@ POSIXCTESTFILES := \
         opendir \
         pipe \
         statfs \
+        stderr_console \
         strptime \
         strtok_r \
         sysconf_clktck \

@@ -125,7 +125,7 @@ BOOL pseudoLock(CONST_STRPTR name, LONG lockMode, BPTR *lock, LONG *ret, struct 
             return TRUE;
         }
 
-        fh = me->pr_CES;
+        fh = me->pr_CES ? me->pr_CES : me->pr_COS;
     }
 
     if (fh == (BPTR)-1)

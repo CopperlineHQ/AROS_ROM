@@ -228,7 +228,8 @@ static void td_free_dma(struct TrackDiskBase *tdb)
 {
     if (tdb->td_DMABuffer)
     {
-        FreeMem(tdb->td_DMABuffer, tdb->td_DMABytes);
+        if (tdb->td_DMABuffer != tdb->td_ReadWindow)
+            FreeMem(tdb->td_DMABuffer, tdb->td_DMABytes);
         tdb->td_DMABuffer = NULL;
         tdb->td_DMABytes = 0;
     }
@@ -247,12 +248,17 @@ static BOOL td_ensure_dma(struct TrackDiskBase *tdb, BOOL allow_short_read)
     {
         /* WORDSYNC starts each capture at a sector. These windows hold at
          * least one full encoded DD sector and leave time to rearm DMA. */
-        static const UWORD windows[] = {8192, 4096, 1536};
+        static const UWORD windows[] = {8192, 4096, TD_READ_WINDOW};
         unsigned int i;
         for (i = 0; i < sizeof(windows) / sizeof(*windows); ++i)
         {
             bytes = windows[i];
-            tdb->td_DMABuffer = AllocMem(bytes, MEMF_CHIP);
+            /* A client may have taken all remaining Chip RAM. Only
+             * clean Amiga DD reads can borrow the reserved window. */
+            if (bytes == TD_READ_WINDOW && tdb->td_ReadWindow)
+                tdb->td_DMABuffer = tdb->td_ReadWindow;
+            else
+                tdb->td_DMABuffer = AllocMem(bytes, MEMF_CHIP);
             if (tdb->td_DMABuffer)
                 break;
         }

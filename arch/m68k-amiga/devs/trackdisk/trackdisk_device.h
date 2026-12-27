@@ -95,6 +95,7 @@ struct TrackDiskBase
      * re-reading the same tracks - each re-read is a full disk revolution plus a
      * seek. These slots keep the last TD_TRACKCACHE_SLOTS decoded tracks so
      * such re-reads become memory copies. Writes/format invalidate the cache. */
+#define TD_READ_WINDOW 1536
 #define TD_TRACKCACHE_SLOTS 4
 #define TD_TRACKCACHE_DISABLED ((ULONG)~0UL)
     UBYTE					*td_tcData[TD_TRACKCACHE_SLOTS];	/* 11*512 (or 22*512 HD) each */
@@ -104,6 +105,7 @@ struct TrackDiskBase
     ULONG					td_tcLRU[TD_TRACKCACHE_SLOTS];	/* higher = more recently used */
     ULONG					td_tcClock;
     ULONG					td_tcSlotSize;			/* bytes per slot currently allocated */
+    APTR                    td_ReadWindow;         /* emergency DD capture */
     UWORD                   td_DMABytes;           /* allocated raw track workspace */
     struct Interrupt        td_tcMemHandler;       /* frees the cache on low memory */
     volatile BOOL           td_tcBusy;             /* td_read() is using the cache */

@@ -19,6 +19,6 @@ USER_CPPFLAGS := -DUSE_EXEC_DEBUG -D__DOS_NOLIBBASE__ -D__DOS_NOLIBINLINE__
 USER_CFLAGS := -Wa,--defsym,SysBase=4
 
 %build_archspecific mainmmake=kernel-dos maindir=rom/dos \
-    arch=amiga-m68k modname=dos files="bootconsole commandguard"
+    arch=amiga-m68k modname=dos files="bootconsole commandguard hunkplan"
 
 %common

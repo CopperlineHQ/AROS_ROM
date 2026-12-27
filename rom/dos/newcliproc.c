@@ -227,7 +227,11 @@ ULONG internal_CliInitAny(struct DosPacket *dp, APTR DOSBase)
         flags |= FNF_RUNOUTPUT;
     }
 
-    if (!ces) {
+    /* The interactive boot console belongs to its two standard streams.
+     * Legacy CLI takeovers close both before closing Workbench. Let
+     * an implicit error stream follow pr_COS without pinning a window
+     * or retaining a pointer to a closed handle. */
+    if (!ces && !(ea->ea_Flags & EAF_ERRORFOLLOWSOUTPUT)) {
         D(bug("%s: No StandardError provided. Synthesize one.\n", __func__));
         ces = open_default_output(DOSBase);
         if (ces == BNULL) {
@@ -258,7 +262,7 @@ ULONG internal_CliInitAny(struct DosPacket *dp, APTR DOSBase)
         inter_in = TRUE;
     }
     inter_out = claim_interactive(cli->cli_StandardOutput, me, DOSBase);
-    inter_err = claim_interactive(cli->cli_StandardError, me, DOSBase);
+    inter_err = ces ? claim_interactive(ces, me, DOSBase) : inter_out;
 
     if (oldcli) {
         D(bug("%s: Using old CLI %p\n", __func__, oldcli));

@@ -27,3 +27,15 @@ command stacks fail three additional checks. The corrected routines pass all
 The fixture paths RAM:hunkplacement-any, RAM:hunkplacement-chip, and
 RAM:hunkplacement-reverse are temporary and removed on exit. Run one instance
 at a time on a quiet test machine. Do not use these names for unrelated files.
+
+The same targets also build splitram for a 512 KiB Chip + 512 KiB Slow
+floppy boot. Run it on a quiet machine with at least 300 KiB of contiguous
+Slow memory available. It uses four temporary RAM: files named splitram.hunk,
+splitram.partial, splitram.packed and splitram.tight. Reserve these names
+for the test.
+
+The tight load must fit with only 3 KiB spare above the hunk size. The
+multi-hunk case checks relocation through the original segment chain,
+explicit Chip placement, preservation of a large non-Chip block, and
+recovery after a truncated file. The packed case checks that a larger
+hunk does not displace a better-fitting set of smaller hunks.
