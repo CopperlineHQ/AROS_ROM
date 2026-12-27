@@ -135,7 +135,7 @@ static void NativeConAdoptPort(struct MsgPort *port, struct Task *owner, BYTE bi
         Signal(owner, 1UL << bit);
 }
 
-static BOOL NativeConOpenWindow(struct NativeBootCon *state)
+static BOOL NativeConCreateWindow(struct NativeBootCon *state)
 {
     struct filehandle *fh = state->file;
 
@@ -155,8 +155,52 @@ static BOOL NativeConOpenWindow(struct NativeBootCon *state)
 }
 
 static LONG RunConsole(struct ExecBase *SysBase, APTR bootstrap);
-
 static void NativeConWatchInput(struct NativeBootCon *, struct ExecBase *);
+
+static IPTR NativeConWindowIO(struct NativeBootCon *state, struct DosPacket *write)
+{
+    struct filehandle *fh = state->file;
+
+    if (!fh->window && !NativeConCreateWindow(state))
+        return FALSE;
+    if (write)
+    {
+        fh->breaktask = write->dp_Port->mp_SigTask;
+        NativeConWatchInput(state, SysBase);
+        do_write(fh, (APTR)write->dp_Arg2, write->dp_Arg3);
+    }
+    return TRUE;
+}
+
+/* PA_CALL runs on the sender's stack. First screen setup can use nearly
+ * 4 KiB and even output to an open console can reach 2 KiB. Programs
+ * may also switch to private stacks without updating Exec's bounds. */
+static BOOL NativeConOpenWindow(struct NativeBootCon *state, struct DosPacket *write)
+{
+    ULONG needed = state->file->window ? 3072 : 6144;
+    struct Task *task = FindTask(NULL);
+    IPTR sp = (IPTR)AROS_GET_SP;
+    struct StackSwapStruct swap;
+    struct StackSwapArgs args = {0};
+    UBYTE *stack;
+    BOOL opened;
+
+    if (sp >= (IPTR)task->tc_SPLower + needed && sp <= (IPTR)task->tc_SPUpper)
+        return NativeConWindowIO(state, write);
+
+    stack = AllocMem(needed, MEMF_ANY);
+    if (!stack)
+        return FALSE;
+    swap.stk_Lower = stack;
+    swap.stk_Upper = stack + needed;
+    swap.stk_Pointer = swap.stk_Upper;
+    args.Args[0] = (IPTR)state;
+    args.Args[1] = (IPTR)write;
+    opened = NewStackSwap(&swap, NativeConWindowIO, &args);
+    FreeMem(stack, needed);
+    return opened;
+}
+
 static void NativeConStopWatching(struct NativeBootCon *, struct ExecBase *);
 static void NativeConNotifyInput(struct NativeBootCon *, struct ExecBase *);
 
@@ -356,16 +400,13 @@ AROS_UFH2(static void, NativeConPackets,
                 break;
             }
             value = dp->dp_Arg3;
-            if (value && !NativeConOpenWindow(state))
+            if (value && !NativeConOpenWindow(state, dp))
             {
                 value = -1;
                 error = ERROR_NO_FREE_STORE;
             }
             else if (value)
             {
-                fh->breaktask = dp->dp_Port->mp_SigTask;
-                NativeConWatchInput(state, SysBase);
-                do_write(fh, (APTR)dp->dp_Arg2, value);
                 value = fh->conwriteio.io_Actual;
                 if (fh->conwriteio.io_Error || value == 0)
                 {
@@ -386,7 +427,7 @@ AROS_UFH2(static void, NativeConPackets,
                  * before writing anything, for example to install a keymap. */
                 if (state->banner)
                 {
-                    if (!NativeConOpenWindow(state))
+                    if (!NativeConOpenWindow(state, NULL))
                     {
                         value = DOSFALSE;
                         error = ERROR_NO_FREE_STORE;
@@ -431,7 +472,7 @@ AROS_UFH2(static void, NativeConPackets,
             BOOL input = dp->dp_Type == ACTION_READ || dp->dp_Type == ACTION_WAIT_CHAR;
             BOOL windowless = state->banner && input && !IntuitionBase->FirstScreen &&
                 AvailMem(MEMF_CHIP | MEMF_LARGEST) < 8192;
-            if (state->banner && !windowless && !NativeConOpenWindow(state) && !input)
+            if (state->banner && !windowless && !NativeConOpenWindow(state, NULL) && !input)
             {
                 value = dp->dp_Type == ACTION_READ ? -1 : DOSFALSE;
                 error = ERROR_NO_FREE_STORE;
@@ -570,7 +611,7 @@ BOOL NativeBootConReadPacket(struct MsgPort *port, struct DosPacket *dp,
     Permit();
 
     fh = state->file;
-    if (!NativeConOpenWindow(state))
+    if (!NativeConOpenWindow(state, NULL))
     {
         state->direct_read = FALSE;
         return FALSE;

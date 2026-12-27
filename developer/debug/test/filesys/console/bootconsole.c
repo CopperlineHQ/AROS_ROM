@@ -5,6 +5,8 @@
     prompt. The "wait" case expects a character after the first timeout.
     The "close" case needs no input: it opens, duplicates and closes
     streams while a wait is outstanding.
+    Run "stack" as the first command on a 1 MiB floppy boot with
+    no prior output, so the first Write opens the AUTO window.
 */
 
 #include <aros/debug.h>
@@ -14,6 +16,45 @@
 #include <proto/dos.h>
 #include <proto/exec.h>
 #include <string.h>
+
+static const char first_line[] = "First output from a small stack\n";
+
+static IPTR first_write(BPTR output)
+{
+    return Write(output, (APTR)first_line, sizeof(first_line) - 1);
+}
+
+static BOOL test_stack(void)
+{
+    enum { guard = 8192, usable = 2048 };
+    struct StackSwapStruct swap;
+    struct StackSwapArgs args = {0};
+    BPTR output = Output();
+    struct FileHandle *stream = BADDR(output);
+    UBYTE *memory;
+    LONG written;
+    ULONG i;
+
+    if (!stream || !stream->fh_Type || stream->fh_Type->mp_Flags != PA_CALL)
+        return FALSE;
+    /* Provide real storage below the stack so an overrun is observable
+     * without damaging the allocator or neighbouring objects. */
+    memory = AllocMem(guard + usable, MEMF_ANY);
+    if (!memory)
+        return FALSE;
+    memset(memory, 0xa5, guard);
+    swap.stk_Lower = memory + guard;
+    swap.stk_Upper = memory + guard + usable;
+    swap.stk_Pointer = swap.stk_Upper;
+    args.Args[0] = output;
+    written = NewStackSwap(&swap, first_write, &args);
+    for (i = 0; i < guard && memory[i] == 0xa5; ++i)
+        ;
+    FreeMem(memory, guard + usable);
+    bug("BOOT CONSOLE STACK: wrote %ld bytes, overrun %lu bytes\n",
+        written, guard - i);
+    return written == sizeof(first_line) - 1 && i == guard;
+}
 
 static BOOL test_break(void)
 {
@@ -155,6 +196,12 @@ static BOOL test_close(void)
 
 int main(int argc, char **argv)
 {
+    if (argc > 1 && strcmp(argv[1], "stack") == 0)
+    {
+        BOOL passed = test_stack();
+        bug("BOOT CONSOLE STACK: %s\n", passed ? "pass" : "fail");
+        return passed ? RETURN_OK : RETURN_FAIL;
+    }
     BOOL wait = argc > 1 && strcmp(argv[1], "wait") == 0;
     BOOL close = argc > 1 && strcmp(argv[1], "close") == 0;
     BOOL passed = wait ? test_wait() : close ? test_close() : test_break();
