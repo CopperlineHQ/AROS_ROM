@@ -8,6 +8,6 @@ USER_LDFLAGS := -static
 #MM test-intuition-viewportorder : includes linklibs
 
 %build_progs mmake=test-intuition-viewportorder \
-    files=viewportorder targetdir=$(AROS_TESTS)/intuition/viewportorder
+    files="viewportorder closewbview" targetdir=$(AROS_TESTS)/intuition/viewportorder
 
 %common
