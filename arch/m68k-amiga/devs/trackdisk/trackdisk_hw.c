@@ -966,12 +966,8 @@ static void tc_store(struct TrackDiskBase *tdb, struct TDU *tdu, UBYTE track)
 
 static void maybe_detect(struct TDU *tdu, struct TrackDiskBase *tdb)
 {
-        if (tdu->tdu_disktype == DT_UNDETECTED) {
-                /* Format is undetected after a disk change; the cached tracks
-                 * (if any) belong to the previous disk, so drop them. */
-                tc_invalidate(tdb);
+        if (tdu->tdu_disktype == DT_UNDETECTED)
                 td_detectformat(tdu, tdb);
-        }
 }
 
 static UBYTE maybe_flush(struct TDU *tdu, struct TrackDiskBase *tdb, int track)
@@ -1315,6 +1311,9 @@ void td_detectformat(struct TDU *tdu, struct TrackDiskBase *tdb)
     UBYTE track = 0;
     UBYTE cnt;
 
+    /* Insertion also calls this directly, bypassing maybe_detect().
+     * No decoded track from the previous medium may satisfy a new read. */
+    tc_invalidate(tdb);
     D(bug("detectformat HD=%d\n", tdu->tdu_hddisk ? 1 : 0));
     if (checkbuffer(tdu, tdb) || !td_ensure_dma(tdb, FALSE)) {
         tdu->tdu_disktype = DT_ADOS;
