@@ -75,6 +75,20 @@ struct inputbase
 #endif
 };
 
+#ifdef INPUT_QUICK_REPEAT
+#include <quickrepeat.h>
+#else
+/* Both reads and writes run in the input task. */
+#define CopyRepeatTime(to, from) (*(to) = *(from))
+#endif
+
+static inline void SetRepeatTime(struct inputbase *base, const struct timerequest *req)
+{
+    struct timeval *setting = req->tr_node.io_Command == IND_SETTHRESH
+        ? &base->KeyRepeatThreshold : &base->KeyRepeatInterval;
+    CopyRepeatTime(setting, &req->tr_time);
+}
+
 /* Prototypes */
 VOID ProcessEvents(struct inputbase *InputDevice);
 struct Task *CreateInputTask(APTR taskparams,

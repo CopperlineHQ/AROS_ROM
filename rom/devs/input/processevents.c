@@ -46,8 +46,7 @@
 
 #define SEND_KEYTIMER_REQUEST(timerio,time)             \
         timerio->tr_node.io_Command = TR_ADDREQUEST;    \
-        timerio->tr_time.tv_secs = time.tv_secs;        \
-        timerio->tr_time.tv_micro = time.tv_micro;      \
+        CopyRepeatTime(&timerio->tr_time, &(time));     \
         SendIO((struct IORequest *)timerio)
 
 #define ABORT_KEYTIMER_REQUEST \
@@ -441,20 +440,12 @@ void ProcessEvents(struct inputbase *InputDevice)
                         ForwardQueuedEvents(InputDevice);
                     } break;
 
+#ifndef INPUT_QUICK_REPEAT
                 case IND_SETTHRESH:
-                    InputDevice->KeyRepeatThreshold.tv_secs =
-                        ((struct timerequest *)ioreq)->tr_time.tv_secs;
-                    InputDevice->KeyRepeatThreshold.tv_micro =
-                        ((struct timerequest *)ioreq)->tr_time.tv_micro;
-                    break;
-
                 case IND_SETPERIOD:
-                    InputDevice->KeyRepeatInterval.tv_secs =
-                        ((struct timerequest *)ioreq)->tr_time.tv_secs;
-                    InputDevice->KeyRepeatInterval.tv_micro =
-                        ((struct timerequest *)ioreq)->tr_time.tv_micro;
+                    SetRepeatTime(InputDevice, (struct timerequest *)ioreq);
                     break;
-
+#endif
                 }
 
                 ReplyMsg((struct Message *)ioreq);

@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2015, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc: Input device
 */
@@ -146,12 +146,18 @@ AROS_LH1(void, beginio,
         break;
 #endif
 
+    case IND_SETTHRESH:
+    case IND_SETPERIOD:
+#ifdef INPUT_QUICK_REPEAT
+        SetRepeatTime(InputDevice, (struct timerequest *)ioreq);
+        break;
+#else
+        /* Fall through to the input task. */
+#endif
     case IND_ADDHANDLER:
     case IND_REMHANDLER:
     case IND_WRITEEVENT:
     case IND_ADDEVENT:
-    case IND_SETTHRESH:
-    case IND_SETPERIOD:
     case CMD_RESET:
     case CMD_STOP:
     case CMD_START:
