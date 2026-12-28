@@ -1,7 +1,7 @@
 /*
     Copyright (C) 2026, The AROS Development Team. All rights reserved.
 
-    Boot from a volume named TEST with no disk.info, before LoadWB.
+    Boot from TEST with no disk.info, ENV: or ENVARC: before LoadWB.
     RAM Disk and TEST use the two default floppy images on the backdrop.
     Run again with OFFLINE to exercise the missing volume requester.
 */
@@ -68,25 +68,6 @@ static void click(struct IOStdReq *io, struct Screen *screen, WORD x, BOOL shift
         send(io, &key);
     }
     Delay(6);
-}
-
-/* A minimal test disc has no Startup-Sequence setting up icon
- * preferences. Don't let a request for ENV: obscure the media test. */
-static BOOL supply_assign(CONST_STRPTR name)
-{
-    struct DosList *list = LockDosList(LDF_READ | LDF_ALL);
-    BOOL present = FindDosEntry(list, name, LDF_ALL) != NULL;
-    BPTR lock;
-
-    UnLockDosList(LDF_READ | LDF_ALL);
-    if (present)
-        return FALSE;
-    lock = Lock("RAM:", ACCESS_READ);
-    if (lock && AssignLock(name, lock))
-        return TRUE;
-    if (lock) UnLock(lock);
-    check(FALSE, "set up icon preference assign");
-    return FALSE;
 }
 
 static unsigned int drawer_count(struct Screen *screen)
@@ -185,8 +166,6 @@ int main(int argc, char **argv)
     struct MsgPort *handler = DeviceProc("RAM:");
 
     if (io && !OpenDevice("input.device", 0, (struct IORequest *)io, 0)) {
-        BOOL env = supply_assign("ENV");
-        BOOL envarc = supply_assign("ENVARC");
         if (argc > 1 && !strcmp(argv[1], "OFFLINE")) {
             volume = MakeDosEntry("Offline", DLT_VOLUME);
             if (!volume || !handler || !AddDosEntry(volume)) {
@@ -208,8 +187,6 @@ int main(int argc, char **argv)
             check(FALSE, "lock Workbench screen");
         if (volume && RemDosEntry(volume))
             FreeDosEntry(volume);
-        if (env) AssignLock("ENV", BNULL);
-        if (envarc) AssignLock("ENVARC", BNULL);
         CloseDevice((struct IORequest *)io);
     } else
         check(FALSE, "open input.device");

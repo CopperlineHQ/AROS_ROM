@@ -6,6 +6,7 @@
 
 #include <string.h>
 #include <stdio.h>
+#include <dos/dosextens.h>
 
 #include "icon_intern.h"
 #include "support.h"
@@ -69,6 +70,8 @@ BPTR __OpenDefaultIcon_WB(CONST_STRPTR name, LONG mode, struct IconBase *IconBas
     const char * const        *paths        = NULL;
     CONST_STRPTR               path         = NULL;
     BPTR                       file         = BNULL;
+    struct Process            *process      = NULL;
+    APTR                       oldWindow    = NULL;
     UBYTE                      i;
     
     /* Make sure it's a plain filename; paths are not allowed */
@@ -77,6 +80,19 @@ BPTR __OpenDefaultIcon_WB(CONST_STRPTR name, LONG mode, struct IconBase *IconBas
     if (mode == MODE_OLDFILE) paths = readPaths;
     else                      paths = writePaths;
     
+    /* A minimal boot disk may have no ENV: or ENVARC:. These lookups
+     * are optional. Keep requesters for explicit icons and writes. */
+    if (mode == MODE_OLDFILE)
+    {
+        struct Task *task = FindTask(NULL);
+        if (task->tc_Node.ln_Type == NT_PROCESS)
+        {
+            process = (struct Process *)task;
+            oldWindow = process->pr_WindowPtr;
+            process->pr_WindowPtr = (APTR)-1;
+        }
+    }
+
     /* Attempt to open the icon from each path in turn */
     for (i = 0, path = paths[0]; path != NULL; i++, path = paths[i])
     {
@@ -94,6 +110,8 @@ BPTR __OpenDefaultIcon_WB(CONST_STRPTR name, LONG mode, struct IconBase *IconBas
         }
     }
     
+    if (process)
+        process->pr_WindowPtr = oldWindow;
     return file;
 }
 
