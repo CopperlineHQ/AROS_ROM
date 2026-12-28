@@ -8,7 +8,7 @@
 #define WORKBOOK_H
 
 #define WB_VERSION	1
-#define WB_REVISION	3
+#define WB_REVISION	4
 
 #include <dos/bptr.h>
 #include <intuition/classes.h>

@@ -49,6 +49,7 @@ struct wbWindow {
     Object        *ScrollH;
     Object        *ScrollV;
     Object        *Area;      /* Virual area of icons */
+    LONG           OriginX, OriginY;
     Object        *Set;       /* Set of icons */
     APTR           FilterHook;
 
@@ -443,6 +444,8 @@ static void wbAddFiles(Class *cl, Object *obj)
                 if (AddPart(path, ead.ed_Name, 1024)) {
                     iobj = NewObject(WBIcon, NULL,
                             WBIA_File, path,
+                            WBIA_OriginX, my->OriginX,
+                            WBIA_OriginY, my->OriginY,
                             WBIA_Label, ead.ed_Name,
                             WBIA_Screen, my->Window->WScreen,
                             TAG_END);
@@ -743,6 +746,8 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
 
         if (icon->do_DrawerData) {
             nwin = &icon->do_DrawerData->dd_NewWindow;
+            my->OriginX = icon->do_DrawerData->dd_CurrentX;
+            my->OriginY = icon->do_DrawerData->dd_CurrentY;
             D(bug("%s: NewWindow %p\n", __func__, nwin));
             extra[0].ti_Tag = TAG_MORE;
             extra[0].ti_Data = (IPTR)ops->ops_AttrList;
