@@ -169,6 +169,20 @@
         id = selected ? 1 : 0;
         image = &ni->ni_Image[id];
 
+        if (image->Planar) {
+            struct Image *gi = image->Planar;
+            DrawImageState(rp, gi, leftEdge, topEdge, IDS_NORMAL, DrawInfo);
+            /* Match the zero-filled padding of a laid-out bitmap. */
+            if (gi->Height < Height) {
+                ULONG pen = GetAPen(rp);
+                SetAPen(rp, 0);
+                RectFill(rp, leftEdge, topEdge + gi->Height,
+                         leftEdge + Width - 1, topEdge + Height - 1);
+                SetAPen(rp, pen);
+            }
+            goto emboss;
+        }
+
         if (image->ARGBMap) {
             WritePixelArrayAlpha(image->ARGBMap, 0, 0, ni->ni_Width * sizeof(ULONG),
                                        rp, leftEdge, topEdge,

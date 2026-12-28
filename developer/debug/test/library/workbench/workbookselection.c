@@ -1,7 +1,7 @@
 /*
     Copyright (C) 2026, The AROS Development Team. All rights reserved.
 
-    Boot from a volume named TEST with no disk.info, before LoadWB.
+    Boot from TEST with no disk.info, ENV: or ENVARC: before LoadWB.
     RAM Disk and TEST use the two default floppy images on the backdrop.
     Run again with OFFLINE to exercise the missing volume requester.
 */
@@ -11,6 +11,7 @@
 #include <devices/rawkeycodes.h>
 #include <dos/dos.h>
 #include <dos/dosextens.h>
+#include <exec/memory.h>
 #include <intuition/screens.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
@@ -70,25 +71,6 @@ static void click(struct IOStdReq *io, struct Screen *screen, WORD x, BOOL shift
     Delay(6);
 }
 
-/* A minimal test disc has no Startup-Sequence setting up icon
- * preferences. Don't let a request for ENV: obscure the media test. */
-static BOOL supply_assign(CONST_STRPTR name)
-{
-    struct DosList *list = LockDosList(LDF_READ | LDF_ALL);
-    BOOL present = FindDosEntry(list, name, LDF_ALL) != NULL;
-    BPTR lock;
-
-    UnLockDosList(LDF_READ | LDF_ALL);
-    if (present)
-        return FALSE;
-    lock = Lock("RAM:", ACCESS_READ);
-    if (lock && AssignLock(name, lock))
-        return TRUE;
-    if (lock) UnLock(lock);
-    check(FALSE, "set up icon preference assign");
-    return FALSE;
-}
-
 static unsigned int drawer_count(struct Screen *screen)
 {
     struct Window *win;
@@ -102,12 +84,45 @@ static unsigned int drawer_count(struct Screen *screen)
     return drawers;
 }
 
+/* Cover the disk icons and a blank area. The desktop should repaint
+ * both without holding a window-sized copy of the obscured pixels. */
+static void check_backdrop(struct Screen *screen)
+{
+    struct RastPort *rp = &screen->RastPort;
+    UBYTE pixels[8][32];
+    ULONG before;
+    struct Window *cover;
+    BOOL restored = TRUE;
+
+    for (unsigned y = 0; y < 8; ++y)
+        for (unsigned x = 0; x < 32; ++x)
+            pixels[y][x] = ReadPixel(rp, x * 4 + 1, 18 + y * 6);
+
+    before = AvailMem(MEMF_CHIP);
+    cover = OpenWindowTags(NULL, WA_PubScreen, screen,
+        WA_Left, 0, WA_Top, 14, WA_Width, 480, WA_Height, 120,
+        WA_Borderless, TRUE, WA_SimpleRefresh, TRUE, TAG_DONE);
+    if (!cover) {
+        check(FALSE, "open cover window");
+        return;
+    }
+    SetRast(cover->RPort, 3);
+    check((LONG)(before - AvailMem(MEMF_CHIP)) < 8192, "desktop backing memory");
+    CloseWindow(cover);
+    Delay(25);
+    for (unsigned y = 0; y < 8; ++y)
+        for (unsigned x = 0; x < 32; ++x)
+            restored &= ReadPixel(rp, x * 4 + 1, 18 + y * 6) == pixels[y][x];
+    check(restored, "desktop pixels after uncovering");
+}
+
 static void exercise(struct IOStdReq *io, struct Screen *screen)
 {
     struct RastPort *rp = &screen->RastPort;
     LONG ram = ReadPixel(rp, 32, 37), test = ReadPixel(rp, 80, 37);
     LONG selected;
 
+    check_backdrop(screen);
     click(io, screen, 32, FALSE);
     selected = ReadPixel(rp, 32, 37);
     check(selected != ram, "first click selects RAM Disk");
@@ -185,8 +200,6 @@ int main(int argc, char **argv)
     struct MsgPort *handler = DeviceProc("RAM:");
 
     if (io && !OpenDevice("input.device", 0, (struct IORequest *)io, 0)) {
-        BOOL env = supply_assign("ENV");
-        BOOL envarc = supply_assign("ENVARC");
         if (argc > 1 && !strcmp(argv[1], "OFFLINE")) {
             volume = MakeDosEntry("Offline", DLT_VOLUME);
             if (!volume || !handler || !AddDosEntry(volume)) {
@@ -208,8 +221,6 @@ int main(int argc, char **argv)
             check(FALSE, "lock Workbench screen");
         if (volume && RemDosEntry(volume))
             FreeDosEntry(volume);
-        if (env) AssignLock("ENV", BNULL);
-        if (envarc) AssignLock("ENVARC", BNULL);
         CloseDevice((struct IORequest *)io);
     } else
         check(FALSE, "open input.device");

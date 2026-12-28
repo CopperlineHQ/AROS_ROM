@@ -867,6 +867,7 @@ AROS_UFH3S(ULONG, ProcessNewDrawerData,
     AROS_USERFUNC_INIT
 
     struct DiskObject *icon = DO(data->sdd_Dest);
+    struct IconBase *IconBase = streamhook->h_Data;
     IPTR rev = (IPTR)icon->do_Gadget.UserData & WB_DISKREVISIONMASK;
 #if 0
 kprintf ("ProcessNewDrawerData\n");
@@ -877,6 +878,27 @@ kprintf ("ProcessNewDrawerData\n");
         switch (data->sdd_Mode)
         {
         case SDV_SPECIALMODE_READ:
+            /* Some classic drawers set the revision bit but end exactly
+             * after the old fields. Keep their geometry. A partial
+             * extension or a real read error must still fail. */
+            if (streamhook == &LB(IconBase)->dsh)
+            {
+                BPTR file = (BPTR)data->sdd_Stream;
+                LONG first;
+
+                SetIoErr(0);
+                first = FGetC(file);
+                if (first == EOF)
+                {
+                    if (IoErr())
+                        return FALSE;
+                    icon->do_DrawerData->dd_Flags = 0;
+                    icon->do_DrawerData->dd_ViewModes = 0;
+                    return TRUE;
+                }
+                if (!UnGetC(file, first))
+                    return FALSE;
+            }
             if (!ReadLong(streamhook, &icon->do_DrawerData->dd_Flags, data->sdd_Stream))
                 return FALSE;
 
