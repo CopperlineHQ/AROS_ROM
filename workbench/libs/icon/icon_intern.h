@@ -125,6 +125,7 @@ struct NativeIcon
          * FreeDiskObject() to free this memory.
          */
         ULONG         *Pen;         /* Palette n to Pen m mapping */
+        struct Image  *Planar;      /* Borrowed unscaled gadget image */
         struct BitMap *BitMap;      /* 'friend' of the Screen */
         PLANEPTR       BitMask;     /* TransparentColor >= 0 bitmask */
         APTR           ARGBMap;     /* ARGB, rescaled version */
