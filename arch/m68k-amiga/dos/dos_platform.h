@@ -20,10 +20,9 @@ BOOL dos_GuardPackedRead(BPTR file, APTR buffer);
 #define DOS_ALLOW_READ(file, buffer, length) \
     ((length) != KINGPIN_PACKED_SIZE || dos_GuardPackedRead((file), (buffer)))
 
-/* Amiga interrupts and exceptions use the supervisor stack.  Keep a
- * conservative default for arbitrary applications.  A 4 KiB process stack
- * is not sufficient for all legacy CLI paths through AROS DOS/Exec. */
-#define PROC_STACKSIZE     8192
+/* DOS launches commands on a separate stack. A 4 KiB command stack
+ * overruns on nested Run/System calls even when the console is idle. */
+#define PROC_STACKSIZE     6144
 #define PROC_MINSTACKSIZE  PROC_STACKSIZE
 
 /* A 512 KiB Chip + 512 KiB Slow machine reports its Slow bank as FAST.

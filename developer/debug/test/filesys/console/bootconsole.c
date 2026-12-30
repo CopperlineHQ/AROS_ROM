@@ -5,16 +5,26 @@
     prompt. The "wait" case expects a character after the first timeout.
     The "close" case needs no input: it opens, duplicates and closes
     streams while a wait is outstanding.
-    Run "stack" as the first command on a 1 MiB floppy boot with
-    no prior output, so the first Write opens the AUTO window.
+    Run each stack case as the first command on a 1 MiB floppy boot
+    with no prior output, so the first Write opens the AUTO window.
+    "loan" checks direct use of a 4 KiB caller. "stack" exercises a 2 KiB
+    caller while the initial Shell is suspended. "child" runs the same
+    write in another process, which must not use the owner's stack.
+    "pressure" leaves too little Chip RAM to open the screen.
+    "worker" expects "hello" followed by Return after the first timeout.
+    "REMOVE" removes input.device. Use a disposable emulator and reboot.
 */
 
+#include <aros/asmcall.h>
 #include <aros/debug.h>
 #include <dos/dos.h>
 #include <dos/dosextens.h>
+#include <dos/dostags.h>
 #include <exec/memory.h>
+#include <intuition/intuition.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
+#include <proto/intuition.h>
 #include <string.h>
 
 static const char first_line[] = "First output from a small stack\n";
@@ -24,16 +34,46 @@ static IPTR first_write(BPTR output)
     return Write(output, (APTR)first_line, sizeof(first_line) - 1);
 }
 
-static BOOL test_stack(void)
+/* Observe real screen creation without patching the library or inferring
+ * a stack switch from the depth of a particular rendering path. */
+static APTR observed_lower;
+static ULONG observed_size;
+
+AROS_UFH0(static IPTR, before_screen)
 {
-    enum { guard = 8192, usable = 2048 };
+    AROS_USERFUNC_INIT
+    struct Task *task = FindTask(NULL);
+    observed_lower = task->tc_SPLower;
+    observed_size = (UBYTE *)task->tc_SPUpper - (UBYTE *)task->tc_SPLower;
+    return 0;
+    AROS_USERFUNC_EXIT
+}
+
+enum stack_case { measure_only, direct_write, shell_stack, child_stack, no_chip };
+static APTR shell_lower;
+
+static BOOL test_stack(ULONG usable, ULONG budget, enum stack_case mode)
+{
+    enum { guard = 8192 };
     struct StackSwapStruct swap;
     struct StackSwapArgs args = {0};
     BPTR output = Output();
     struct FileHandle *stream = BADDR(output);
+    struct Task *caller = FindTask(NULL);
+    ULONG signals = caller->tc_SigAlloc;
     UBYTE *memory;
     LONG written;
     ULONG i;
+    struct Hook hook = { .h_Entry = (APTR)AROS_ASMSYMNAME(before_screen) };
+    struct TagItem tags[] = {
+        { SNA_Notify, SNOTIFY_BEFORE_OPENSCREEN },
+        { SNA_Hook, (IPTR)&hook },
+        { TAG_DONE, 0 }
+    };
+    APTR notify = NULL;
+    BOOL ok = TRUE;
+    APTR block = NULL;
+    ULONG size = 0;
 
     if (!stream || !stream->fh_Type || stream->fh_Type->mp_Flags != PA_CALL)
         return FALSE;
@@ -42,18 +82,87 @@ static BOOL test_stack(void)
     memory = AllocMem(guard + usable, MEMF_ANY);
     if (!memory)
         return FALSE;
-    memset(memory, 0xa5, guard);
+    memset(memory, 0xa5, guard + usable);
     swap.stk_Lower = memory + guard;
     swap.stk_Upper = memory + guard + usable;
     swap.stk_Pointer = swap.stk_Upper;
     args.Args[0] = output;
+    if (mode == no_chip)
+    {
+        ULONG largest = AvailMem(MEMF_CHIP | MEMF_LARGEST);
+        if (largest <= 16384 || !(block = AllocMem(size = largest - 16384, MEMF_CHIP)))
+        {
+            FreeMem(memory, guard + usable);
+            return FALSE;
+        }
+    }
+    else if (mode != measure_only)
+    {
+        observed_lower = NULL;
+        observed_size = 0;
+        notify = StartScreenNotifyTagList(tags);
+        if (!notify)
+        {
+            FreeMem(memory, guard + usable);
+            return FALSE;
+        }
+    }
     written = NewStackSwap(&swap, first_write, &args);
-    for (i = 0; i < guard && memory[i] == 0xa5; ++i)
+    /* A delayed open must not leave the command owning the window's
+     * signals. The Shell would free them when the command returns. */
+    if (caller->tc_SigAlloc != signals)
+    {
+        bug("BOOT CONSOLE STACK: signal mask changed from %lx to %lx\n",
+            signals, caller->tc_SigAlloc);
+        ok = FALSE;
+    }
+    if (block)
+    {
+        ok &= written == -1 && IoErr() == ERROR_NO_FREE_STORE;
+        FreeMem(block, size);
+    }
+    if (notify)
+    {
+        while (!EndScreenNotify(notify))
+            Delay(1);
+        BOOL direct = observed_lower == memory + guard;
+        bug("BOOT CONSOLE STACK: direct %ld, screen stack %lu bytes\n", (LONG)direct, observed_size);
+        if (mode == direct_write)
+            ok &= direct && observed_size == usable;
+        else
+            ok &= !direct && observed_size == 4096 &&
+                 (mode == shell_stack ? observed_lower == shell_lower : observed_lower != shell_lower);
+    }
+    for (i = 0; i < guard + usable && memory[i] == 0xa5; ++i)
         ;
     FreeMem(memory, guard + usable);
-    bug("BOOT CONSOLE STACK: wrote %ld bytes, overrun %lu bytes\n",
-        written, guard - i);
-    return written == sizeof(first_line) - 1 && i == guard;
+    bug("BOOT CONSOLE STACK: wrote %ld bytes, overrun %lu bytes, used %lu bytes\n",
+        written, i < guard ? guard - i : 0, guard + usable - i);
+    return ok && (mode == no_chip || written == sizeof(first_line) - 1) &&
+           i >= guard && guard + usable - i <= budget;
+}
+
+static volatile BOOL child_passed;
+
+static LONG child_write(void)
+{
+    child_passed = test_stack(2048, 608, child_stack);
+    return child_passed ? RETURN_OK : RETURN_FAIL;
+}
+
+static BOOL test_direct(void)
+{
+    struct FileHandle *stream = BADDR(Output());
+    struct Window *win;
+    struct InfoData info __attribute__((aligned(4))) = {0};
+    BOOL opened = test_stack(8192, 3200, measure_only);
+
+    if (!stream || !DoPkt(stream->fh_Type, ACTION_DISK_INFO, MKBADDR(&info), 0, 0, 0, 0))
+        return FALSE;
+    win = (struct Window *)info.id_VolumeNode;
+    if (!win || !win->MenuStrip || !win->MenuStrip->NextMenu)
+        return FALSE;
+    return test_stack(4096, 2304, measure_only) && opened;
 }
 
 static BOOL test_break(void)
@@ -194,11 +303,71 @@ static BOOL test_close(void)
     return fragmented && pending && unlocked && reopened && closed && error == 0 && timed_out;
 }
 
+/* With plenty of memory the first wait hands the synchronous port to
+ * the full editor. Check both the handover and the worker's footprint. */
+static BOOL test_worker(void)
+{
+    struct FileHandle *stream = BADDR(Input());
+    struct MsgPort *port = stream ? stream->fh_Type : NULL;
+    ULONG size = 0;
+    char line[16];
+    static const char prompt[] = "Waiting for hello\n";
+
+    if (!port || port->mp_Flags != PA_CALL ||
+        Write(Output(), prompt, sizeof(prompt) - 1) != sizeof(prompt) - 1 ||
+        WaitForChar(Input(), 200000))
+        return FALSE;
+    Forbid();
+    if (port->mp_Flags == PA_SIGNAL && port->mp_SigTask)
+    {
+        struct Task *task = port->mp_SigTask;
+        size = (UBYTE *)task->tc_SPUpper - (UBYTE *)task->tc_SPLower;
+    }
+    Permit();
+    bug("BOOT CONSOLE WORKER: %lu bytes, ready for input\n", size);
+    if (!WaitForChar(Input(), 30000000))
+        return FALSE;
+    LONG count = Read(Input(), line, sizeof(line));
+    BOOL ok = count == 6 && !memcmp(line, "hello\n", 6) &&
+              Write(Output(), line, count) == count;
+    bug("BOOT CONSOLE WORKER: read %ld, echo %ld\n", count, (LONG)ok);
+    return ok && size && size <= 6144;
+}
+
 int main(int argc, char **argv)
 {
-    if (argc > 1 && strcmp(argv[1], "stack") == 0)
+    if (argc > 1 && !strcmp(argv[1], "worker"))
     {
-        BOOL passed = test_stack();
+        BOOL passed = test_worker();
+        bug("BOOT CONSOLE WORKER: %s\n", passed ? "pass" : "fail");
+        return passed ? RETURN_OK : RETURN_FAIL;
+    }
+    if (argc > 1 && (!strcmp(argv[1], "stack") || !strcmp(argv[1], "direct") ||
+                     !strcmp(argv[1], "loan") || !strcmp(argv[1], "REMOVE") ||
+                     !strcmp(argv[1], "child") || !strcmp(argv[1], "pressure")))
+    {
+        struct Process *self = (struct Process *)FindTask(NULL);
+        BOOL passed;
+        shell_lower = (UBYTE *)BADDR(self->pr_StackBase) - self->pr_StackSize;
+        if (!strcmp(argv[1], "REMOVE"))
+        {
+            struct Task *worker;
+            Forbid();
+            worker = FindTask("input.device");
+            if (worker)
+                RemTask(worker);
+            Permit();
+            passed = worker && test_stack(4096, 3200, direct_write);
+        }
+        else if (!strcmp(argv[1], "loan"))
+            passed = test_stack(4096, 3200, direct_write);
+        else if (!strcmp(argv[1], "pressure"))
+            passed = test_stack(4096, 3456, no_chip);
+        else if (!strcmp(argv[1], "child"))
+            passed = CreateNewProcTags(NP_Entry, (IPTR)child_write, NP_Synchronous, TRUE,
+                NP_Output, Output(), NP_CloseOutput, FALSE, TAG_DONE) && child_passed;
+        else
+            passed = !strcmp(argv[1], "direct") ? test_direct() : test_stack(2048, 480, shell_stack);
         bug("BOOT CONSOLE STACK: %s\n", passed ? "pass" : "fail");
         return passed ? RETURN_OK : RETURN_FAIL;
     }

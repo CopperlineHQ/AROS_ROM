@@ -106,7 +106,8 @@ AROS_UFH2(static void, boot_console_packets,
 /* The native console endpoints live in the ROM's con-handler. The ROM link
  * resolves the weak references to them, here and below. A standalone
  * dos.library leaves them NULL and keeps the regular CON: path. */
-BOOL NativeOpenBootCon(struct FileHandle *, struct ExecBase *) __attribute__((weak));
+BOOL NativeOpenBootCon(struct FileHandle *, struct StackSwapStruct **,
+    struct ExecBase *) __attribute__((weak));
 
 BPTR internal_OpenBootConsole(BOOL quiet, struct BootConsole *state,
     struct DosLibrary *DOSBase)
@@ -122,7 +123,8 @@ BPTR internal_OpenBootConsole(BOOL quiet, struct BootConsole *state,
         if (AvailMem(MEMF_TOTAL | MEMF_PUBLIC) > 1024 * 1024)
             return Open(BOOT_CONSOLE_NAME, MODE_OLDFILE);
         direct = Open("NIL:", MODE_OLDFILE);
-        if (direct && NativeOpenBootCon && NativeOpenBootCon(BADDR(direct), SysBase))
+        if (direct && NativeOpenBootCon &&
+            NativeOpenBootCon(BADDR(direct), &IDosBase(DOSBase)->bootSwap, SysBase))
         {
             struct FileHandle *stream = BADDR(direct);
             SetVBuf(direct, NULL, BUF_LINE, -1);

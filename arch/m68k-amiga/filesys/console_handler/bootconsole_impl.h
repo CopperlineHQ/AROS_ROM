@@ -15,6 +15,7 @@ struct NativeBootCon
     struct MsgPort endpoint;
     struct filehandle *file;
     struct Task *owner;
+    struct StackSwapStruct **bootSwap;
     STRPTR banner;
     struct Interrupt break_handler;
     struct Library *keymap;
@@ -172,31 +173,55 @@ static IPTR NativeConWindowIO(struct NativeBootCon *state, struct DosPacket *wri
     return TRUE;
 }
 
-/* PA_CALL runs on the sender's stack. First screen setup can use nearly
- * 4 KiB and even output to an open console can reach 2 KiB. Programs
- * may also switch to private stacks without updating Exec's bounds. */
+/* Keep the swap descriptors off the caller's stack during AllocMem and
+ * FreeMem. They are only live for the duration of NewStackSwap. */
+static BOOL __attribute__((noinline)) NativeConSwapWindowIO(struct NativeBootCon *state,
+    struct DosPacket *write, UBYTE *stack, ULONG size)
+{
+    struct StackSwapStruct swap = { stack, stack + size, stack + size };
+    struct StackSwapArgs args = {{ (IPTR)state, (IPTR)write }};
+
+    return NewStackSwap(&swap, NativeConWindowIO, &args);
+}
+
+/* PA_CALL runs on the sender's stack. The guarded first Write uses
+ * about 3 KiB including the frames above this check, even without the
+ * input worker. Leave room for setup on a 4 KiB CLI stack. A private
+ * stack outside Exec's bounds has no known amount of space left. */
 static BOOL NativeConOpenWindow(struct NativeBootCon *state, struct DosPacket *write)
 {
-    ULONG needed = state->file->window ? 3072 : 6144;
+    ULONG needed = state->file->window ? 3072 : 3456;
     struct Task *task = FindTask(NULL);
     IPTR sp = (IPTR)AROS_GET_SP;
-    struct StackSwapStruct swap;
-    struct StackSwapArgs args = {0};
     UBYTE *stack;
     BOOL opened;
 
     if (sp >= (IPTR)task->tc_SPLower + needed && sp <= (IPTR)task->tc_SPUpper)
         return NativeConWindowIO(state, write);
 
+    /* Only the owner may use the dormant C shell stack. Never infer
+     * space from the registered bounds of a command running on a private
+     * stack. The original process bounds and saved SP must agree, and
+     * the live caller must be outside that allocation. Packet dispatch
+     * and direct reads serialize access until NewStackSwap returns. */
+    needed = state->file->window ? 3072 : 4096;
+    if (task == state->owner && *state->bootSwap)
+    {
+        const struct StackSwapStruct *saved = *state->bootSwap;
+        struct Process *owner = (struct Process *)task;
+        IPTR lower = (IPTR)saved->stk_Lower, upper = (IPTR)saved->stk_Upper;
+        IPTR suspended = (IPTR)saved->stk_Pointer;
+
+        if (upper == (IPTR)BADDR(owner->pr_StackBase) &&
+            upper - lower == owner->pr_StackSize && (sp < lower || sp > upper) &&
+            suspended >= lower + needed && suspended <= upper)
+            return NativeConSwapWindowIO(state, write, (UBYTE *)lower, needed);
+    }
+
     stack = AllocMem(needed, MEMF_ANY);
     if (!stack)
         return FALSE;
-    swap.stk_Lower = stack;
-    swap.stk_Upper = stack + needed;
-    swap.stk_Pointer = swap.stk_Upper;
-    args.Args[0] = (IPTR)state;
-    args.Args[1] = (IPTR)write;
-    opened = NewStackSwap(&swap, NativeConWindowIO, &args);
+    opened = NativeConSwapWindowIO(state, write, stack, needed);
     FreeMem(stack, needed);
     return opened;
 }
@@ -271,9 +296,10 @@ static BOOL NativeConStart(struct NativeBootCon *state)
         return TRUE;
     }
     state->starting = TRUE;
-    /* Do not inherit a current directory or streams from the requester. */
+    /* The window is already open at handover. The editor runs on a
+     * separate DOS stack, independent of the command using the console. */
     if (!CreateNewProcTags(NP_Entry, (IPTR)NativeConProcess, NP_Name, (IPTR)"CON",
-        NP_StackSize, CONTASK_STACKSIZE, NP_Priority, CONTASK_PRIORITY, NP_UserData, (IPTR)state,
+        NP_StackSize, 6144, NP_Priority, CONTASK_PRIORITY, NP_UserData, (IPTR)state,
         NP_Input, BNULL, NP_Output, BNULL, NP_Error, BNULL,
         NP_CurrentDir, BNULL, NP_HomeDir, BNULL, NP_CopyVars, FALSE, TAG_DONE))
     {
@@ -539,7 +565,8 @@ failed:
     return FALSE;
 }
 
-BOOL NativeOpenBootCon(struct FileHandle *stream, struct ExecBase *SysBase)
+BOOL NativeOpenBootCon(struct FileHandle *stream, struct StackSwapStruct **bootSwap,
+    struct ExecBase *SysBase)
 {
     static const char name[] = "CON:////AROS/AUTO/CLOSE/SMART/BOOT";
     struct DeviceNode node = {0};
@@ -568,6 +595,7 @@ BOOL NativeOpenBootCon(struct FileHandle *stream, struct ExecBase *SysBase)
     /* A read may still be pending when the editor inserts pasted text. */
     state->file->worker_input = state->device_bytes;
     state->owner = owner;
+    state->bootSwap = bootSwap;
     state->endpoint.mp_Node.ln_Type = NT_MSGPORT;
     state->endpoint.mp_Flags = PA_CALL;
     state->endpoint.mp_SigTask = (struct Task *)NativeConPackets;
