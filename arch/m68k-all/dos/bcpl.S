@@ -404,6 +404,10 @@ BCPL Entry
     /* FALLTHROUGH to BCPL_Exit */
 
 BCPL Exit            /*  08, void, code */
+    /* Native Exit has no BCPL global vector in A2. Skip the BCPL
+     * prologue that saves the packet wait frame through that register. */
+    .globl AOS_Exit
+AOS_Exit:
     move.l	SysBase,%a6
     sub.l	%a1,%a1
     move.l	%d1,%d2
@@ -431,6 +435,9 @@ BCPL mod            /*  14, D1 = D1 % D2 */
 
 BCPL setIO          /*  18, void, @IOStdReq, command, &data, len, offset */
     lsl.l	#2,%d1
+    /* BCPL_TaskWait uses a non-NULL ln_Name as a DosPacket pointer.
+     * NEWCON builds its requests in uninitialized stack storage. */
+    clr.l       %a0@(10,%d1)
     move.w	%d2,%a0@(28,%d1)
     move.l	%d3,%d0
     lsl.l	#2,%d0

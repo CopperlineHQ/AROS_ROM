@@ -183,17 +183,7 @@ static void internalSetTimeFromBootVolume(BPTR lock, struct DosLibrary *DOSBase)
         return ERROR_NO_FREE_STORE;
     }
 
-#ifdef __mc68000
-    /*
-     * This process mounts the boot volume and then becomes the initial
-     * shell; commands it launches run on their own cli_DefaultStack
-     * stacks, so its own stack only carries mount packets and script
-     * parsing. Its measured peak during CD32 boot is below 2 KB.
-     */
-    mp = CreateProc("Boot Mount", 0, seg, 4096);
-#else
-    mp = CreateProc("Boot Mount", 0, seg, AROS_STACKSIZE);
-#endif
+    mp = CreateProc("Boot Mount", 0, seg, PROC_STACKSIZE);
     if (mp == NULL) {
         DeleteMsgPort(reply_mp);
         if (my_dp)

@@ -94,6 +94,8 @@ void internal_ChildFree(APTR tid, struct DosLibrary * DOSBase);
     struct CommandLineInterface *cli = NULL;
     struct Process              *me = (struct Process *)FindTask(NULL);
     ULONG                        old_sig = 0;
+    SIPTR                        old_input_signal = 0;
+    struct FileHandle           *migrated_input = NULL;
     APTR                         entry;
     BOOL                         added;
 #if defined(__AROSEXEC_SMP__)
@@ -538,6 +540,19 @@ void internal_ChildFree(APTR tid, struct DosLibrary * DOSBase);
     /* Abuse pr_Result2 to point to the *real* entry point */
     process->pr_Result2 = (SIPTR)entry;
 
+    /* A synchronous child can exit as soon as it is scheduled. Move
+     * interactive input while its process and file handle are still
+     * owned by this setup code. Packet delivery may wait, so do it
+     * before Forbid(). */
+    if (defaults[19].ti_Data && IsInteractive(process->pr_CIS))
+    {
+        migrated_input = BADDR(process->pr_CIS);
+        if (dopacket5f(&old_input_signal, migrated_input->fh_Type,
+                       ACTION_CHANGE_SIGNAL, (SIPTR)migrated_input->fh_Arg1,
+                       (SIPTR)&process->pr_MsgPort, 0, 0, 0) == DOSFALSE)
+            old_input_signal = 0;
+    }
+
     /* Use AddTask() instead of NewAddTask().
      * Blizzard SCSI Kit boot ROM plays SetFunction() tricks with
      * AddTask() and assumes it is called by a process early enough!
@@ -564,41 +579,24 @@ void internal_ChildFree(APTR tid, struct DosLibrary * DOSBase);
         if (SECURITY_ACTIVE && segList)
             secSetTaskOwnerFromSegment(&process->pr_Task, segList);
         Permit();
-        /* Use defaults[19].ti_Data instead of testing against
-         * (process->pr_Flags & PRF_SYNCHRONOUS).
-         *
-         * If the priority of the new process is higher than ours,
-         * the new process can be scheduled, completed, and freed
-         * before we get to this check - and we would then be
-         * comparing via a pointer to a stale structure that
-         * may have been overwritten.
-         */
         if (defaults[19].ti_Data)
         {
-             /* If we *are* synchronous, then 'process' is still valid.
-              */
-             SIPTR oldSignal = 0;
-             struct FileHandle *fh = NULL;
-
-            /* Migrate the CIS handle to the new process */
-            if (IsInteractive(process->pr_CIS)) {
-                fh = BADDR(process->pr_CIS);
-
-                if (dopacket5f(&oldSignal, fh->fh_Type, ACTION_CHANGE_SIGNAL, (SIPTR)fh->fh_Arg1, (SIPTR)&process->pr_MsgPort, 0, 0, 0) == DOSFALSE)
-                    oldSignal = 0;
-            }
-
             D(bug("[createnewproc] Waiting for task to die...\n"));
             internal_ChildWait(&me->pr_Task, DOSBase);
 
-            if (fh && oldSignal) {
-                DoPkt(fh->fh_Type, ACTION_CHANGE_SIGNAL, (SIPTR)fh->fh_Arg1, oldSignal, 0, 0, 0);
+            /* A child that owns the input has already closed it. */
+            if (migrated_input && old_input_signal && !defaults[3].ti_Data) {
+                DoPkt(migrated_input->fh_Type, ACTION_CHANGE_SIGNAL,
+                      (SIPTR)migrated_input->fh_Arg1, old_input_signal, 0, 0, 0);
             }
         }
 
         goto end;
     }
     Permit();
+    if (migrated_input && old_input_signal)
+        DoPkt(migrated_input->fh_Type, ACTION_CHANGE_SIGNAL,
+              (SIPTR)migrated_input->fh_Arg1, old_input_signal, 0, 0, 0);
 
     /* Fall through */
 enomem:
