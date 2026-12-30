@@ -266,10 +266,9 @@ void internal_ChildFree(APTR tid, struct DosLibrary * DOSBase);
      */
     process->pr_StackSize = defaults[9].ti_Data;
     /* Enforce the platform's minimum process stack. */
-    if (process->pr_StackSize < PROC_MINSTACKSIZE)
-    {
-        process->pr_StackSize = PROC_MINSTACKSIZE;
-    }
+    ULONG minimum = PROC_MINSTACKSIZE(defaults[13].ti_Data /* NP_Cli */, process->pr_StackSize);
+    if (process->pr_StackSize < minimum)
+        process->pr_StackSize = minimum;
 
     stack = AllocMem(process->pr_StackSize, MEMF_PUBLIC);
     ENOMEM_IF(stack == NULL);

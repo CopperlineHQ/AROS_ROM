@@ -23,7 +23,9 @@ BOOL dos_GuardPackedRead(BPTR file, APTR buffer);
 /* DOS launches commands on a separate stack. A 4 KiB command stack
  * overruns on nested Run/System calls even when the console is idle. */
 #define PROC_STACKSIZE     6144
-#define PROC_MINSTACKSIZE  PROC_STACKSIZE
+/* Only a standalone process asking for a smaller stack may use the
+ * smaller floor. Shells and RunCommand still need the full command stack. */
+#define PROC_MINSTACKSIZE(cli, requested) ((cli) || !(requested) ? PROC_STACKSIZE : 4096)
 
 /* A 512 KiB Chip + 512 KiB Slow machine reports its Slow bank as FAST.
  * Keep stream buffers small on the whole 1 MiB class of machines, while

@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2020, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Open the file information window for a specified file.
 */
@@ -12,6 +12,7 @@
 
 #include "workbench_intern.h"
 #include "support.h"
+#include "handler.h"
 
 #include <aros/debug.h>
 
@@ -69,6 +70,8 @@
                 { NP_ConsoleTask, (IPTR)BNULL },
                 { NP_CurrentDir, (IPTR)BNULL },
                 { NP_Name, (IPTR)"Workbench" },
+                { NP_ExitCode, (IPTR)DesktopExit },
+                { NP_ExitData, (IPTR)WorkbenchBase },
                 { NP_Cli, TRUE },
                 { NP_Priority, 1 },
                 { TAG_END , 0 }

@@ -478,7 +478,7 @@ ULONG TD_InitTask(struct TrackDiskBase *tdb)
          * measured peak stack use is around half a KB, and its stack
          * is chip RAM on an unexpanded machine.
          */
-        TASKTAG_STACKSIZE, 4096,
+        TASKTAG_STACKSIZE, 2048,
         TASKTAG_ARG1, FindTask(0),
         TASKTAG_ARG2, tdb,
         TAG_DONE);
@@ -562,7 +562,7 @@ static void TD_BootNode(
     {
         /* The ROM floppy handler needs the same stack with or without
          * expansion RAM. FileSystem.resource can override this request. */
-        devnode->dn_StackSize = 6144;
+        devnode->dn_StackSize = 4608;
         AddBootNode(pp[DE_BOOTPRI + 4], 0, devnode, NULL);
     }
 }

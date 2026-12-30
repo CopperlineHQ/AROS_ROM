@@ -58,6 +58,7 @@ struct WorkbenchBase
     
     BOOL                    wb_Initialized;             /* Has the library been intialized in libOpen? */
     BOOL                    wb_WBStarted;               /* StartWorkbench() started WB? */
+    struct HandlerContext  *wb_DesktopHandler;         /* Ports owned by the embedded desktop */
     BOOL                    wb_HandlerStarted;          /* The command task initialized its ports. */
 
     /* TO BE REMOVED AFTER ABIv1 STABILIZATION */

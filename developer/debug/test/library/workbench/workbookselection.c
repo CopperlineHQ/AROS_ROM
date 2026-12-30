@@ -219,6 +219,10 @@ int main(int argc, char **argv)
             UnlockPubScreen(NULL, screen);
         } else
             check(FALSE, "lock Workbench screen");
+        Forbid();
+        BOOL separate = FindTask("Workbench Handler") != NULL;
+        Permit();
+        check(!separate, "browsing drawers needs only the desktop task");
         if (volume && RemDosEntry(volume))
             FreeDosEntry(volume);
         CloseDevice((struct IORequest *)io);

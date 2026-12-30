@@ -33,12 +33,15 @@ static int WBInit(LIBBASETYPEPTR LIBBASE)
     
     /* Initialize handler message port -------------------------------------*/
     memset( &WorkbenchBase->wb_HandlerPort, 0, sizeof( WorkbenchBase->wb_HandlerPort ) );
-    WorkbenchBase->wb_HandlerPort.mp_SigBit  = SIGBREAKB_CTRL_F;
     WorkbenchBase->wb_HandlerPort.mp_Flags   = PA_IGNORE;
     NEWLIST(&(WorkbenchBase->wb_HandlerPort.mp_MsgList));
 
     /* Initialize miscellanous variables -----------------------------------*/
     WorkbenchBase->wb_DefaultStackSize = AROS_STACKSIZE;
+#ifdef WB_SMALL_MEMORY_LIMIT
+    if (AvailMem(MEMF_PUBLIC | MEMF_TOTAL) <= WB_SMALL_MEMORY_LIMIT)
+        WorkbenchBase->wb_DefaultStackSize = WB_SMALL_TOOL_STACK;
+#endif
 D(bug("[WBLIB] WBInit: Using %d Bytes for DefaultStackSize\n", WorkbenchBase->wb_DefaultStackSize));
 
     return TRUE;

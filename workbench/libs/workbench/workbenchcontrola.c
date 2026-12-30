@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2011, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc: Change global options and control the Workbench in various ways.
 */
@@ -12,6 +12,8 @@
 
 #include "workbench_intern.h"
 #include "support.h"
+#include "handler.h"
+#include "desktop.h"
 
 /*****************************************************************************
 
@@ -58,6 +60,15 @@
     {
         switch (tag->ti_Tag)
         {
+            case WBCTRLA_AttachHandler:
+                if (tag->ti_Data)
+                    *(ULONG *)tag->ti_Data = AttachDesktopHandler(WorkbenchBase);
+                break;
+
+            case WBCTRLA_DispatchHandler:
+                DispatchDesktopHandler(WorkbenchBase, tag->ti_Data);
+                break;
+
             case WBCTRLA_IsOpen:
                 /* TODO: Do something... */
                 break;
