@@ -288,8 +288,11 @@ static APTR td_alloc_databuffer(struct TrackDiskBase *tdb, ULONG size)
 {
     APTR buffer = NULL;
 
-    /* Without a read cache the blitter decodes into this buffer. */
-    if (tdb->td_tcSlotSize == TD_TRACKCACHE_DISABLED && tdb->td_GfxBase)
+    /* A decoded DD track costs 5,632 bytes. On split-memory machines
+     * the blitter can decode in the DMA buffer and the CPU can keep the
+     * result in Slow/Fast RAM. Keep direct blits on Chip-only machines. */
+    if (tdb->td_tcSlotSize == TD_TRACKCACHE_DISABLED && tdb->td_GfxBase &&
+        AvailMem(MEMF_FAST | MEMF_LARGEST) < size)
         buffer = AllocMem(size, MEMF_CHIP);
     /* Otherwise only the CPU uses it. Keep it at the top of RAM with the
      * task stacks, clear of the Chip RAM that Kickstart leaves free. */
@@ -681,6 +684,10 @@ static UBYTE td_decodebuffer_ados(struct TDU *tdu, struct TrackDiskBase *tdb)
                 if (!blit_to_cache)
                     CopyMem(mfmdata, secdata, 512);
             }
+            /* Both decoders advance through the odd words while reading
+             * the even words at a fixed offset. Skip that verified second
+             * half before looking for the next sector's sync word. */
+            raw += 256;
             tdb->td_sectorbits |= 1 << trackoffs;
         }
 end:

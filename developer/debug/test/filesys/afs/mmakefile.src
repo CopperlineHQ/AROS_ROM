@@ -34,8 +34,14 @@ USER_CPPFLAGS :=
 
 %build_progs mmake=test-filesys-afs-notify \
     files=notify targetdir=$(AROS_TESTS)/filesys/afs
-#MM- test-filesys-afs-amiga-m68k : test-filesys-afs-bulkfootprint
-#MM- test-filesys-afs-amiga-m68k-quick : test-filesys-afs-bulkfootprint-quick
+#MM- test-filesys-afs-amiga-m68k : test-filesys-afs-bulkfootprint test-filesys-afs-floppystack
+#MM- test-filesys-afs-amiga-m68k-quick : test-filesys-afs-bulkfootprint-quick test-filesys-afs-floppystack-quick
+#MM test-filesys-afs-floppystack : includes linklibs
+
+USER_LDFLAGS := -static
+%build_prog mmake=test-filesys-afs-floppystack \
+    files=floppystack progname=floppystack targetdir=$(AROS_TESTS)/filesys/afs
+
 #MM test-filesys-afs-bulkfootprint : includes linklibs
 
 -include $(SRCDIR)/arch/$(CPU)-$(ARCH)/filesys/afs/make.opts
