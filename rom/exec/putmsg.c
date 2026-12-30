@@ -67,7 +67,8 @@
 } /* PutMsg() */
 
 /*
- * Add a message to the port's list and wake the owner.
+ * Add a message to the port's list and wake the owner. For PA_CALL,
+ * return the captured callback for the sender to invoke synchronously.
  *
  * Messages may be sent from interrupts, so the list is protected with
  * Disable() for the local core and a spinlock on SMP. Two SMP rules
@@ -83,7 +84,7 @@
  *    message is visible the receiver may run, consume it and free the port.
  * Type 0 leaves ln_Type alone (remtask.c / service.c rely on that).
  */
-void InternalPutMsgType(struct MsgPort *port, struct Message *message, UBYTE type, struct ExecBase *SysBase)
+APTR InternalQueueMsg(struct MsgPort *port, struct Message *message, UBYTE type, struct ExecBase *SysBase)
 {
     UBYTE flags;
     BYTE  sigbit;
@@ -135,16 +136,10 @@ void InternalPutMsgType(struct MsgPort *port, struct Message *message, UBYTE typ
             case PA_CALL:
                 D(bug("[EXEC] PutMsg: PA_CALL -> Func @ 0x%p\n", sigtask, port);)
 
-#if defined(__AROSEXEC_SMP__)
-                //TODO! - the called function must be SMP safe.
-#endif
-                /* Call the function in mp_SigTask. */
-                AROS_UFC2NR(void, sigtask,
-                    AROS_UFCA(struct MsgPort *,  port,    D0),
-                    AROS_UFCA(struct ExecBase *, SysBase, A6));
-                break;
+                return sigtask;
         }
     }
+    return NULL;
 }
 
 void InternalPutMsg(struct MsgPort *port, struct Message *message, struct ExecBase *SysBase)

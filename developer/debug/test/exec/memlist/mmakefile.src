@@ -8,6 +8,6 @@ USER_LDFLAGS := -static
 #MM test-exec-memlist : includes linklibs
 
 %build_progs mmake=test-exec-memlist \
-    files=memlist targetdir=$(AROS_TESTS)/exec/memlist
+    files="memlist allocstack" targetdir=$(AROS_TESTS)/exec/memlist
 
 %common
