@@ -22,36 +22,23 @@ static LONG PartitionEBRCheckPartitionTable
         struct PartitionHandle *root
     )
 {
-union {
-    struct MBR mbr;
-    UBYTE space[4096];
-} sector;
+    struct MBR *ebr = (struct MBR *)root->buffer;
+    struct PartitionType type;
+    struct TagItem tags[] = {{PT_TYPE, (IPTR)&type}, {TAG_DONE, 0}};
 
-struct PartitionType type;
-struct TagItem tags[] = {{PT_TYPE, (IPTR)&type}, {TAG_DONE, 0}};
-
-    if ((root->de.de_SizeBlock << 2) > sizeof(sector))
+    /* The handle owns a sector buffer, as for RDB. Check the size in
+     * longwords before readBlock converts it to bytes. */
+    if (!root->root || !root->root->table || root->root->table->type != PHPTT_MBR ||
+        root->de.de_SizeBlock < sizeof(*ebr) / 4 ||
+        root->de.de_SizeBlock > sizeof(root->buffer) / 4)
         return 0;
 
-    if (readBlock(PartitionBase, root, 0, &sector.mbr) == 0)
-    {
-        if (AROS_LE2WORD(sector.mbr.magic) == 0xAA55)
-        {
-            if (root->root != NULL)
-            {
-                GetPartitionAttrs(root, tags);
-                if (
-                        (root->root->table->type == PHPTT_MBR) &&
-                        (type.id[0] == MBRT_EXTENDED
-                        || type.id[0] == MBRT_EXTENDED2)
-                    )
-                {
-                    return 1;
-                }
-            }
-        }
-    }
-    return 0;
+    GetPartitionAttrs(root, tags);
+    if (type.id_len != 1 || (type.id[0] != MBRT_EXTENDED && type.id[0] != MBRT_EXTENDED2))
+        return 0;
+
+    return readBlock(PartitionBase, root, 0, ebr) == 0 &&
+           AROS_LE2WORD(ebr->magic) == MBR_MAGIC;
 }
 
 static LONG PartitionEBROpenPartitionTable
@@ -60,57 +47,39 @@ static LONG PartitionEBROpenPartitionTable
         struct PartitionHandle *root
     )
 {
-LONG error = 0;
-struct PartitionHandle *ph;
-struct MBR *ebr;
-UBYTE i;
-ULONG block_no = 0;
-BOOL atEnd = FALSE;
+    struct MBR *ebr = (struct MBR *)root->buffer;
+    ULONG block_no = 0;
 
-    ebr = AllocMem(root->de.de_SizeBlock<<2, MEMF_PUBLIC);
-    if (ebr != NULL)
+    /* The probe checked the buffer size. Each new handle copies the
+     * fields it needs before the next record overwrites the buffer. */
+    NEWLIST(&root->table->list);
+    do
     {
-        NEWLIST(&root->table->list);
-        for (i = 0; !atEnd && error == 0; i++)
+        ULONG count;
+
+        if (readBlock(PartitionBase, root, block_no, ebr) != 0 ||
+            AROS_LE2WORD(ebr->magic) != MBR_MAGIC)
+            goto failed;
+
+        count = MBRGetLE32(&ebr->pcpt[0].count_sector);
+        if (count)
         {
-            if (readBlock(PartitionBase, root, block_no, ebr) == 0)
-            {
-                if (AROS_LE2WORD(ebr->magic) == 0xAA55)
-                {
-                    /* Create handle for current EBR's logical partition */
-
-                    if (MBRGetLE32(&ebr->pcpt[0].count_sector) != 0)
-                    {
-                        ph = PartitionEBRNewHandle(PartitionBase, root,
-                            ebr->pcpt[0].type,
-                            block_no + MBRGetLE32(&ebr->pcpt[0].first_sector),
-                            MBRGetLE32(&ebr->pcpt[0].count_sector),
-                            block_no);
-                        if (ph != NULL)
-                        {
-                            Enqueue(&root->table->list, &ph->ln);
-                        }
-                        else
-                            error = 1;
-                    }
-
-                    /* Get location of next EBR in chain */
-
-                    block_no = MBRGetLE32(&ebr->pcpt[1].first_sector);
-                    if (block_no == 0)
-                        atEnd = TRUE;
-                }
-                else
-                    error = 1;
-            }
-            else
-                error = 1;
+            struct PartitionHandle *ph = PartitionEBRNewHandle(PartitionBase, root,
+                ebr->pcpt[0].type, block_no + MBRGetLE32(&ebr->pcpt[0].first_sector),
+                count, block_no);
+            if (!ph)
+                goto failed;
+            Enqueue(&root->table->list, &ph->ln);
         }
-        FreeMem(ebr, root->de.de_SizeBlock<<2);
-    }
-    else
-        error = 1;
-    return error;
+        block_no = MBRGetLE32(&ebr->pcpt[1].first_sector);
+    } while (block_no);
+    return 0;
+
+failed:
+    /* OpenPartitionTable discards the table itself on failure. Release
+     * any logical partitions we have already linked into it. */
+    PartitionFreeHandles(PartitionBase, &root->table->list, sizeof(struct EBRData));
+    return 1;
 }
 
 static void PartitionEBRClosePartitionTable
@@ -119,8 +88,6 @@ static void PartitionEBRClosePartitionTable
         struct PartitionHandle *root
     )
 {
-struct PartitionHandle *ph;
-
     PartitionFreeHandles(PartitionBase, &root->table->list, sizeof(struct EBRData));
 }
 
