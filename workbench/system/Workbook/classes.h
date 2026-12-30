@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 2011, The AROS Development Team. All rights reserved.
+    Copyright (C) 2011-2026, The AROS Development Team. All rights reserved.
 
     Desc: Workbook classes
 */
@@ -120,6 +120,8 @@ Class *WBSet_MakeClass(struct WorkbookBase *wb);
 #define WBIA_Icon                (WBIA_Dummy+2)	/* struct DiskObject * */
 #define WBIA_Label               (WBIA_Dummy+3)	/* CONST_STRPTR */
 #define WBIA_Screen              (WBIA_Dummy+4)	/* struct Screen * */
+#define WBIA_OriginX             (WBIA_Dummy+5)  /* LONG */
+#define WBIA_OriginY             (WBIA_Dummy+6)  /* LONG */
 
 /* Internal attributes */
 #define WBIA_Positioned          (WBIA_Dummy+128) /* BOOL */

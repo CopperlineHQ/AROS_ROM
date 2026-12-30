@@ -41,7 +41,7 @@ const struct TagItem wbIcon_DrawTags[] = {
     { TAG_DONE },
 };
 
-void wbIcon_Update(Class *cl, Object *obj)
+void wbIcon_Update(Class *cl, Object *obj, struct TagItem *tags)
 {
     struct WorkbookBase *wb = (APTR)cl->cl_UserData;
     struct wbIcon *my = INST_DATA(cl, obj);
@@ -57,30 +57,25 @@ void wbIcon_Update(Class *cl, Object *obj)
     my->DrawOffsetX = -rect.MinX;
     my->DrawOffsetY = -rect.MinY;
 
-    /* If the icon is outside of the bounds for this
-     * screen, ignore the position information
-     */
-    if ((my->Icon->do_CurrentX != NO_ICON_POSITION ||
-         my->Icon->do_CurrentY != NO_ICON_POSITION) && my->Screen) {
-        if ((my->Icon->do_CurrentX != NO_ICON_POSITION &&
-            (my->Icon->do_CurrentX < my->Screen->LeftEdge ||
-            (my->Icon->do_CurrentX > (my->Screen->LeftEdge + my->Screen->Width - w)))) ||
-            (my->Icon->do_CurrentY != NO_ICON_POSITION &&
-            (my->Icon->do_CurrentY < my->Screen->TopEdge ||
-            (my->Icon->do_CurrentY > (my->Screen->TopEdge + my->Screen->Height - h))))) {
-            my->Icon->do_CurrentY = NO_ICON_POSITION;
-            my->Icon->do_CurrentX = NO_ICON_POSITION;
-        }
+    /* Saved positions are relative to the drawer's virtual origin.
+     * Translate before testing bounds, keeping the disk object intact.
+     * Unsigned subtraction also handles extreme values from disk. */
+    LONG x = my->Icon->do_CurrentX;
+    LONG y = my->Icon->do_CurrentY;
+    my->Positioned = x != NO_ICON_POSITION && y != NO_ICON_POSITION;
+    if (my->Positioned) {
+        x = (ULONG)x - (ULONG)GetTagData(WBIA_OriginX, 0, tags);
+        y = (ULONG)y - (ULONG)GetTagData(WBIA_OriginY, 0, tags);
+        if (x < my->Screen->LeftEdge || x > my->Screen->LeftEdge + my->Screen->Width - w ||
+            y < my->Screen->TopEdge || y > my->Screen->TopEdge + my->Screen->Height - h)
+            my->Positioned = FALSE;
     }
 
-    D(bug("%s: %dx%d @%d,%d (%s)\n", my->File, (int)w, (int)h, (WORD)my->Icon->do_CurrentX, (WORD)my->Icon->do_CurrentY, my->Label));
-    my->Positioned = my->Icon->do_CurrentX != NO_ICON_POSITION &&
-                     my->Icon->do_CurrentY != NO_ICON_POSITION;
     SetAttrs(obj,
-        GA_Left, (my->Icon->do_CurrentX == NO_ICON_POSITION) ? ~0 : my->Icon->do_CurrentX + rect.MinX,
+        GA_Left, my->Positioned ? x + rect.MinX : ~0,
         /* Classic Workbench leaves one pixel between Y=0 icons and the
          * inner top edge of the window or backdrop screen. */
-        GA_Top, (my->Icon->do_CurrentY == NO_ICON_POSITION) ? ~0 : my->Icon->do_CurrentY + rect.MinY + 1,
+        GA_Top, my->Positioned ? y + rect.MinY + 1 : ~0,
         GA_Width, w,
         GA_Height, h,
         TAG_END);
@@ -132,7 +127,7 @@ static IPTR wbIconNew(Class *cl, Object *obj, struct opSet *ops)
     if (my->Label == NULL)
         goto error;
 
-    wbIcon_Update(cl, obj);
+    wbIcon_Update(cl, obj, ops->ops_AttrList);
 
     return (IPTR)obj;
 
