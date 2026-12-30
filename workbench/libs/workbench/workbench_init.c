@@ -98,7 +98,9 @@ BOOL EnsureWorkbenchHandler(struct WorkbenchBase *WorkbenchBase)
                 {NP_Entry, (IPTR)WorkbenchHandler},
                 {NP_Name, (IPTR)"Workbench Handler"},
                 {NP_UserData, (IPTR)&startup},
-                {NP_StackSize, 8129},
+                /* The worker loads tools and relays messages. Each tool
+                 * gets its own stack, independent of this request. */
+                {NP_StackSize, 6144},
                 {TAG_DONE, 0}
             };
 
