@@ -79,7 +79,7 @@ struct OpenScreenActionMsg
 {
     struct IntuiActionMsg msg;
     struct IntScreen *Screen;
-    struct NewScreen *NewScreen;
+    UWORD Type;
     struct List *List;
     BOOL Success;
 };
@@ -95,40 +95,99 @@ extern const ULONG defaultdricolors[DRIPEN_NUMDRIPENS];
 static const char THIS_FILE[] = __FILE__;
 #endif
 
-/*****************************************************************************
-
-    NAME */
-        AROS_LH1(struct Screen *, OpenScreen,
-
-/*  SYNOPSIS */
-        AROS_LHA(struct NewScreen *, newScreen, A0),
-
-/*  LOCATION */
-        struct IntuitionBase *, IntuitionBase, 33, Intuition)
-
-/*  FUNCTION
-
-    INPUTS
-
-    RESULT
-
-    NOTES
-
-    EXAMPLE
-
-    BUGS
-
-    SEE ALSO
-
-    INTERNALS
-        The function relies on private data being passed in
-        DimensionInfo.reserved[0] by graphics.library/GetDisplayInfoData().
-        Keep this in sync when modifying the code.
-
-*****************************************************************************/
+/* Release the construction tags before rendering the screen bar. */
+static void __attribute__((noinline)) CreateDepthGadget(struct IntScreen *screen,
+                                                      struct IntuitionBase *IntuitionBase)
 {
-    AROS_LIBFUNC_INIT
+    IPTR height = screen->Screen.BarHeight + 1;
+    struct TagItem sdepth_tags[] =
+    {
+        {GA_Image,     0            },
+        {GA_Top,       0            },
+        {GA_Height,    height       },
+        {GA_SysGadget, TRUE         },
+        {GA_SysGType,  GTYP_SDEPTH  },
+        {GA_RelVerify, TRUE         },
+        {TAG_DONE,     0UL          }
+    };
 
+    struct TagItem image_tags[] =
+    {
+        {IA_Left         , 0                   },
+        {IA_Height       , height              },
+        {SYSIA_Which     , SDEPTHIMAGE         },
+        {SYSIA_DrawInfo  , (IPTR)&screen->DInfo},
+        {SYSIA_Size      , screen->Screen.Flags & SCREENHIRES ?
+                           SYSISIZE_MEDRES : SYSISIZE_LOWRES},
+        {TAG_DONE                              }
+    };
+
+    struct Object *im = 0;
+
+    if (!(screen->Screen.Flags & SCREENQUIET))
+    {
+        im = NewObjectA(NULL, SYSICLASS, image_tags);
+    }
+
+    sdepth_tags[0].ti_Data = (IPTR)im;
+
+    screen->depthgadget = NewObjectA(IBase->windowsysiclass, NULL, sdepth_tags);
+
+    DEBUG_OPENSCREEN(dprintf("OpenScreen: DepthGadget 0x%lx\n",
+                 screen->depthgadget));
+
+    screen->Screen.FirstGadget = (struct Gadget *)screen->depthgadget;
+    if (screen->Screen.FirstGadget)
+    {
+        struct TagItem gadtags[] =
+        {
+            {GA_RelRight, 0},
+            {TAG_DONE, 0}
+        };
+        IPTR width; /* AROS: Changed from int to IPTR, 64-bit fix */
+
+        GetAttr(GA_Width, screen->depthgadget, &width);
+
+        gadtags[0].ti_Data = -width + 1;
+        SetAttrsA(screen->depthgadget, gadtags);
+        screen->Screen.FirstGadget->GadgetType |= GTYP_SCRGADGET;
+    } else {
+        if (im) DisposeObject(im);
+    }
+}
+
+
+/* Only alpha screens need a separate RastPort for the opaque fill. */
+static void __attribute__((noinline)) InitAlphaBitMap(struct BitMap *bitmap,
+    struct IntuitionBase *IntuitionBase)
+{
+    struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
+    struct RastPort rport;
+
+    InitRastPort(&rport);
+    rport.BitMap = bitmap;
+    SetRPAttrs(&rport, RPTAG_PenMode, FALSE, RPTAG_FgColor, 0xFF000000, TAG_DONE);
+    RectFill(&rport, 0, 0, GetBitMapAttr(bitmap, BMA_WIDTH) - 1,
+             GetBitMapAttr(bitmap, BMA_HEIGHT) - 1);
+    DeinitRastPort(&rport);
+}
+
+/* Only these results survive into decoration, rendering and publication.
+ * Drop the display queries, mode tags and temporary raster state before
+ * calling into the decorator or running synchronous input actions. */
+struct ScreenSetup
+{
+    struct IntScreen *screen;
+    UWORD type;
+    BOOL showpointer, workbench, clear, li_inited;
+#ifdef USEWINDOWLOCK
+    BOOL dowindowlock;
+#endif
+};
+
+static BOOL __attribute__((noinline)) PrepareScreen(struct NewScreen *newScreen,
+    struct ScreenSetup *setup, struct IntuitionBase *IntuitionBase)
+{
     struct GfxBase        *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
     struct LayersBase     *LayersBase = GetPrivIBase(IntuitionBase)->LayersBase;
     struct Library        *UtilityBase = GetPrivIBase(IntuitionBase)->UtilityBase;
@@ -142,9 +201,8 @@ static const char THIS_FILE[] = __FILE__;
     UWORD                 *customdripens = NULL;
     ULONG                 *colors32 = NULL;
     WORD                   sysfont = -1;
-    BOOL                   ok = TRUE, rp_inited = FALSE, li_inited = FALSE, sharepens = FALSE, likewb = FALSE;
+    BOOL                   ok = TRUE, li_inited = FALSE, sharepens = FALSE, likewb = FALSE;
 #ifdef USEWINDOWLOCK
-    BOOL                   windowlock = FALSE;
     BOOL                   dowindowlock = TRUE;
 #endif
     struct Rectangle      *dclip = NULL;
@@ -182,19 +240,6 @@ static const char THIS_FILE[] = __FILE__;
     ULONG                  compflags = COMPF_ABOVE; // Default to AmigaOS like behaviour.
     struct Hook            *compalphahook = NULL;
     LONG                   reqpixfmt = -1;
-
-    struct TagItem   modetags[] =
-    {
-        { BIDTAG_Depth        , 0UL   },
-        { BIDTAG_DesiredWidth , 0UL   },
-        { BIDTAG_DesiredHeight, 0UL   },
-        { BIDTAG_NominalWidth , 0UL   },
-        { BIDTAG_NominalHeight, 0UL   },
-        { BIDTAG_DIPFMustHave , 0UL   },
-        /* A short screen is not a request to repeat its rows. */
-        { BIDTAG_DIPFMustNotHave, SPECIAL_FLAGS | DIPF_IS_SCANDBL },
-        { TAG_DONE                    }
-    };
 
     ULONG modeid = INVALID_ID;
 
@@ -244,8 +289,7 @@ static const char THIS_FILE[] = __FILE__;
     }
     if (!CyberGfxBase)
     {
-        FireScreenNotifyMessage(0, SNOTIFY_AFTER_OPENSCREEN, IntuitionBase);
-        return NULL;
+        return FALSE;
     }
 
     if (!LocaleBase)
@@ -282,7 +326,7 @@ static const char THIS_FILE[] = __FILE__;
     }
 #endif
 
-    screen = NewObjectA(IBase->screenclass,0,0);
+    setup->screen = screen = NewObjectA(IBase->screenclass,0,0);
 
     DEBUG_OPENSCREEN(dprintf("OpenScreen: screen 0x%lx\n", screen));
 
@@ -294,12 +338,8 @@ static const char THIS_FILE[] = __FILE__;
     if (screen == NULL)
     {
         SetError(OSERR_NOMEM);
-        ok = FALSE;
+        return FALSE;
     }
-
-    /* Without a screen object there is nothing the tags could set up */
-    if (!ok)
-        tagList = NULL;
 
     /*
      * Evaluate the tags. The tag functions accept a NULL list: GetTagData()
@@ -1070,6 +1110,19 @@ static const char THIS_FILE[] = __FILE__;
 #ifndef __AROS__
         WORD bestwidth,bestheight;
 #endif
+        struct TagItem modetags[] =
+        {
+            { BIDTAG_Depth        , 0UL   },
+            { BIDTAG_DesiredWidth , 0UL   },
+            { BIDTAG_DesiredHeight, 0UL   },
+            { BIDTAG_NominalWidth , 0UL   },
+            { BIDTAG_NominalHeight, 0UL   },
+            { BIDTAG_DIPFMustHave , 0UL   },
+            /* A short screen is not a request to repeat its rows. */
+            { BIDTAG_DIPFMustNotHave, SPECIAL_FLAGS | DIPF_IS_SCANDBL },
+            { TAG_DONE                    }
+        };
+
         modetags[0].ti_Data = ns.Depth;
         modetags[1].ti_Data = ns.Width;
         modetags[2].ti_Data = ns.Height;
@@ -1137,7 +1190,6 @@ static const char THIS_FILE[] = __FILE__;
     DEBUG_OPENSCREEN(dprintf("OpenScreen: ModeID 0x%08lx\n", modeid));
 
     InitRastPort(&screen->Screen.RastPort);
-    rp_inited = TRUE;
     success = FALSE;
 
     if (ok && (displayinfo = FindDisplayInfo(modeid)) != NULL &&
@@ -1367,17 +1419,7 @@ static const char THIS_FILE[] = __FILE__;
             if (screen->Screen.RastPort.BitMap)
             {
                 if (reqpixfmt >= 0)
-                {
-                    /* An alpha screen starts opaque, not as transparent zeroes */
-                    struct RastPort rport;
-
-                    InitRastPort(&rport);
-                    rport.BitMap = screen->AllocatedBitMap;
-                    SetRPAttrs(&rport, RPTAG_PenMode, FALSE, RPTAG_FgColor, 0xFF000000, TAG_DONE);
-                    RectFill(&rport, 0, 0, GetBitMapAttr(rport.BitMap, BMA_WIDTH) - 1,
-                             GetBitMapAttr(rport.BitMap, BMA_HEIGHT) - 1);
-                    DeinitRastPort(&rport);
-                }
+                    InitAlphaBitMap(screen->AllocatedBitMap, IntuitionBase);
                 UpdateScreenBitMap(&screen->Screen, IntuitionBase);
 #ifndef __AROS__
                 /*
@@ -2183,6 +2225,66 @@ static const char THIS_FILE[] = __FILE__;
 
 #endif
 
+    setup->type = ns.Type;
+    setup->showpointer = showpointer;
+    setup->workbench = workbench;
+    setup->clear = ok && layer_info_hook == LAYERS_BACKFILL && ClearScreenOnOpen(&ns);
+    setup->li_inited = li_inited;
+#ifdef USEWINDOWLOCK
+    setup->dowindowlock = dowindowlock;
+#endif
+    return ok;
+}
+
+/*****************************************************************************
+
+    NAME */
+        AROS_LH1(struct Screen *, OpenScreen,
+
+/*  SYNOPSIS */
+        AROS_LHA(struct NewScreen *, newScreen, A0),
+
+/*  LOCATION */
+        struct IntuitionBase *, IntuitionBase, 33, Intuition)
+
+/*  FUNCTION
+
+    INPUTS
+
+    RESULT
+
+    NOTES
+
+    EXAMPLE
+
+    BUGS
+
+    SEE ALSO
+
+    INTERNALS
+        The function relies on private data being passed in
+        DimensionInfo.reserved[0] by graphics.library/GetDisplayInfoData().
+        Keep this in sync when modifying the code.
+
+*****************************************************************************/
+{
+    AROS_LIBFUNC_INIT
+
+    struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
+    struct LayersBase *LayersBase = GetPrivIBase(IntuitionBase)->LayersBase;
+    struct ScreenSetup setup = {0};
+    BOOL ok = PrepareScreen(newScreen, &setup, IntuitionBase);
+    struct IntScreen *screen = setup.screen;
+#ifdef USEWINDOWLOCK
+    BOOL windowlock = FALSE;
+#endif
+
+    if (!screen)
+    {
+        FireScreenNotifyMessage(0, SNOTIFY_AFTER_OPENSCREEN, IntuitionBase);
+        return NULL;
+    }
+
     if (ok)
     {
         struct TagItem sysi_tags[] =
@@ -2241,67 +2343,7 @@ static const char THIS_FILE[] = __FILE__;
         ok = int_InitDecorator(&screen->Screen);
         if (ok)
         {
-#define SDEPTH_HEIGHT (screen->Screen.BarHeight + 1)
-#ifdef IA_Screen
-#undef IA_Screen
-#endif
-#define IA_Screen    (IA_Dummy + 0x1f) /* OS v44 includes!*/
-
-            struct TagItem sdepth_tags[] =
-            {
-                {GA_Image,     0            },
-                {GA_Top,       0            },
-                {GA_Height,    SDEPTH_HEIGHT},
-                {GA_SysGadget, TRUE         },
-                {GA_SysGType,  GTYP_SDEPTH  },
-                {GA_RelVerify, TRUE         },
-                {TAG_DONE,     0UL          }
-            };
-
-            struct TagItem image_tags[] =
-            {
-                {IA_Left         , 0                   },
-                //{IA_Width        , SDEPTH_WIDTH + 1    },
-                {IA_Height       , SDEPTH_HEIGHT       },
-                {SYSIA_Which     , SDEPTHIMAGE         },
-                {SYSIA_DrawInfo  , (IPTR)&screen->DInfo},
-                {SYSIA_Size      , screen->Screen.Flags & SCREENHIRES ?
-                                   SYSISIZE_MEDRES : SYSISIZE_LOWRES},
-                {TAG_DONE                              }
-            };
-
-            struct Object *im = 0;
-
-            if (!(screen->Screen.Flags & SCREENQUIET))
-            {
-                im = NewObjectA(NULL, SYSICLASS, image_tags);
-            }
-
-            sdepth_tags[0].ti_Data = (IPTR)im;
-
-            screen->depthgadget = NewObjectA(IBase->windowsysiclass, NULL, sdepth_tags );
-
-            DEBUG_OPENSCREEN(dprintf("OpenScreen: DepthGadget 0x%lx\n",
-                         screen->depthgadget));
-
-            screen->Screen.FirstGadget = (struct Gadget *)screen->depthgadget;
-            if (screen->Screen.FirstGadget)
-            {
-                struct TagItem gadtags[] =
-                {
-                        {GA_RelRight, 0},
-                        {TAG_DONE  }
-                };
-                IPTR width; /* AROS: Changed from int to IPTR, 64-bit fix */
-
-                GetAttr(GA_Width, screen->depthgadget, &width);
-
-                gadtags[0].ti_Data = -width + 1;
-                SetAttrsA(screen->depthgadget, gadtags);
-                screen->Screen.FirstGadget->GadgetType |= GTYP_SCRGADGET;
-            } else {
-                if (im) DisposeObject(im);
-            }
+            CreateDepthGadget(screen, IntuitionBase);
 
 #if DEBUG
             {
@@ -2316,7 +2358,7 @@ static const char THIS_FILE[] = __FILE__;
 #ifdef USEWINDOWLOCK
             /* let's wait for user to finish window drag/size actions to avoid
             deadlocks and not break user's input */
-            if (dowindowlock && (!(FindTask(NULL) == ((struct IIHData *)IBase->InputHandler->is_Data)->InputDeviceTask)))
+            if (setup.dowindowlock && (!(FindTask(NULL) == ((struct IIHData *)IBase->InputHandler->is_Data)->InputDeviceTask)))
             {
                 LOCKWINDOW;
                 windowlock = TRUE;
@@ -2334,7 +2376,7 @@ static const char THIS_FILE[] = __FILE__;
             /* An installed backfill hook owns the background, including a
              * no-op hook used to retain a preloaded custom bitmap. SetRast
              * bypasses that hook and would erase the caller's picture. */
-            if (layer_info_hook == LAYERS_BACKFILL && ClearScreenOnOpen(&ns))
+            if (setup.clear)
                 SetRast(&screen->Screen.RastPort, screen->Pens[BACKGROUNDPEN]);
 
             D(bug("SetRast() called\n"));
@@ -2342,7 +2384,7 @@ static const char THIS_FILE[] = __FILE__;
             DEBUG_OPENSCREEN(dprintf("OpenScreen: Creating screen bar\n"));
 
 #ifdef SKINS
-            if (workbench)
+            if (setup.workbench)
             {
 #if 1
                 if (IBase->IControlPrefs.ic_Flags & (ICF_DISAPPEARINGTITLEBAR | ICF_NOWBTITLEBAR)) screen->SpecialFlags |= SF_AppearingBar;
@@ -2361,9 +2403,9 @@ static const char THIS_FILE[] = __FILE__;
 
         if (ok)
         {
-            if ((ns.Type & SCREENTYPE) == CUSTOMSCREEN)
+            if ((setup.type & SCREENTYPE) == CUSTOMSCREEN)
             {
-                screen->ShowPointer = showpointer;
+                screen->ShowPointer = setup.showpointer;
             } else {
                 screen->ShowPointer = TRUE;
             }
@@ -2386,7 +2428,7 @@ static const char THIS_FILE[] = __FILE__;
             struct List *list = LockPubScreenList();
 
             /* Additional dupe check, just to be sure */
-            if (!workbench && screen->pubScrNode && (ps = (struct PubScreenNode *)FindName(list,screen->pubScrNode->psn_Node.ln_Name)))
+            if (!setup.workbench && screen->pubScrNode && (ps = (struct PubScreenNode *)FindName(list,screen->pubScrNode->psn_Node.ln_Name)))
             {
                 ok = FALSE;
             }
@@ -2396,7 +2438,7 @@ static const char THIS_FILE[] = __FILE__;
                 struct OpenScreenActionMsg msg;
 
                 msg.Screen = screen;
-                msg.NewScreen = &ns;
+                msg.Type = setup.type;
                 msg.List = list;
 
                 DoSyncAction((APTR)int_openscreen,&msg.msg,IntuitionBase);
@@ -2422,7 +2464,7 @@ static const char THIS_FILE[] = __FILE__;
             KillScreenBar(&screen->Screen, IntuitionBase);
         }
 
-        if (li_inited)
+        if (setup.li_inited)
         {
             DEBUG_OPENSCREEN(dprintf("OpenScreen: Get ThinLayerInfo\n"));
             ThinLayerInfo(&screen->Screen.LayerInfo);
@@ -2476,7 +2518,7 @@ static const char THIS_FILE[] = __FILE__;
             CloseFont(screen->DInfo.dri_Font);
         }
 
-        if (screen->AllocatedBitMap && !(ns.Type & CUSTOMBITMAP))
+        if (screen->AllocatedBitMap && !(setup.type & CUSTOMBITMAP))
         {
             DEBUG_OPENSCREEN(dprintf("OpenScreen: Free BitMap\n"));
             FreeBitMap(screen->AllocatedBitMap);
@@ -2488,11 +2530,8 @@ static const char THIS_FILE[] = __FILE__;
             FreeMem(screen->Screen.ViewPort.RasInfo, sizeof (struct RasInfo));
         }
 
-        if (rp_inited)
-        {
-            DEBUG_OPENSCREEN(dprintf("OpenScreen: Trash Rastport\n"));
-            DeinitRastPort(&screen->Screen.RastPort);
-        }
+        DEBUG_OPENSCREEN(dprintf("OpenScreen: Trash Rastport\n"));
+        DeinitRastPort(&screen->Screen.RastPort);
 
         DEBUG_OPENSCREEN(dprintf("OpenScreen: Free Screen\n"));
         DisposeObject((APTR)screen);
@@ -2522,7 +2561,6 @@ VOID int_openscreen(struct OpenScreenActionMsg *msg,
 {
     struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
     struct IntScreen *screen = msg->Screen;
-    struct NewScreen *ns = msg->NewScreen;
     struct List *list = msg->List;
     struct Screen *oldFirstScreen;
     struct RethinkDisplayActionMsg rmsg;
@@ -2547,7 +2585,7 @@ VOID int_openscreen(struct OpenScreenActionMsg *msg,
     if (takeLock) lock = LockIBase((IPTR)NULL);
 
     oldFirstScreen = IntuitionBase->FirstScreen;
-    if (ns->Type & SCREENBEHIND)
+    if (msg->Type & SCREENBEHIND)
     {
         struct Screen **ptr = &IntuitionBase->FirstScreen;
 
@@ -2592,7 +2630,7 @@ VOID int_openscreen(struct OpenScreenActionMsg *msg,
     }
 
 #ifdef SKINS
-    if (!(ns->Type & SCREENBEHIND))
+    if (!(msg->Type & SCREENBEHIND))
     {
         // workaround: do not send the event for SCREENBEHIND cause it'd reset the DPMS counter
         QueryBlankerEvent(BLANKEREVENT_SCREENDEPTH,(ULONG)screen->IMonitorNode,IntuitionBase);
