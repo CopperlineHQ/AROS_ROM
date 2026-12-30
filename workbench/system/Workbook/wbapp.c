@@ -25,6 +25,7 @@
 #include "workbook_intern.h"
 #include "workbook_menu.h"
 #include "classes.h"
+#include "../../libs/workbench/desktop.h"
 
 struct wbApp {
     struct MsgPort *WinPort;
@@ -120,6 +121,11 @@ static IPTR WBAppDispose(Class *cl, Object *obj, Msg msg)
     if (my->Root)
         DisposeObject(my->Root);
 
+    /* A Quit event can coincide with a queued hide or drawer request.
+     * Unregistration stops delivery, but outstanding messages need replies. */
+    struct Message *pending;
+    while ((pending = GetMsg(my->AppPort)))
+        ReplyMsg(pending);
     DeleteMsgPort(my->AppPort);
     DeleteMsgPort(my->WinPort);
 
@@ -329,6 +335,11 @@ static IPTR WBAppWorkbench(Class *cl, Object *obj, Msg msg)
     struct wbApp *my = INST_DATA(cl, obj);
     BOOL done = FALSE;
 
+    ULONG handlerMask = 0;
+    struct TagItem control[] = {
+        { WBCTRLA_AttachHandler, (IPTR)&handlerMask }, { TAG_DONE, 0 }
+    };
+    WorkbenchControlA(NULL, control);
     if (RegisterWorkbench(my->AppPort)) {
         /* Do not create visible Workbench state until registration succeeds. */
         my->Root = NewObject(WBWindow, NULL,
@@ -346,7 +357,12 @@ static IPTR WBAppWorkbench(Class *cl, Object *obj, Msg msg)
         while (!done) {
             ULONG mask;
 
-            mask = Wait(my->AppMask | my->WinMask);
+            mask = Wait(my->AppMask | my->WinMask | handlerMask);
+            if (mask & handlerMask) {
+                control[0].ti_Tag = WBCTRLA_DispatchHandler;
+                control[0].ti_Data = mask & handlerMask;
+                WorkbenchControlA(NULL, control);
+            }
 
             if (mask & my->AppMask) {
                 struct WBHandlerMessage *wbhm;

@@ -55,8 +55,15 @@ int main(void)
     if (!screen)
         return RETURN_FAIL;
 
+    /* Our public screen lock must prevent closure. Intuition still waits
+     * for the desktop's hide reply, then asks it to show the windows. */
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
     {
+        if (CloseWorkBench())
+        {
+            bug("WORKBOOK TITLE FAIL: closed a locked screen\n");
+            return RETURN_FAIL;
+        }
         if (!OpenWorkbenchObjectA(cases[i].path, NULL))
         {
             bug("WORKBOOK TITLE FAIL: cannot open %s\n", cases[i].path);

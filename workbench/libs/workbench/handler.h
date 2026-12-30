@@ -54,6 +54,9 @@ struct WorkbenchHandlerStartup
     BOOL ready;
 };
 
+void DesktopExit(void);
+ULONG AttachDesktopHandler(struct WorkbenchBase *WorkbenchBase);
+void DispatchDesktopHandler(struct WorkbenchBase *WorkbenchBase, ULONG signals);
 BOOL EnsureWorkbenchHandler(struct WorkbenchBase *WorkbenchBase);
 
 /*** Prototypes *************************************************************/

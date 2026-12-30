@@ -5,6 +5,7 @@
 #include <aros/debug.h>
 #include <dos/dosextens.h>
 #include <dos/dostags.h>
+#include <exec/memory.h>
 #include <proto/arossupport.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
@@ -12,6 +13,7 @@
 
 enum { normal = 6144, large = 12288 };
 static volatile ULONG process_size, cli_size, active_size;
+static volatile ULONG largest;
 static ULONG failures;
 
 static LONG measure(void)
@@ -19,6 +21,7 @@ static LONG measure(void)
     struct Process *p = (struct Process *)FindTask(NULL);
     struct CommandLineInterface *cli = Cli();
 
+    largest = AvailMem(MEMF_PUBLIC | MEMF_LARGEST);
     process_size = p->pr_StackSize;
     cli_size = cli ? cli->cli_DefaultStack * CLI_DEFAULTSTACK_UNIT : 0;
     active_size = (UBYTE *)p->pr_Task.tc_SPUpper - (UBYTE *)p->pr_Task.tc_SPLower;
@@ -34,14 +37,23 @@ static void check(BOOL ran, CONST_STRPTR stage, ULONG expected)
         ++failures;
 }
 
-static void process(BPTR seg, ULONG request, ULONG expected)
+static void process(BPTR seg, ULONG request, ULONG expected, BOOL cli)
 {
     struct TagItem tags[] = {
         { NP_Seglist, seg }, { NP_FreeSeglist, FALSE }, { NP_Synchronous, TRUE },
-        { NP_Cli, TRUE }, { request ? NP_StackSize : TAG_IGNORE, request }, { TAG_DONE, 0 }
+        { NP_Cli, cli }, { request || !cli ? NP_StackSize : TAG_IGNORE, request }, { TAG_DONE, 0 }
     };
     active_size = 0;
-    check(CreateNewProc(tags) != NULL, request ? "explicit" : "inherited", expected);
+    BOOL ran = CreateNewProc(tags) != NULL;
+    if (cli)
+        check(ran, request ? "explicit" : "inherited", expected);
+    else
+    {
+        bug("STACK POLICY no CLI: requested %lu, process %lu, active %lu\n",
+            request, process_size, active_size);
+        if (!ran || process_size != expected || cli_size || active_size != expected)
+            ++failures;
+    }
 }
 
 static void command(BPTR seg, ULONG request, ULONG expected)
@@ -51,6 +63,44 @@ static void command(BPTR seg, ULONG request, ULONG expected)
     bug("STACK POLICY RunCommand: requested %lu, active %lu\n", request, active_size);
     if (rc != RETURN_OK || active_size != expected)
         ++failures;
+}
+
+/* Leave two separated ranges for a command and its data. A 6 KiB stack
+ * must leave a 32 KiB allocation possible on an unexpanded machine. */
+static void fragmented(BPTR seg)
+{
+    struct { UBYTE *addr; ULONG bytes; } held[16];
+    ULONG n = 0, bytes;
+
+    if (AvailMem(MEMF_PUBLIC | MEMF_TOTAL) > 512 * 1024)
+        return;
+
+    while ((bytes = AvailMem(MEMF_PUBLIC | MEMF_LARGEST)) >= normal && n < 16)
+    {
+        held[n].addr = AllocMem(bytes, MEMF_PUBLIC);
+        if (!held[n].addr)
+            break;
+        held[n++].bytes = bytes;
+    }
+    if (!n || bytes >= normal || held[0].bytes < 49152)
+        ++failures;
+    else
+    {
+        FreeMem(held[0].addr, 32768);
+        FreeMem(held[0].addr + held[0].bytes - 8192, 8192);
+        held[0].addr += 32768;
+        held[0].bytes -= 32768 + 8192;
+        largest = 0;
+        command(seg, normal, normal);
+        bug("STACK POLICY fragmented: largest %lu bytes during command\n", largest);
+        if (largest < 32768)
+            ++failures;
+    }
+    while (n)
+    {
+        --n;
+        FreeMem(held[n].addr, held[n].bytes);
+    }
 }
 
 int main(int argc, char **argv)
@@ -64,17 +114,29 @@ int main(int argc, char **argv)
     check(TRUE, child ? "SystemTags" : "initial", child ? large : normal);
     if (child || !cli)
         return failures ? RETURN_FAIL : RETURN_OK;
+    struct MsgPort *ram = DeviceProc("RAM:");
+    if (!ram || !ram->mp_SigTask)
+        return RETURN_FAIL;
+    struct Task *handler = ram->mp_SigTask;
+    ULONG size = (UBYTE *)handler->tc_SPUpper - (UBYTE *)handler->tc_SPLower;
+    bug("STACK POLICY RAM: %lu bytes\n", size);
+    if (!size || size > 4096)
+        ++failures;
     seg = CreateSegList(measure);
     if (!seg)
         return RETURN_FAIL;
-    process(seg, 2048, normal);
-    process(seg, large, large);
+    process(seg, 2048, normal, TRUE);
+    process(seg, 2048, 4096, FALSE);
+    process(seg, 4608, 4608, FALSE);
+    process(seg, 0, normal, FALSE);
+    process(seg, large, large, TRUE);
     saved = cli->cli_DefaultStack;
     cli->cli_DefaultStack = large / CLI_DEFAULTSTACK_UNIT;
-    process(seg, 0, large);
+    process(seg, 0, large, TRUE);
     cli->cli_DefaultStack = saved;
     command(seg, 2048, normal);
     command(seg, large, large);
+    fragmented(seg);
     UnLoadSeg(seg);
     if (SystemTags("stackpolicy CHILD", NP_StackSize, large, TAG_DONE) != RETURN_OK)
         ++failures;

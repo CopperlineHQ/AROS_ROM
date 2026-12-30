@@ -263,7 +263,11 @@ APTR dos_AllocCommandStack(BPTR segList, ULONG stacksize)
     if (sampleEnd)
         return guardedStack(sampleEnd, MEM_BLOCKMASK + 1, stacksize);
 
-    return AllocMem(stacksize, MEMF_ANY);
+    /* On a 512 KiB machine, use the high space left by the boot stack
+     * for temporary commands. Otherwise programs started during startup
+     * can strand command-sized holes between long-lived allocations. */
+    return AllocMem(stacksize, AvailMem(MEMF_PUBLIC | MEMF_TOTAL) <= 512 * 1024
+                               ? MEMF_REVERSE : MEMF_ANY);
 }
 
 void dos_FreeCommandStack(APTR stack, ULONG stacksize)

@@ -2,9 +2,14 @@
 
 /* Put wblaunch at the root of a writable scratch boot floppy. Run
  * "wblaunch TEST" before LoadWB with ENV: and ENVARC: available.
+ * "wblaunch DESKTOP" starts Workbook and quits it while a child is alive.
  * The worker loads a second copy from DF0 using a real tool icon. */
 #include <aros/debug.h>
 #include <dos/dosextens.h>
+#include <devices/input.h>
+#include <devices/inputevent.h>
+#include <devices/rawkeycodes.h>
+#include <exec/memory.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
 #include <intuition/intuition.h>
@@ -20,13 +25,13 @@ const char __stdiowin[] = "NIL:";
 
 /* The native DiskObject and Image layouts match the classic .info file.
  * Pointer fields on disk are presence flags. */
-static BOOL write_icon(void)
+static BOOL write_icon(ULONG requested)
 {
-    static const struct DiskObject icon = {
+    static struct DiskObject icon = {
         .do_Magic = WB_DISKMAGIC, .do_Version = WB_DISKVERSION,
         .do_Gadget = { .Width = 16, .Height = 1, .Flags = GFLG_GADGIMAGE,
                        .GadgetRender = (APTR)1 },
-        .do_Type = WBTOOL, .do_StackSize = TOOL_STACK
+        .do_Type = WBTOOL
     };
     static const struct Image image = {
         .Width = 16, .Height = 1, .Depth = 1, .ImageData = (UWORD *)1, .PlanePick = 1
@@ -35,10 +40,37 @@ static BOOL write_icon(void)
     BPTR file = Open(TOOL ".info", MODE_NEWFILE);
     if (!file)
         return FALSE;
+    icon.do_StackSize = requested;
     BOOL ok = Write(file, (APTR)&icon, sizeof(icon)) == sizeof(icon) &&
               Write(file, (APTR)&image, sizeof(image)) == sizeof(image) &&
               Write(file, &data, sizeof(data)) == sizeof(data);
     return Close(file) && ok;
+}
+
+/* The scratch boot has no competing windows. Use the actual Quit shortcut. */
+static BOOL quit_desktop(void)
+{
+    struct MsgPort *port = CreateMsgPort();
+    struct IOStdReq *io = port ? (APTR)CreateIORequest(port, sizeof(*io)) : NULL;
+    BOOL ok = FALSE;
+
+    if (io && !OpenDevice("input.device", 0, (struct IORequest *)io, 0))
+    {
+        struct InputEvent event = { 0 };
+        event.ie_Class = IECLASS_RAWKEY;
+        event.ie_Code = RAWKEY_Q;
+        event.ie_Qualifier = IEQUALIFIER_RCOMMAND;
+        io->io_Command = IND_WRITEEVENT;
+        io->io_Data = &event;
+        io->io_Length = sizeof(event);
+        ok = DoIO((struct IORequest *)io) == 0;
+        event.ie_Code |= IECODE_UP_PREFIX;
+        DoIO((struct IORequest *)io);
+        CloseDevice((struct IORequest *)io);
+    }
+    if (io) DeleteIORequest((struct IORequest *)io);
+    if (port) DeleteMsgPort(port);
+    return ok;
 }
 
 static int child(struct WBStartup *startup)
@@ -50,9 +82,40 @@ static int child(struct WBStartup *startup)
         return RETURN_FAIL;
     bug("WB LAUNCH: child stack %ld, arguments %ld\n",
         self->pr_StackSize, startup->sm_NumArgs);
-    if (self->pr_StackSize < TOOL_STACK || startup->sm_NumArgs != 2 ||
-        !startup->sm_ArgList[0].wa_Lock || !startup->sm_ArgList[1].wa_Name ||
-        strcmp(startup->sm_ArgList[1].wa_Name, "argument with spaces"))
+    if (startup->sm_NumArgs != 2 ||
+        !startup->sm_ArgList[0].wa_Lock || !startup->sm_ArgList[1].wa_Name)
+        return RETURN_FAIL;
+    CONST_STRPTR arg = startup->sm_ArgList[1].wa_Name;
+    if (!strcmp(arg, "default stack"))
+    {
+        ULONG expected = AvailMem(MEMF_PUBLIC | MEMF_TOTAL) <= 1024 * 1024 ? 6144 : 16384;
+        if (self->pr_StackSize != expected)
+            return RETURN_FAIL;
+    }
+    else if (!strcmp(arg, "quit desktop"))
+    {
+        struct MsgPort *reply = startup->sm_Message.mn_ReplyPort;
+        ULONG tick;
+
+        if (!reply || !quit_desktop())
+            return RETURN_FAIL;
+        for (tick = 0; tick < 200; ++tick)
+        {
+            Forbid();
+            BOOL ready = FindTask("Workbench Handler") == reply->mp_SigTask &&
+                         !FindTask("Workbench");
+            Permit();
+            if (ready)
+                break;
+            Delay(1);
+        }
+        if (tick == 200)
+        {
+            bug("WB LAUNCH FAIL: desktop did not quit with a live child\n");
+            return RETURN_FAIL;
+        }
+    }
+    else if (strcmp(arg, "argument with spaces") || self->pr_StackSize < TOOL_STACK)
         return RETURN_FAIL;
     Forbid();
     port = FindPort(PORT);
@@ -73,13 +136,20 @@ int main(int argc, char **argv)
 
     if (!argc)
         return child((struct WBStartup *)argv);
-    if (argc != 2 || strcmp(argv[1], "TEST"))
+    BOOL desktop = argc == 2 && !strcmp(argv[1], "DESKTOP");
+    if (!desktop && (argc != 2 || strcmp(argv[1], "TEST")))
         return RETURN_WARN;
     existing = Lock(TOOL ".info", ACCESS_READ);
     if (existing || IoErr() != ERROR_OBJECT_NOT_FOUND)
     {
         if (existing) UnLock(existing);
         return RETURN_FAIL;
+    }
+    if (desktop)
+    {
+        if (!StartWorkbench(0, NULL))
+            return RETURN_FAIL;
+        Delay(100);
     }
     port = CreateMsgPort();
     if (!port)
@@ -95,11 +165,19 @@ int main(int argc, char **argv)
     AddPort(port);
     Permit();
 
-    if (write_icon())
+    if (write_icon(TOOL_STACK))
     {
         ULONG mask = 1UL << port->mp_SigBit;
-        for (; launches < 3; ++launches)
+        for (; launches < 4; ++launches)
         {
+            if (desktop && launches == 2)
+                args[0].ti_Data = (IPTR)"quit desktop";
+            if (launches == 3)
+            {
+                if (!write_icon(0))
+                    break;
+                args[0].ti_Data = (IPTR)"default stack";
+            }
             SetSignal(0, mask);
             if (!OpenWorkbenchObjectA(TOOL, args))
             {
@@ -122,7 +200,7 @@ int main(int argc, char **argv)
     if (worker)
         stack = (UBYTE *)worker->tc_SPUpper - (UBYTE *)worker->tc_SPLower;
     Permit();
-    BOOL ok = stack && stack <= 6144 && launches == 3;
+    BOOL ok = stack && stack <= 6144 && launches == 4;
     bug("WB LAUNCH TEST: %lu launches, worker %lu bytes, %s\n",
         launches, stack, ok ? "pass" : "FAIL");
     return ok ? RETURN_OK : RETURN_FAIL;

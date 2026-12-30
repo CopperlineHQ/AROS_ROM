@@ -223,6 +223,12 @@ int main(void)
     if (!check(opened, "open drive 0"))
         goto cleanup;
 
+    Forbid();
+    struct Task *task = FindTask("trackdisk.device");
+    ULONG stack = task ? (UBYTE *)task->tc_SPUpper - (UBYTE *)task->tc_SPLower : 0;
+    Permit();
+    check(stack && stack <= 2048, "floppy device fits a 2 KiB stack");
+
     for (attempt = 0; attempt < 60; ++attempt)
     {
         if (io_command(io, TD_CHANGESTATE) && io->io_Actual == 0)

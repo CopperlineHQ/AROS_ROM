@@ -5,6 +5,7 @@
 */
 
 #include <aros/debug.h>
+#include <aros/atomic.h>
 
 #include <exec/ports.h>
 #include <utility/hooks.h>
@@ -44,6 +45,7 @@ struct HandlerContext
 
 
 /*** Prototypes *************************************************************/
+static void Dispatch(struct HandlerContext *hc, struct WorkbenchBase *WorkbenchBase, ULONG signals);
 static BOOL __Initialize_WB(struct HandlerContext *hc, struct WorkbenchBase *WorkbenchBase);
 static VOID __Deinitialize_WB(struct HandlerContext *hc, struct WorkbenchBase *WorkbenchBase);
 
@@ -76,7 +78,6 @@ AROS_UFH3
     BOOL ready;
     struct HandlerContext  context       = { 0 };
     struct HandlerContext *hc            = &context;
-    BOOL                   running       = TRUE;
     
     SetConsoleTask(NULL);
     /*-- Initialization ----------------------------------------------------*/
@@ -87,122 +88,164 @@ AROS_UFH3
     if (!ready)
         return 20;
     
-    /*-- Event loop --------------------------------------------------------*/
-    D(bug("[WBLIB] WorkbenchHandler: entering event loop\n"));
-    
-    while (running)
-    {
-        ULONG signals = Wait(hc->hc_Signals);
-        
-        D(bug("[WBLIB] WorkbenchHandler: Got message(s)...\n"));
-        
-        /*== Messages from the library =====================================*/
-        if (signals & hc->hc_CommandSignal)
-        {
-            struct WBCommandMessage *message;
-            
-            D(bug("[WBLIB] WorkbenchHandler: Got message(s) at command port\n"));
-            
-            while ((message = WBCM(GetMsg(hc->hc_CommandPort))) != NULL)
-            {
-                /* Handle the message */
-                switch (message->wbcm_Type)
-                {
-                    case WBCM_TYPE_LAUNCH:
-                        D(bug("[WBLIB] WorkbenchHandler: Got WBCM_Launch message\n"));
-                        HandleLaunch(message);
-                        break;
-                        
-                    case WBCM_TYPE_RELAY:
-                        D(bug("[WBLIB] WorkbenchHandler: Got WBCM_Relay message\n"));
-                        HandleRelay(message);
-                        break;
-                }
-                
-                /* Deallocate the message */
-                DestroyWBCM(message);
-            }
-        }
-        
-        /*== Message replies from started WB programs ======================*/
-        if (signals & hc->hc_StartupReplySignal)
-        {
-            struct WBStartup *message;
-            
-            D(bug("[WBLIB] WorkbenchHandler: Got message(s) at startup reply port\n"));
-            
-            while ((message = WBS(GetMsg(hc->hc_StartupReplyPort))) != NULL)
-            {
-                if (message->sm_Message.mn_Node.ln_Type == NT_REPLYMSG)
-                {
-                    D(bug("[WBLIB] WorkbenchHandler: Deallocating WBStartup message and arguments\n"));
-                    DestroyWBS(message);
-                }
-                else
-                {
-                    /*
-                        Eh, we should only get replies here. Just reply the
-                        message and hope the sender will fail gracefully.
-                    */
-                    ReplyMsg((struct Message *) message);
-                }
-            }
-        }
-        
-        /*== Message replies from the workbench application ================*/
-        if (signals & hc->hc_RelayReplySignal)
-        {
-            struct WBHandlerMessage *message;
-            
-            D(bug("[WBLIB] WorkbenchHandler: Got message(s) at relay reply port\n"));
-            
-            while ((message = WBHM(GetMsg(hc->hc_RelayReplyPort))) != NULL)
-            {
-                if (message->wbhm_Message.mn_Node.ln_Type == NT_REPLYMSG)
-                {
-                    D(bug("[WBLIB] WorkbenchHandler: Deallocating WBHandlerMessage\n"));
-                    if (message->wbhm_Type == WBHM_TYPE_HIDE)
-                    {
-                        struct IntWBHandlerMessage *iwbhm = (struct IntWBHandlerMessage *)message;
-                            
-                        D(bug("[WBLIB] WorkbenchHandler: Replying IntuiMessage because Type = "
-                          "WBHM_TYPE_HIDE\n"));
-                        ReplyMsg((struct Message *)iwbhm->iwbhm_Data.Hide.imsg);
-                    }
-                    DestroyWBHM(message);
-                }
-                else
-                {
-                    /* FIXME: comment ;-) */
-                    ReplyMsg((struct Message *) message);
-                }
-            }
-            
-        }
-        
-        /*== Messages from Intuition =======================================*/
-        if (signals & hc->hc_IntuitionSignal)
-        {
-            struct IntuiMessage *message;
-            
-            D(bug("[WBLIB] WorkbenchHandler: Got message(s) at intuition port\n"));
-            
-            while ((message = (struct IntuiMessage *) GetMsg(hc->hc_IntuitionPort)))
-            {
-                HandleIntuition(message); /* takes care of replying */
-            }
-        }
-    }
-    
-    //FIXME: shutdown not properly implemented
-    
-    Deinitialize();
-    
-    return 0;
+    for (;;)
+        Dispatch(hc, WorkbenchBase, Wait(hc->hc_Signals));
 
     AROS_USERFUNC_EXIT
 }
 
+/* The built-in desktop already waits for messages. Reuse its process and
+ * stack when it owns the service from the start. If another client already
+ * needed the handler, leave that task and its outstanding replies alone. */
+ULONG AttachDesktopHandler(struct WorkbenchBase *WorkbenchBase)
+{
+    struct Process *self = (struct Process *)FindTask(NULL);
+    ULONG mask = 0;
+
+    if (self->pr_Task.tc_Node.ln_Type != NT_PROCESS ||
+        self->pr_ExitCode != DesktopExit || self->pr_ExitData != (IPTR)WorkbenchBase)
+        return 0;
+
+    ObtainSemaphore(&WorkbenchBase->wb_InitializationSemaphore);
+    if (!WorkbenchBase->wb_HandlerStarted)
+    {
+        struct HandlerContext *hc = AllocMem(sizeof(*hc), MEMF_PUBLIC | MEMF_CLEAR);
+        if (hc && Initialize())
+        {
+            AROS_ATOMIC_INC(WorkbenchBase->LibNode.lib_OpenCnt);
+            WorkbenchBase->wb_DesktopHandler = hc;
+            WorkbenchBase->wb_HandlerStarted = TRUE;
+            mask = hc->hc_Signals;
+        }
+        else if (hc)
+            FreeMem(hc, sizeof(*hc));
+    }
+    ReleaseSemaphore(&WorkbenchBase->wb_InitializationSemaphore);
+    return mask;
+}
+
+void DispatchDesktopHandler(struct WorkbenchBase *WorkbenchBase, ULONG signals)
+{
+    struct HandlerContext *hc = WorkbenchBase->wb_DesktopHandler;
+    if (hc && hc->hc_CommandPort->mp_SigTask == FindTask(NULL))
+        Dispatch(hc, WorkbenchBase, signals);
+}
+
+/* Workbook has disposed its windows and classes. Applications can outlive
+ * the desktop, so keep their original reply ports and the handler alive. */
+void DesktopExit(void)
+{
+    struct Process *self = (struct Process *)FindTask(NULL);
+    struct WorkbenchBase *WorkbenchBase = (APTR)self->pr_ExitData;
+    struct HandlerContext *hc = WorkbenchBase->wb_DesktopHandler;
+
+    if (hc && hc->hc_CommandPort->mp_SigTask == &self->pr_Task)
+    {
+        self->pr_Task.tc_Node.ln_Name = "Workbench Handler";
+        for (;;)
+            Dispatch(hc, WorkbenchBase, Wait(hc->hc_Signals));
+    }
+}
+
+static void Dispatch(struct HandlerContext *hc, struct WorkbenchBase *WorkbenchBase, ULONG signals)
+{
+    /*== Messages from the library =====================================*/
+    if (signals & hc->hc_CommandSignal)
+    {
+        struct WBCommandMessage *message;
+
+        D(bug("[WBLIB] WorkbenchHandler: Got message(s) at command port\n"));
+
+        while ((message = WBCM(GetMsg(hc->hc_CommandPort))) != NULL)
+        {
+            /* Handle the message */
+            switch (message->wbcm_Type)
+            {
+                case WBCM_TYPE_LAUNCH:
+                    D(bug("[WBLIB] WorkbenchHandler: Got WBCM_Launch message\n"));
+                    HandleLaunch(message);
+                    break;
+
+                case WBCM_TYPE_RELAY:
+                    D(bug("[WBLIB] WorkbenchHandler: Got WBCM_Relay message\n"));
+                    HandleRelay(message);
+                    break;
+            }
+
+            /* Deallocate the message */
+            DestroyWBCM(message);
+        }
+    }
+
+    /*== Message replies from started WB programs ======================*/
+    if (signals & hc->hc_StartupReplySignal)
+    {
+        struct WBStartup *message;
+
+        D(bug("[WBLIB] WorkbenchHandler: Got message(s) at startup reply port\n"));
+
+        while ((message = WBS(GetMsg(hc->hc_StartupReplyPort))) != NULL)
+        {
+            if (message->sm_Message.mn_Node.ln_Type == NT_REPLYMSG)
+            {
+                D(bug("[WBLIB] WorkbenchHandler: Deallocating WBStartup message and arguments\n"));
+                DestroyWBS(message);
+            }
+            else
+            {
+                /*
+                    Eh, we should only get replies here. Just reply the
+                    message and hope the sender will fail gracefully.
+                */
+                ReplyMsg((struct Message *) message);
+            }
+        }
+    }
+
+    /*== Message replies from the workbench application ================*/
+    if (signals & hc->hc_RelayReplySignal)
+    {
+        struct WBHandlerMessage *message;
+
+        D(bug("[WBLIB] WorkbenchHandler: Got message(s) at relay reply port\n"));
+
+        while ((message = WBHM(GetMsg(hc->hc_RelayReplyPort))) != NULL)
+        {
+            if (message->wbhm_Message.mn_Node.ln_Type == NT_REPLYMSG)
+            {
+                D(bug("[WBLIB] WorkbenchHandler: Deallocating WBHandlerMessage\n"));
+                if (message->wbhm_Type == WBHM_TYPE_HIDE)
+                {
+                    struct IntWBHandlerMessage *iwbhm = (struct IntWBHandlerMessage *)message;
+
+                    D(bug("[WBLIB] WorkbenchHandler: Replying IntuiMessage because Type = "
+                      "WBHM_TYPE_HIDE\n"));
+                    ReplyMsg((struct Message *)iwbhm->iwbhm_Data.Hide.imsg);
+                }
+                DestroyWBHM(message);
+            }
+            else
+            {
+                /* FIXME: comment ;-) */
+                ReplyMsg((struct Message *) message);
+            }
+        }
+
+    }
+
+    /*== Messages from Intuition =======================================*/
+    if (signals & hc->hc_IntuitionSignal)
+    {
+        struct IntuiMessage *message;
+
+        D(bug("[WBLIB] WorkbenchHandler: Got message(s) at intuition port\n"));
+
+        while ((message = (struct IntuiMessage *) GetMsg(hc->hc_IntuitionPort)))
+        {
+            HandleIntuition(message); /* takes care of replying */
+        }
+    }
+}
 
 static BOOL __Initialize_WB
 (
@@ -222,6 +265,10 @@ static BOOL __Initialize_WB
         /* Store command port ----------------------------------------------*/
         hc->hc_CommandPort   = &(WorkbenchBase->wb_HandlerPort);
         
+        /* The two queues are drained together. Share a private signal so
+         * DOS calls in the desktop cannot consume a command's Ctrl-F. */
+        hc->hc_CommandPort->mp_SigBit = hc->hc_RelayReplyPort->mp_SigBit;
+
         /* Calculate and store signal flags --------------------------------*/
         hc->hc_CommandSignal      = 1UL << hc->hc_CommandPort->mp_SigBit;
         hc->hc_StartupReplySignal = 1UL << hc->hc_StartupReplyPort->mp_SigBit;
@@ -238,7 +285,7 @@ static BOOL __Initialize_WB
         WorkbenchBase->wb_HandlerPort.mp_Flags   = PA_SIGNAL;
         
         /* Make sure to process messages that arrived before we were ready -*/
-        Signal(FindTask(NULL), SIGBREAKF_CTRL_F);
+        Signal(FindTask(NULL), hc->hc_CommandSignal);
         
         /* Register ourselves with Intuition -------------------------------*/
         AlohaWorkbench(hc->hc_IntuitionPort);
@@ -402,7 +449,7 @@ static void __HandleIntuition_WB
 {
     struct IntWBHandlerMessage *iwbhm;
     
-    if (message->Class == IDCMP_WBENCHMESSAGE)
+    if (message->Class == IDCMP_WBENCHMESSAGE && WorkbenchBase->wb_WorkbenchPort)
     {
         switch (message->Code)
         {
@@ -413,7 +460,8 @@ D(bug("[WBLIB] __HandleIntuition_WB: WBENCHOPEN\n"));
             case WBENCHCLOSE:
 D(bug("[WBLIB] __HandleIntuition_WB: WBENCHCLOSE\n"));
                 iwbhm = CreateIWBHM(WBHM_TYPE_HIDE, hc->hc_RelayReplyPort);
-                iwbhm->iwbhm_Data.Hide.imsg = message;
+                if (iwbhm)
+                    iwbhm->iwbhm_Data.Hide.imsg = message;
                 break;
             default:
                 iwbhm = NULL;
@@ -431,6 +479,8 @@ D(bug("[WBLIB] __HandleIntuition_WB: Forwarding message to Workbench port @ %p\n
             if (message->Code == WBENCHCLOSE)
                 return;
         }
+        else if (iwbhm)
+            DestroyIWBHM(iwbhm);
     }
     
     ReplyMsg((struct Message *) message);

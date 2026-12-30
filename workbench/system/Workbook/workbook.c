@@ -171,8 +171,11 @@ error:
         if (wb->wb_GadToolsBase)
             CloseLibrary(wb->wb_GadToolsBase);
 
+        if (wb->wb_UtilityBase)
+            CloseLibrary(wb->wb_UtilityBase);
+
         if (wb->wb_IntuitionBase)
-            CloseLibrary(wb->wb_GadToolsBase);
+            CloseLibrary(wb->wb_IntuitionBase);
 
         if (wb->wb_DOSBase)
             CloseLibrary(wb->wb_DOSBase);

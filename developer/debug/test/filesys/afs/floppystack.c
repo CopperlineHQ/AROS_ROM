@@ -60,7 +60,7 @@ int main(int argc, char **argv)
     struct MsgPort *port = ((struct FileLock *)BADDR(dir))->fl_Task;
     handler = port && port->mp_Flags == PA_SIGNAL ? port->mp_SigTask : NULL;
     stack = handler ? (UBYTE *)handler->tc_SPUpper - (UBYTE *)handler->tc_SPLower : 0;
-    check(stack && stack <= 6144, "boot floppy handler fits 6 KiB");
+    check(stack && stack <= 4608, "boot floppy handler fits 4.5 KiB");
 
     file = Open("data", MODE_NEWFILE);
     if (!check(file != BNULL, "create file"))
