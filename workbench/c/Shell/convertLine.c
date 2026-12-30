@@ -4,8 +4,6 @@
 
 #include <aros/debug.h>
 
-#include <exec/lists.h>
-#include <proto/alib.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
 
@@ -144,122 +142,105 @@ static LONG convertLoopRedir(ShellState *ss, Buffer *in, Buffer *out,
     return 0;
 }
 
-static LONG readCommandR(ShellState *ss, Buffer *in, Buffer *out,
-                         struct List *aliased)
+/* Keep only the names used for cycle detection across expansions.
+ * The line buffers belong to the caller and can be reused at each step. */
+static LONG readCommand(ShellState *ss, Buffer *in, Buffer *out)
 {
     STRPTR command = ss->command + 2;
     TEXT buf[FILE_MAX];
-    LONG i;
+    Buffer seen = {0}, expanded = {0};
+    LONG error = 0;
 
-    i = bufferReadItem(command, FILE_MAX, in, ss);
-    D(bug("[readCommandR] Got item %d: %s\n", i, command));
-
-    switch (i)
+    for (;;)
     {
-    case ITEM_QUOTED: /* no alias expansion */
-        if (in->cur < in->len)
-            ++in->cur; /* skip separator */
-        return bufferCopy(in, out, in->len - in->cur, ss);
-    case ITEM_UNQUOTED:
-        break;
-    case ITEM_NOTHING:
-        return 0;
-    default:
-        PutStr("Error in command name\n");
-        return ERROR_OBJECT_NOT_FOUND;
-    }
+        LONG item, len;
+        ULONG pos;
+        Buffer alias;
 
-    /* Is this command an alias ? */
-    if ((i = GetVar(command, buf, FILE_MAX, GVF_LOCAL_ONLY | LV_ALIAS)) > 0)
-    {
-        Buffer a = { buf, i, 0, 0 }, b = { 0 };
-        struct Node anode, *n;
-        TEXT cmd[FILE_MAX];
-        LONG error;
-
-        D(bug("Handling alias '%s'\n", command));
-        switch (bufferReadItem(cmd, FILE_MAX, &a, ss))
-        {
-        case ITEM_QUOTED:
-        case ITEM_UNQUOTED:
+        bufferReset(out);
+        item = bufferReadItem(command, FILE_MAX, in, ss);
+        if (item == ITEM_NOTHING)
             break;
-        default:
-            return ERROR_LINE_TOO_LONG; /* invalid argument line */
-        }
-
-        ForeachNode(aliased, n)
+        if (item == ITEM_QUOTED)
         {
-            if (strcmp(cmd, n->ln_Name) == 0)
-                return ERROR_LINE_TOO_LONG; /* alias loop */
+            if (in->cur < in->len)
+                ++in->cur; /* skip separator, no alias expansion */
+            error = bufferCopy(in, out, in->len - in->cur, ss);
+            break;
+        }
+        if (item != ITEM_UNQUOTED)
+        {
+            PutStr("Error in command name\n");
+            error = ERROR_OBJECT_NOT_FOUND;
+            break;
         }
 
-        D(bug("[Shell] found alias: '%s'\n", buf));
-        anode.ln_Name = cmd;
-        AddTail(aliased, &anode);
-        a.cur = 0;
+        len = GetVar(command, buf, FILE_MAX, GVF_LOCAL_ONLY | LV_ALIAS);
+        if (len <= 0)
+        {
+            error = bufferCopy(in, out, in->len - in->cur, ss);
+            break;
+        }
 
-        /* vars substitution */
-        if ((error = convertLoop(convertVar, '$', ss, &a, &b)))
-            goto endReadAlias;
+        /* As before, compare the first item before expanding variables.
+         * The next iteration will read the actual command into ss again. */
+        alias = (Buffer){ buf, len, 0, 0 };
+        item = bufferReadItem(command, FILE_MAX, &alias, ss);
+        if (item != ITEM_QUOTED && item != ITEM_UNQUOTED)
+        {
+            error = ERROR_LINE_TOO_LONG;
+            break;
+        }
+        for (pos = 0; pos < seen.len; pos += strlen(seen.buf + pos) + 1)
+        {
+            if (!strcmp(command, seen.buf + pos))
+            {
+                error = ERROR_LINE_TOO_LONG;
+                goto done;
+            }
+        }
+        if ((error = bufferAppend(command, strlen(command) + 1, &seen, ss)))
+            break;
 
-        /* alias foo bar1 [] bar2 */
-        for (i = 0; i < b.len; ++i)
-            if (b.buf[i] == '[' && b.buf[i + 1] == ']')
+        alias.cur = 0;
+        if ((error = convertLoop(convertVar, '$', ss, &alias, &expanded)))
+            break;
+
+        /* An optional [] marks the insertion point for the arguments. */
+        for (pos = 0; pos < expanded.len; ++pos)
+            if (expanded.buf[pos] == '[' && expanded.buf[pos + 1] == ']')
                 break;
 
-        bufferReset(&a);
-        if ((error = bufferCopy(&b, &a, i, ss)))
-            goto endReadAlias;
-
-        if ((TEXT *)strrchr(buf, ' ') != buf + strlen(buf) - 1
-            && in->len > in->cur && i == b.len)
-        {
-            /*
-             * We need a separator here, between the command
-             * and its first argument
-             */
-            if ((error = bufferAppend(" ", 1, &a, ss)))
-                goto endReadAlias;
-        }
-
+        if ((error = bufferCopy(&expanded, out, pos, ss)))
+            break;
         if (in->cur < in->len)
         {
-            if ((error = bufferCopy(in, &a, in->len - in->cur - 1, ss)))
-                goto endReadAlias;
+            if (pos == expanded.len && buf[len - 1] != ' ' &&
+                (error = bufferAppend(" ", 1, out, ss)))
+                break;
+            if ((error = bufferCopy(in, out, in->len - in->cur - 1, ss)))
+                break;
         }
-
-        if (i < b.len)
+        if (pos < expanded.len)
         {
-            b.cur += 2; /* skip [] */
-            if ((error = bufferCopy(&b, &a, b.len - b.cur, ss)))
-                goto endReadAlias;
+            expanded.cur += 2;
+            if ((error = bufferCopy(&expanded, out, expanded.len - expanded.cur, ss)))
+                break;
         }
+        if ((error = bufferAppend("\n", 1, out, ss)))
+            break;
 
-        if ((error = bufferAppend("\n", 1, &a, ss)))
-            goto endReadAlias;
-
-        error = readCommandR(ss, &a, out, aliased);
-
-endReadAlias:
-        bufferFree(&a, ss);
-        bufferFree(&b, ss);
-        return error;
+        /* Don't swap the allocations: readLine relies on the original
+         * command buffer retaining room for a full line. */
+        bufferReset(in);
+        if ((error = bufferCopy(out, in, out->len, ss)))
+            break;
     }
 
-    D(bug("[readCommandR] Copying buffer '%s', len %d, pos %d\n",
-        in->buf, in->len, in->cur));
-
-    return bufferCopy(in, out, in->len - in->cur, ss);
-}
-
-static LONG readCommand(ShellState *ss, Buffer *in, Buffer *out)
-{
-    struct List aliased;
-
-    NewList(&aliased);
-    bufferReset(out);
-
-    return readCommandR(ss, in, out, &aliased);
+done:
+    bufferFree(&expanded, ss);
+    bufferFree(&seen, ss);
+    return error;
 }
 
 /* The shell has the following semantics when it comes to command lines:

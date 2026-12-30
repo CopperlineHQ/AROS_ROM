@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2021, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
  */
 
 #include <aros/debug.h>
@@ -17,6 +17,33 @@
 
 #define SHELL_EMBED "T:Shell$embed"
 
+/* Only reserve the read buffer after the nested command has returned. */
+static LONG __attribute__((noinline)) appendOutput(ShellState *ss, BPTR file, Buffer *out)
+{
+    TEXT buf[512];
+    LONG size = Seek(file, 0, OFFSET_BEGINNING);
+    LONG len;
+
+    if (size < 0)
+        return IoErr();
+
+    while ((len = Read(file, buf, sizeof(buf))) > 0)
+    {
+        LONG i, error;
+
+        for (i = 0; i < len - 1; ++i)
+            if (buf[i] == '\n')
+                buf[i] = ' ';
+
+        size -= len;
+        if (size <= 0 && buf[i] == '\n')
+            --len;
+        if ((error = bufferAppend(buf, len, out, ss)))
+            return error;
+    }
+    return len == -1 ? IoErr() : 0;
+}
+
 /* BackTicks handling... like V45, we allow several embedded
  * commands, while V40 only allows one per line.
  */
@@ -24,7 +51,6 @@ LONG convertBackTicks(ShellState *ss, Buffer *in, Buffer *out, BOOL *quoted)
 {
     Buffer embedIn = {0}, embedOut = {0}; /* TODO pre-alloc */
     LONG c = 0, error = 0, n = in->len, p = 0;
-    TEXT buf[512];
     TEXT tempName[sizeof(SHELL_EMBED) + 11] = SHELL_EMBED;
     BOOL tempCreated = FALSE;
     ShellState ess = {0};
@@ -89,31 +115,7 @@ LONG convertBackTicks(ShellState *ss, Buffer *in, Buffer *out, BOOL *quoted)
        in final command line, which will be echo'ed if the var is set. */
     D(bug("[Shell] embedded command: %s\n", embedIn.buf));
     if ((error = checkLine(&ess, &embedIn, &embedOut, FALSE)) == 0)
-    {
-        LONG i, len = -1, size;
-
-        /* copy result to output */
-        if ((size = Seek(ess.newOut, 0, OFFSET_BEGINNING)) >= 0)
-        {
-            while ((len = Read(ess.newOut, buf, 512)) > 0)
-            {
-                for (i = 0; i < len - 1; ++i) /* replace all \n but last */
-                    if (buf[i] == '\n')
-                        buf[i] = ' ';
-
-                size -= len;
-
-                if (size <= 0 && buf[i] == '\n')
-                    --len;
-
-                if ((error = bufferAppend(buf, len, out, ss)))
-                    goto cleanup;
-            }
-        }
-
-        if (len == -1)
-            error = IoErr();
-    }
+        error = appendOutput(ss, ess.newOut, out);
 
 cleanup:
     Redirection_release(&ess);

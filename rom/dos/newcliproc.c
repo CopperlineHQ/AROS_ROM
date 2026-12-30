@@ -276,24 +276,11 @@ ULONG internal_CliInitAny(struct DosPacket *dp, APTR DOSBase)
     }
 
     if (cli->cli_DefaultStack == -1) {
-        /* Use the same logic as in case of NP_Cli tag in CreateNewProc()
-           pr_StackSize already contains either a copy of parents cli_DefaultsStack or value passed in
-           NP_StackSize tag */
-        cli->cli_DefaultStack = (me->pr_StackSize + CLI_DEFAULTSTACK_UNIT - 1) / CLI_DEFAULTSTACK_UNIT;
-
-#ifdef __mc68000
-        /*
-         * The command stack is chip RAM on an unexpanded Amiga and is
-         * held for as long as a launched program runs. AmigaOS shells
-         * default to 4000 bytes here; 8 KB is double that for AROS's
-         * heavier C commands without pinning a full 16 KB.
-         */
-        if (cli->cli_DefaultStack < (LONG)(8192 / CLI_DEFAULTSTACK_UNIT))
-            cli->cli_DefaultStack = (LONG)(8192 / CLI_DEFAULTSTACK_UNIT);
-#else
-        if (cli->cli_DefaultStack < (LONG)(AROS_STACKSIZE / CLI_DEFAULTSTACK_UNIT))
-            cli->cli_DefaultStack = (LONG)(AROS_STACKSIZE / CLI_DEFAULTSTACK_UNIT);
-#endif
+        /* Keep a larger inherited or explicit process stack. */
+        ULONG bytes = me->pr_StackSize;
+        if (bytes < PROC_STACKSIZE)
+            bytes = PROC_STACKSIZE;
+        cli->cli_DefaultStack = (bytes + CLI_DEFAULTSTACK_UNIT - 1) / CLI_DEFAULTSTACK_UNIT;
     }
 
     AROS_BSTR_setstrlen(cli->cli_CommandFile, 0);

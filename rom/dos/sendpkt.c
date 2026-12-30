@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2013, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc:
 */
@@ -63,12 +63,3 @@
 
     AROS_LIBFUNC_EXIT
 } /* SendPkt */
-
-/* Also needed by Dos/DoPkt() */
-void internal_SendPkt(struct DosPacket *dp, struct MsgPort *port, struct MsgPort *replyport)
-{
-    dp->dp_Port               = replyport;
-    dp->dp_Link->mn_ReplyPort = replyport;
-
-    PutMsg(port, dp->dp_Link);
-}

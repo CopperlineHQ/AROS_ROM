@@ -16,3 +16,21 @@ This exercises actual DOS/Exec allocation, not patched allocation vectors.
 Forced MEMF_REVERSE fails one of five checks; ordinary placement passes all
 five. AllocVec metadata and alignment are included when reserving other holes.
 The companion Hunk-placement test covers explicit reverse Hunk requests.
+
+Synchronous packet delivery on the Amiga ROM
+
+The same targets also build packetstack. It records how far the stack
+pointer has moved from just before Write() to a PA_CALL handler, then
+checks the packet fields, reply port and IoErr. DoPkt, WaitForChar and
+SendPkt cover long and short argument lists and an explicit reply port.
+
+Run packetstack, portstack (test-exec-execregisters) and allocstack
+(test-exec-memlist) on a quiet 68000 boot. portstack measures nested
+PutMsg/ReplyMsg callbacks. allocstack measures the deepest changed byte
+in a filled stack separately for AllocMem and FreeMem. The programs return
+20 on a delivery, allocation or stack-budget failure. The three tests
+overlap in what they measure, so their byte counts cannot be added.
+
+For the complete small-stack path, run "bootconsole stack" from
+test-filesys-console as the first command on a 512 KiB Chip + 512 KiB Slow
+floppy boot. No earlier output should open the console.

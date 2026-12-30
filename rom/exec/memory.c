@@ -425,8 +425,9 @@ void mhac_PoolMemHeaderSetup(struct MemHeader * mh, struct ProtectedPool * pool)
 
 #ifdef NO_CONSISTENCY_CHECKS
 
-#define validateHeader(mh, op, addr, size, SysBase) TRUE
-#define validateChunk(mc, prev, mh, op, addr, size, SysBase) TRUE
+#define validateHeader(mh, op, addr, size) TRUE
+#define validateChunk(mc, mh) TRUE
+#define validateAlert(mh, mc, prev, op, addr, size, tp, SysBase) ((void)0)
 
 #else
 
@@ -437,16 +438,21 @@ static ULONG memAlerts[] =
     AN_FreeTwice                /* MM_OVERLAP */
 };
 
-/* Post the alert for a MemHeader or MemChunk that failed validation */
-static void validateAlert(struct MemHeader *mh, struct MemChunk *mc, struct MemChunk *mcPrev,
-                          UBYTE op, APTR addr, IPTR size,
-                          struct TraceLocation *tp, struct ExecBase *SysBase)
+/* Only pass the diagnostic arguments and reserve the alert context when
+ * validation fails. A successful allocation can visit many chunks. */
+static void __attribute__((noinline)) validateAlert(struct MemHeader *mh,
+    struct MemChunk *mc, struct MemChunk *mcPrev, UBYTE op, APTR addr,
+    IPTR size, struct TraceLocation *tp, struct ExecBase *SysBase)
 {
     struct MMContext alertData;
 
+    /* PrepareExecBase has no TraceLocation and cannot post an alert. */
+    if (!tp)
+        return;
+
     alertData.mh     = mh;
     alertData.mc     = mc;
-    alertData.mcPrev = mcPrev;
+    alertData.mcPrev = mcPrev == (struct MemChunk *)&mh->mh_First ? NULL : mcPrev;
     alertData.func   = tp->function;
     alertData.addr   = addr;
     alertData.size   = size;
@@ -465,7 +471,7 @@ static void validateAlert(struct MemHeader *mh, struct MemChunk *mc, struct MemC
  * We intentionally don't check header's own location. We assume that in future we'll
  * be able to put MEMF_CHIP headers inside MEMF_FAST memory, for speed up.
  */
-static BOOL validateHeader(struct MemHeader *mh, UBYTE op, APTR addr, IPTR size, struct TraceLocation *tp, struct ExecBase *SysBase)
+static BOOL validateHeader(struct MemHeader *mh, UBYTE op, APTR addr, IPTR size)
 {
     IPTR first = (IPTR)mh->mh_First;
     IPTR lower = (IPTR)mh->mh_Lower;
@@ -481,17 +487,7 @@ static BOOL validateHeader(struct MemHeader *mh, UBYTE op, APTR addr, IPTR size,
         (op == MM_FREE &&
          ((IPTR)addr > upper ||
           size > upper - (IPTR)addr)))
-    {
-        /* TraceLocation is not supplied by PrepareExecBase(). Fail silently. */
-        if (tp)
-            validateAlert(mh, NULL, NULL, op, addr, size, tp, SysBase);
-
-        /*
-         * Theoretically during very early boot we can fail to post an alert (no KernelBase yet).
-         * In this case we return with fault indication.
-         */
         return FALSE;
-    }
     return TRUE;
 }
 
@@ -506,9 +502,7 @@ static BOOL validateHeader(struct MemHeader *mh, UBYTE op, APTR addr, IPTR size,
  *
  * This function is inlined for speed improvements.
  */
-static inline BOOL validateChunk(struct MemChunk *p2, struct MemChunk *p1, struct MemHeader *mh,
-                 UBYTE op, APTR addr, IPTR size,
-                 struct TraceLocation *tp, struct ExecBase *SysBase)
+static inline BOOL validateChunk(struct MemChunk *p2, struct MemHeader *mh)
 {
     IPTR start = (IPTR)p2;
     IPTR next = (IPTR)p2->mc_Next;
@@ -524,11 +518,7 @@ static inline BOOL validateChunk(struct MemChunk *p2, struct MemChunk *p1, struc
         (next && (next < start + p2->mc_Bytes ||
                    next - start - p2->mc_Bytes < MEMCHUNK_TOTAL ||
                    next > upper || sizeof(*p2) > upper - next)))
-    {
-        if (tp)
-            validateAlert(mh, p2, (p1 == (struct MemChunk *)&mh->mh_First) ? NULL : p1, op, addr, size, tp, SysBase);
         return FALSE;
-    }
 
     return TRUE;
 }
@@ -618,8 +608,9 @@ APTR stdAlloc(struct MemHeader *mh, struct MemHeaderAllocatorCtx *mhac, IPTR siz
 
 retry_alloc:
         /* Validate MemHeader before doing anything. */
-        if (!validateHeader(mh, MM_ALLOC, NULL, size, tp, SysBase))
+        if (!validateHeader(mh, MM_ALLOC, NULL, size))
         {
+            validateAlert(mh, NULL, NULL, MM_ALLOC, NULL, size, tp, SysBase);
             mc = NULL;
             goto stdalloc_done;
         }
@@ -649,8 +640,9 @@ retry_alloc:
         while (p2 != NULL)
         {
             /* Validate the current chunk */
-            if (!validateChunk(p2, p1, mh, MM_ALLOC, NULL, size, tp, SysBase))
+            if (!validateChunk(p2, mh))
             {
+                validateAlert(mh, p2, p1, MM_ALLOC, NULL, size, tp, SysBase);
                 mc = NULL;
                 goto stdalloc_done;
             }
@@ -796,8 +788,11 @@ void stdDealloc(struct MemHeader *freeList, struct MemHeaderAllocatorCtx *mhac, 
         lockMemHeader(freeList, SysBase);
 
         /* Make sure the MemHeader is OK */
-        if (!validateHeader(freeList, MM_FREE, addr, size, tp, SysBase))
+        if (!validateHeader(freeList, MM_FREE, addr, size))
+        {
+            validateAlert(freeList, NULL, NULL, MM_FREE, addr, size, tp, SysBase);
             goto stddealloc_done;
+        }
 
         /* Include the complete allocation units covered by this block,
          * but never round past the exclusive upper bound. Use differences
@@ -858,8 +853,11 @@ void stdDealloc(struct MemHeader *freeList, struct MemHeaderAllocatorCtx *mhac, 
         /* Follow the list to find a place where to insert our memory. */
         do
         {
-            if (!validateChunk(p2, p1, freeList, MM_FREE, addr, size, tp, SysBase))
+            if (!validateChunk(p2, freeList))
+            {
+                validateAlert(freeList, p2, p1, MM_FREE, addr, size, tp, SysBase);
                 goto stddealloc_done;
+            }
 
             /* Found a block with a higher address? */
             if (p2 >= p3)

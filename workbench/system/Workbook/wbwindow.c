@@ -49,6 +49,7 @@ struct wbWindow {
     Object        *ScrollH;
     Object        *ScrollV;
     Object        *Area;      /* Virual area of icons */
+    LONG           OriginX, OriginY;
     Object        *Set;       /* Set of icons */
     APTR           FilterHook;
 
@@ -443,6 +444,8 @@ static void wbAddFiles(Class *cl, Object *obj)
                 if (AddPart(path, ead.ed_Name, 1024)) {
                     iobj = NewObject(WBIcon, NULL,
                             WBIA_File, path,
+                            WBIA_OriginX, my->OriginX,
+                            WBIA_OriginY, my->OriginY,
                             WBIA_Label, ead.ed_Name,
                             WBIA_Screen, my->Window->WScreen,
                             TAG_END);
@@ -714,6 +717,8 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
 
     idcmp = IDCMP_MENUPICK | IDCMP_INTUITICKS | IDCMP_MOUSEBUTTONS;
     if (my->Path == NULL) {
+        /* Intuition refreshes the backdrop's icon gadgets on exposure.
+         * No other desktop content needs a saved copy behind windows. */
         my->Window = OpenWindowTags(NULL,
                         WA_IDCMP, 0,
                         WA_Backdrop,    TRUE,
@@ -721,7 +726,8 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
                         WA_ScreenTitle, my->ScreenTitle,
                         WA_Borderless,  TRUE,
                         WA_Activate,    TRUE,
-                        WA_SmartRefresh, TRUE,
+                        WA_SimpleRefresh, TRUE,
+                        WA_NoCareRefresh, TRUE,
                         WA_NewLookMenus, TRUE,
                         WA_PubScreen, NULL,
                         TAG_MORE, ops->ops_AttrList );
@@ -743,6 +749,8 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
 
         if (icon->do_DrawerData) {
             nwin = &icon->do_DrawerData->dd_NewWindow;
+            my->OriginX = icon->do_DrawerData->dd_CurrentX;
+            my->OriginY = icon->do_DrawerData->dd_CurrentY;
             D(bug("%s: NewWindow %p\n", __func__, nwin));
             extra[0].ti_Tag = TAG_MORE;
             extra[0].ti_Data = (IPTR)ops->ops_AttrList;

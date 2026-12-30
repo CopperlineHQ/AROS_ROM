@@ -378,9 +378,6 @@
             NP_TAGID(NP_Entry),        /* 13 */
             NP_TAGID(NP_CurrentDir),   /* 14 */
             NP_TAGID(NP_ConsoleTask),  /* 15 */
-#ifdef __mc68000
-            NP_TAGID(NP_StackSize),    /* 16 */
-#endif
         };
 #define NUM_PROCTAGS (sizeof(proctag_ids))
         struct TagItem proctags[NUM_PROCTAGS + 1];
@@ -402,11 +399,8 @@
         proctags[15].ti_Data = GetTagData(NP_ConsoleTask,
                                isAsynch ? (IPTR)BNULL :
                                (IPTR)me->pr_ConsoleTask, tags);
-#ifdef __mc68000
-        /* Shell-seg itself peaks below 2 KB during CD32 boot. Commands
-         * retain the conservative 8 KB m68k process default. */
-        proctags[16].ti_Data = 4096;
-#endif
+        /* Leave NP_StackSize on the caller's list. CreateNewProc applies
+         * inheritance and the platform minimum if needed. */
 
         static const Tag filterList[] =
         {
@@ -624,7 +618,14 @@ LONG internal_RunBootShell(APTR entry, BPTR sis, BPTR sos, BPTR script, BOOL laz
         me->pr_WindowPtr = window;
         oldName = me->pr_Task.tc_Node.ln_Name;
         me->pr_Task.tc_Node.ln_Name = "Initial CLI";
+        /* The normal requester-enabled path selects the bundled C shell.
+         * The requester-disabled fallback can select a BCPL shell, whose
+         * stack may also contain live frames growing from its lower bound. */
+        if (window != (APTR)-1)
+            IDosBase(DOSBase)->bootShell = me;
         CallEntry((STRPTR)dp, 0, (LONG_FUNC)entry, me);
+        IDosBase(DOSBase)->bootShell = NULL;
+        IDosBase(DOSBase)->bootSwap = NULL;
         me->pr_WindowPtr = oldWindow;
         me->pr_ReturnAddr = oldReturnAddr;
         me->pr_Task.tc_Node.ln_Name = oldName;

@@ -560,10 +560,9 @@ static void TD_BootNode(
 
     if (devnode)
     {
-        /* Use the native DOS process stack for the ROM floppy handler
-         * on small machines. Filesystems can supply their own stack. */
-        if (AvailMem(MEMF_PUBLIC | MEMF_TOTAL) <= 1024 * 1024)
-            devnode->dn_StackSize = 8192;
+        /* The ROM floppy handler needs the same stack with or without
+         * expansion RAM. FileSystem.resource can override this request. */
+        devnode->dn_StackSize = 6144;
         AddBootNode(pp[DE_BOOTPRI + 4], 0, devnode, NULL);
     }
 }

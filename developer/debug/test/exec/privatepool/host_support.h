@@ -115,6 +115,7 @@ struct Task { struct Node tc_Node; };
 static struct Task host_task;
 static _Atomic unsigned allocator_alerts;
 static _Atomic ULONG last_alert;
+static struct MMContext last_context;
 #define SPINLOCK_MODE_WRITE 1
 #define MEMF_SEM_PROTECTED 1
 #if defined(__AROSEXEC_SMP__)
@@ -136,7 +137,8 @@ static void host_bug(const char *fmt, ...) {
 static void Alert(ULONG code) { last_alert = code; allocator_alerts++; }
 static void Exec_ExtAlert(ULONG code, APTR caller, APTR stack, UBYTE type,
     struct MMContext *data, struct ExecBase *sys) {
-    last_alert = code; (void)caller; (void)stack; (void)type; (void)data; (void)sys;
+    last_alert = code; (void)caller; (void)stack; (void)type; (void)sys;
+    last_context = *data;
     allocator_alerts++;
 }
 static struct Task *FindTask(APTR name) { (void)name; return &host_task; }

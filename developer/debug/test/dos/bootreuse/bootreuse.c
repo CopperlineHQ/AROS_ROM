@@ -71,8 +71,9 @@ int main(int argc, char **argv)
         boot_task_exists = FindTask("Boot Mount") != NULL;
         Permit();
         check(!boot_task_exists, "no separate boot process remains waiting");
-        check(cli && cli->cli_DefaultStack * CLI_DEFAULTSTACK_UNIT >= 8192,
-              "the default command stack retains its previous size");
+        check(process->pr_StackSize == 6144 && cli &&
+              cli->cli_DefaultStack * CLI_DEFAULTSTACK_UNIT == 6144,
+              "the boot process and its commands use 6 KiB stacks");
         check(SystemTags("C:bootreuse CHILD",
                          SYS_Input, Input(), SYS_Output, Output(),
                          SYS_Asynch, FALSE, TAG_DONE) == RETURN_OK,

@@ -37,7 +37,7 @@
 
 
 /* The marker block after 'macur', allocated on first use; NULL if out of
- * memory. Used by PUSH() (dos_intern.h) once per 128 markers. */
+ * memory. Reuse an existing block after a POP across its boundary. */
 static struct markerarray *marker_next(struct markerarray *macur)
 {
     if(macur->next == NULL)
@@ -155,7 +155,7 @@ BOOL patternMatch(CONST_STRPTR pat, CONST_STRPTR str, BOOL useCase,
 
                 if(cnt2 < 0)
                 {
-                    cnt2 = 127;
+                    cnt2 = MARKERS_PER_BLOCK - 1;
                     cur2 = cur2->prev;
                 }
             }while(!cur2->marker[cnt2].type);

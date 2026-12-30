@@ -193,10 +193,6 @@ ULONG do_render_func(struct RastPort *rp, Point *src, struct Rectangle *rr,
                      RENDERFUNC render_func, APTR funcdata,
                      BOOL do_update, BOOL get_special_info, struct GfxBase *GfxBase);
 
-ULONG do_render_with_gc(struct RastPort *rp, Point *src, struct Rectangle *rr,
-                        RENDERFUNC render_func, APTR funcdata, OOP_Object *gc,
-                        BOOL do_update, BOOL get_special_info, struct GfxBase *GfxBase);
-
 ULONG do_render_planar(struct RastPort *rp, Point *src, struct Rectangle *rr,
                        RENDERFUNC render_func, PLANARRENDERFUNC planar_render,
                        APTR funcdata, OOP_Object *gc, BOOL do_update, BOOL get_special_info,
@@ -212,6 +208,21 @@ ULONG do_pixel_func(struct RastPort *rp, WORD x, WORD y,
 ULONG fillrect_render(APTR funcdata, WORD srcx, WORD srcy,
                       OOP_Object *dstbm_obj, OOP_Object *dst_gc,
                       struct Rectangle *rect, struct GfxBase *GfxBase);
+
+BOOL fillrect_planar(APTR data, WORD srcx, WORD srcy, struct BitMap *bitmap,
+                     OOP_Object *gc, const struct Rectangle *rect,
+                     const struct NativePlanarOps *planar);
+
+/* Pass the planar callback directly. An out-of-line adapter leaves a
+ * second copy of the arguments on the stack throughout rendering. */
+static inline ULONG do_render_with_gc(struct RastPort *rp, Point *src, struct Rectangle *rr,
+                        RENDERFUNC render_func, APTR funcdata, OOP_Object *gc,
+                        BOOL do_update, BOOL get_special_info, struct GfxBase *GfxBase)
+{
+    return do_render_planar(rp, src, rr, render_func,
+        render_func == fillrect_render ? fillrect_planar : NULL, funcdata, gc,
+        do_update, get_special_info, GfxBase);
+}
 
 LONG fillrect_pendrmd(struct RastPort *tp, WORD x1, WORD y1, WORD x2, WORD y2,
                       HIDDT_Pixel pix, HIDDT_DrawMode drmd, BOOL do_update, struct GfxBase *GfxBase);

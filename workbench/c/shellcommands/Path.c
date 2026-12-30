@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2011, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
 */
 
@@ -46,7 +46,7 @@
     INTERNALS
 
     HISTORY
-
+        45.5  29.12.2026  Reserve the pathname buffer only for directory entries.
 
 ******************************************************************************/
 
@@ -80,7 +80,21 @@ static PathEntryPtr InsertPathEntry(PathEntryPtr predecessor, STRPTR pathName, A
 
 static BOOL IsDirectory(BPTR lock, APTR DOSBase);
 
-AROS_SH7(Path, 45.4,
+/* The heading may open Workbench and the console. Keep the directory
+ * buffer off that call chain, and off commands which don't show a path. */
+static void __attribute__((noinline)) ShowDirectories(PathEntryPtr cur, APTR DOSBase)
+{
+    UBYTE buffer[2048];
+
+    for (; cur; cur = PE(cur->next))
+    {
+        NameFromLock(cur->lock, buffer, sizeof(buffer));
+        PutStr(buffer);
+        PutStr("\n");
+    }
+}
+
+AROS_SH7(Path, 45.5,
 AROS_SHA(STRPTR *, ,PATH,/M,NULL),
 AROS_SHA(BOOL, ,ADD,/S,NULL),
 AROS_SHA(BOOL, ,SHOW,/S,NULL),
@@ -195,21 +209,9 @@ AROS_SHA(BOOL, ,HEAD,/S,NULL))
 
     if (SHArg(SHOW))
     {
-        UBYTE Buffer[2048];
-
         PutStr("Current Directory\n");
-
-            PathEntryPtr
-        cur = NULL;
-
-        for (cur = PE(cli->cli_CommandDir); cur; cur = PE(cur->next))
-        {
-            NameFromLock (cur->lock, Buffer, sizeof (Buffer));
-            
-            PutStr(Buffer);
-            PutStr("\n");
-        }
-
+        if (cli->cli_CommandDir)
+            ShowDirectories(PE(cli->cli_CommandDir), DOSBase);
         PutStr("C:\n");
     }
 

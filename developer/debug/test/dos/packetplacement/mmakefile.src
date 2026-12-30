@@ -7,6 +7,6 @@ USER_LDFLAGS := -static
 #MM test-dos-packetplacement : includes linklibs
 
 %build_progs mmake=test-dos-packetplacement \
-    files=packetplacement targetdir=$(AROS_TESTS)/dos/packetplacement
+    files="packetplacement packetstack" targetdir=$(AROS_TESTS)/dos/packetplacement
 
 %common

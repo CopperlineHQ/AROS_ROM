@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2011, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc:
 */
@@ -9,7 +9,7 @@
 
 #include "dos_intern.h"
 
-AROS_UFP2(ULONG, BCPL_Exit,
+AROS_UFP2(ULONG, AOS_Exit,
     AROS_UFPA(LONG, returnCode, D1),
     AROS_UFPA(struct DosLibrary *, DOSBase, A6));
 
@@ -19,7 +19,7 @@ AROS_LH1(void, Exit,
 {
     AROS_LIBFUNC_INIT
 
-    AROS_UFC2(ULONG, BCPL_Exit,
+    AROS_UFC2(ULONG, AOS_Exit,
         AROS_UFCA(LONG, returnCode, D1),
         AROS_UFCA(struct DosLibrary *, DOSBase, A6));
 

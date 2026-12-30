@@ -134,7 +134,7 @@ enum
 #if defined(CONSOLE_SHOW_MENU)
 /* The menu of a console window: for every entry its kind, the MEN_CONSOLE_
    number it reports when picked (0 for titles and separators), its keyboard
-   shortcut and its label. MakeConWindow() builds the gadtools NewMenu array
+   shortcut and its label. MakeConMenu() builds the gadtools NewMenu array
    from this. */
 static const struct conmenu
 {
@@ -378,6 +378,47 @@ void close_con_window(struct filehandle *fh)
     }
 }
 
+#if defined(CONSOLE_SHOW_MENU)
+/* The temporary NewMenu array is only needed after OpenWindow has
+ * finished opening the public screen. */
+static void __attribute__((noinline)) MakeConMenu(struct filehandle *fh)
+{
+    struct TagItem menu_tags[] = {
+        {GTMN_NewLookMenus, TRUE},
+        {TAG_DONE               }
+    };
+    struct NewMenu newconmenu[NUM_CONMENU + 1];
+    ULONG i;
+
+    /* Build the menu from its description. The entry after the last one
+       stays cleared, which is NM_END. */
+    memset(newconmenu, 0, sizeof(newconmenu));
+    for (i = 0; i < NUM_CONMENU; i++) {
+        newconmenu[i].nm_Type = conmenu[i].type;
+        newconmenu[i].nm_Label = (STRPTR)conmenu[i].label;
+        if (conmenu[i].key[0])
+            newconmenu[i].nm_CommKey = (STRPTR)conmenu[i].key;
+        newconmenu[i].nm_UserData = (APTR)(IPTR)conmenu[i].id;
+
+        /* Without a close gadget there is nothing to close */
+        if (conmenu[i].id == MEN_CONSOLE_CLOSE &&
+            !(fh->nw.Flags & WFLG_CLOSEGADGET))
+            newconmenu[i].nm_Flags = NM_ITEMDISABLED;
+    }
+
+    if (fh->gtbase && (fh->winmenu = CreateMenusA(newconmenu, menu_tags))) {
+        APTR vi = GetVisualInfoA(fh->window->WScreen, NULL);
+        if (vi) {
+            if (LayoutMenusA(fh->winmenu, vi, menu_tags)) {
+                SetMenuStrip(fh->window, fh->winmenu);
+                D(bug("[con:handler] %s: menu attached\n", __func__));
+            }
+            FreeVisualInfo(vi);
+        }
+    }
+}
+#endif
+
 static LONG MakeConWindow(struct filehandle *fh)
 {
     LONG err = 0;
@@ -421,39 +462,7 @@ static LONG MakeConWindow(struct filehandle *fh)
         D(bug("[con:handler] %s: Using window  @ 0x%p\n", __func__, fh->window));
 
 #if defined(CONSOLE_SHOW_MENU)
-        struct TagItem menu_tags[] = {
-            {GTMN_NewLookMenus, TRUE},
-            {TAG_DONE               }
-        };
-        struct NewMenu newconmenu[NUM_CONMENU + 1];
-        ULONG i;
-
-        /* Build the menu from its description. The entry after the last one
-           stays cleared, which is NM_END. */
-        memset(newconmenu, 0, sizeof(newconmenu));
-        for (i = 0; i < NUM_CONMENU; i++) {
-            newconmenu[i].nm_Type = conmenu[i].type;
-            newconmenu[i].nm_Label = (STRPTR)conmenu[i].label;
-            if (conmenu[i].key[0])
-                newconmenu[i].nm_CommKey = (STRPTR)conmenu[i].key;
-            newconmenu[i].nm_UserData = (APTR)(IPTR)conmenu[i].id;
-
-            /* Without a close gadget there is nothing to close */
-            if (conmenu[i].id == MEN_CONSOLE_CLOSE &&
-                !(fh->nw.Flags & WFLG_CLOSEGADGET))
-                newconmenu[i].nm_Flags = NM_ITEMDISABLED;
-        }
-
-        if (fh->gtbase && (fh->winmenu = CreateMenusA(newconmenu, menu_tags))) {
-            APTR vi = GetVisualInfoA(fh->window->WScreen, NULL);
-            if (vi) {
-                if (LayoutMenusA(fh->winmenu, vi, menu_tags)) {
-                    SetMenuStrip(fh->window, fh->winmenu);
-                    D(bug("[con:handler] %s: menu attached\n", __func__));
-                }
-                FreeVisualInfo(vi);
-            }
-        }
+        MakeConMenu(fh);
 #endif
         fh->conreadio->io_Data = (APTR) fh->window;
         fh->conreadio->io_Length = sizeof(struct Window);

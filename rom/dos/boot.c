@@ -331,9 +331,10 @@ void __dos_Boot(struct DosLibrary *DOSBase, ULONG BootFlags, UBYTE Flags)
             if (!(BootFlags & BF_NO_STARTUP_SEQUENCE))
                 cas = Open("S:Startup-Sequence", MODE_OLDFILE);
 
-            /* An AUTO console can own the greeting until its first real
-             * use. Always show the interactive boot prompt immediately. */
-            if (banner && cas && shellentry && !(Flags & EBF_SILENTSTART))
+            /* Let an AUTO console hold the greeting until its first use,
+             * including silent startup. Buffering it in the output stream
+             * would let a direct Write() get ahead of the greeting. */
+            if (banner && cas && shellentry)
                 lazy_console = internal_DeferBootBanner(&console, cis, banner, DOSBase);
 
             if (banner && !lazy_console)

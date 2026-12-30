@@ -782,13 +782,36 @@ static void host_checks(void)
     check(Allocate(&f.header, MEMCHUNK_TOTAL) == NULL,
           "misaligned count in an aligned extent is rejected");
     check(allocator_alerts > before, "corrupt aligned pool still raises an alert");
+    check(last_context.mh == &f.header && !last_context.mc && !last_context.mcPrev &&
+          last_context.op == MM_ALLOC && last_context.size == MEMCHUNK_TOTAL,
+          "header alert identifies the request without naming a chunk");
     f.header.mh_Free++;
     before = allocator_alerts;
     f.header.mh_First->mc_Bytes = f.capacity + MEMCHUNK_TOTAL;
     check(Allocate(&f.header, MEMCHUNK_TOTAL) == NULL,
           "chunk extending past the pool is rejected");
     check(allocator_alerts > before, "out-of-bounds chunk still raises an alert");
+    check(last_context.mc == f.header.mh_First && !last_context.mcPrev &&
+          !strcmp(last_context.func, "Allocate"),
+          "first chunk alert has no predecessor and retains the caller");
     f.header.mh_First->mc_Bytes = f.capacity;
+    {
+        struct MemChunk *first = f.header.mh_First;
+        struct MemChunk *second = (struct MemChunk *)(f.base + 2 * MEMCHUNK_TOTAL);
+
+        first->mc_Bytes = MEMCHUNK_TOTAL;
+        first->mc_Next = second;
+        second->mc_Bytes = 3 * MEMCHUNK_TOTAL;
+        second->mc_Next = NULL;
+        f.header.mh_Free = 3 * MEMCHUNK_TOTAL;
+        before = allocator_alerts;
+        check(!Allocate(&f.header, 2 * MEMCHUNK_TOTAL) && allocator_alerts == before + 1 &&
+              last_context.mc == second && last_context.mcPrev == first &&
+              last_context.size == 2 * MEMCHUNK_TOTAL,
+              "failed traversal reports the offending chunk and its predecessor");
+        first->mc_Next = NULL;
+        first->mc_Bytes = f.header.mh_Free = f.capacity;
+    }
     p = Allocate(&f.header, MEMCHUNK_TOTAL);
     check(p != NULL, "allocate before invalid free test");
     if (p)
@@ -799,6 +822,9 @@ static void host_checks(void)
         stdDealloc(&f.header, NULL, p, (IPTR)-1, &t, &host_sys);
         check(allocator_alerts > before && f.header.mh_Free == free_before,
               "overflowing free is rejected without changing accounting");
+        check(last_context.op == MM_FREE && last_context.addr == p &&
+              last_context.size == (IPTR)-1 && !last_context.mc,
+              "failed free reports the original address and byte count");
         Deallocate(&f.header, p, MEMCHUNK_TOTAL);
         restored(&f);
     }

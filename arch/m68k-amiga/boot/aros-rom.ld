@@ -28,8 +28,8 @@ INCLUDE ext_objs.ld
    * would otherwise pull these into the main bank, where nothing calls them.
    * Keep this list to objects with no .rom-resident caller - a .rom module
    * calling into .ext would make the main bank depend on the extended ROM.
-   * Objects can go the other way to balance the banks: WriteStruct() and
-   * its Write*() and CallHookA() helpers are .ext-only but stay in .rom.
+   * Only icon.library calls WriteStruct(). Keep them together in .ext
+   * to leave room for the boot console in the main bank.
    */
   *libamiga.a:andrectrect.o(.text .text.* .rodata .rodata.*)
   *libamiga.a:coercemethod.o(.text .text.* .rodata .rodata.*)
@@ -50,6 +50,7 @@ INCLUDE ext_objs.ld
   *libarossupport.a:readstruct.o(.text .text.* .rodata .rodata.*)
   *libarossupport.a:readword.o(.text .text.* .rodata .rodata.*)
   *libarossupport.a:rkprintf.o(.text .text.* .rodata .rodata.*)
+  *libarossupport.a:writestruct.o(.text .text.* .rodata .rodata.*)
   *libstdc.static.a:abs.o(.text .text.* .rodata .rodata.*)
   *libstdc.static.a:atol.o(.text .text.* .rodata .rodata.*)
   *libstdc.static.a:strlcat.o(.text .text.* .rodata .rodata.*)

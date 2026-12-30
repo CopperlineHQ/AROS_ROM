@@ -307,7 +307,7 @@ static ULONG render_outside_super(struct Layer *L, struct Rectangle *torender, s
     return pixwritten;
 }
 
-static BOOL fillrect_planar(APTR data, WORD srcx, WORD srcy, struct BitMap *bitmap,
+BOOL fillrect_planar(APTR data, WORD srcx, WORD srcy, struct BitMap *bitmap,
                             OOP_Object *gc, const struct Rectangle *rect,
                             const struct NativePlanarOps *planar)
 {
@@ -329,15 +329,6 @@ BOOL copy_render_planar(APTR data, WORD x, WORD y, struct BitMap *bitmap,
         return FALSE;
     return planar->copy(planar->context, source, bitmap, x, y, rect->MinX, rect->MinY,
                         width, height, GC_DRMD(gc), GC_COLMASK(gc), brd->mask);
-}
-
-ULONG do_render_with_gc(struct RastPort *rp, Point *src, struct Rectangle *rr,
-                        RENDERFUNC render_func, APTR funcdata, OOP_Object *gc,
-                        BOOL do_update, BOOL get_special_info, struct GfxBase *GfxBase)
-{
-    return do_render_planar(rp, src, rr, render_func,
-        render_func == fillrect_render ? fillrect_planar : NULL, funcdata, gc,
-        do_update, get_special_info, GfxBase);
 }
 
 ULONG do_render_planar(struct RastPort *rp, Point *src, struct Rectangle *rr,

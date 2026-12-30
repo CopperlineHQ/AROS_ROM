@@ -18,6 +18,7 @@
 #include <dos/dosasl.h>
 #include <dos/filehandler.h>
 #include <utility/tagitem.h>
+#include <dos_platform.h>
 #include <proto/exec.h>
 #include <proto/utility.h>
 
@@ -58,6 +59,10 @@ struct IntDosBase
     struct SignalSemaphore      segsem;
     struct List                 segdata;
     struct Library              *securityBase;  /* security.library, only when resident in ROM */
+#ifdef DOS_REUSE_BOOT_PROCESS
+    struct Process              *bootShell;
+    struct StackSwapStruct      *bootSwap;
+#endif
 #ifdef __arm__
     ULONG                       arm_Arch; /* ARM-specific info for ELF loader */
     BOOL                        arm_VFP;
@@ -89,7 +94,6 @@ struct DAList
 #ifndef EOF
 #define EOF -1
 #endif
-#include <dos_platform.h>
 #ifndef PROC_STACKSIZE
 #define PROC_STACKSIZE AROS_STACKSIZE
 #endif
@@ -131,15 +135,30 @@ LONG FollowSoftlink(BPTR cur, struct DevProc *dvp, CONST_STRPTR name, SoftlinkFu
 struct DosPacket *allocdospacket(void);
 void freedospacket(struct DosPacket *dp);
 SIPTR dopacket(SIPTR *res2, struct MsgPort *port, LONG action, SIPTR arg1, SIPTR arg2, SIPTR arg3, SIPTR arg4, SIPTR arg5, SIPTR arg6, SIPTR arg7);
-void internal_SendPkt(struct DosPacket *dp, struct MsgPort *port, struct MsgPort *replyport);
+static inline void internal_SendPkt(struct DosPacket *dp, struct MsgPort *port,
+                                    struct MsgPort *replyport)
+{
+    dp->dp_Port = replyport;
+    dp->dp_Link->mn_ReplyPort = replyport;
+    PutMsg(port, dp->dp_Link);
+}
+
 struct DosPacket *internal_WaitPkt(struct MsgPort *msgPort);
 void internal_ReplyPkt(struct DosPacket *dp, struct MsgPort *replyPort, SIPTR res1, LONG res2);
 SIPTR handleNIL(LONG action, SIPTR arg1, SIPTR arg2, SIPTR arg3);
 
-/* dopacket() with arg6 and arg7 zero, which is all that C callers need */
-SIPTR dopacket5f(SIPTR *res2, struct MsgPort *port, LONG action, SIPTR arg1, SIPTR arg2, SIPTR arg3, SIPTR arg4, SIPTR arg5);
-/* dopacket() without res2 and with arg3 to arg7 zero */
-SIPTR dopacket2f(struct MsgPort *port, LONG action, SIPTR arg1, SIPTR arg2);
+/* BCPL supplies all seven arguments. Pad shorter calls at the call site:
+ * an out-of-line wrapper keeps two argument lists live through PA_CALL. */
+static inline SIPTR dopacket5f(SIPTR *res2, struct MsgPort *port, LONG action,
+                               SIPTR arg1, SIPTR arg2, SIPTR arg3, SIPTR arg4, SIPTR arg5)
+{
+    return dopacket(res2, port, action, arg1, arg2, arg3, arg4, arg5, 0, 0);
+}
+
+static inline SIPTR dopacket2f(struct MsgPort *port, LONG action, SIPTR arg1, SIPTR arg2)
+{
+    return dopacket(NULL, port, action, arg1, arg2, 0, 0, 0, 0, 0);
+}
 
 #define dopacket5(base, res2, port, action, arg1, arg2, arg3, arg4, arg5) dopacket5f(res2, port, action, (SIPTR)(arg1), (SIPTR)(arg2), (SIPTR)(arg3), (SIPTR)(arg4), (SIPTR)(arg5))
 #define dopacket4(base, res2, port, action, arg1, arg2, arg3, arg4)       dopacket5f(res2, port, action, (SIPTR)(arg1), (SIPTR)(arg2), (SIPTR)(arg3), (SIPTR)(arg4), 0)
@@ -215,17 +234,21 @@ struct marker
     CONST_STRPTR str; /* Pointer into string */
 };
 
+/* The first block lives on the MatchPattern caller's stack. Further
+ * blocks are allocated only as needed and reused during backtracking. */
+enum { MARKERS_PER_BLOCK = 16 };
+
 struct markerarray
 {
     struct markerarray *next;
     struct markerarray *prev;
-    struct marker marker[128];
+    struct marker marker[MARKERS_PER_BLOCK];
 };
 
 /* Used by patternMatch() only; marker_next() is in patternmatching.c */
 #define PUSH(t,p,s)                                                     \
 {                                                                       \
-    if(macnt==128)                                                      \
+    if(macnt == MARKERS_PER_BLOCK)                                      \
     {                                                                   \
         struct markerarray *manext = marker_next(macur);                \
         if(manext==NULL)                                                \
@@ -244,7 +267,7 @@ struct markerarray
     macnt--;                            \
     if(macnt<0)                         \
     {                                   \
-        macnt=127;                      \
+        macnt = MARKERS_PER_BLOCK - 1;  \
         macur=macur->prev;              \
         if(macur==NULL)                 \
             ERROR(0);                   \

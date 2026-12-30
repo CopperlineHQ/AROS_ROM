@@ -99,6 +99,7 @@ static void ScaleRect(ULONG *Target, const ULONG *Source, int SrcWidth, int SrcH
     for (i = 0; i < 2; i++) {
         struct NativeIconImage *image = &ni->ni_Image[i];
 
+        image->Planar = NULL;
         if (image->BitMap) {
             FreeBitMap(image->BitMap);
             image->BitMap = NULL;
@@ -239,6 +240,23 @@ static void ScaleRect(ULONG *Target, const ULONG *Source, int SrcWidth, int SrcH
             }
         }
 
+        FetchIconImage(icon, i);
+
+        /* Classic two-state icons already have drawable planes. Keep
+         * using the original images when no conversion is needed. */
+        if (!image->ImageData && !image->ARGB && bmdepth <= 8 &&
+            (icon->do_Gadget.Flags & (GFLG_GADGIMAGE | GFLG_GADGHIGHBITS)) ==
+                (GFLG_GADGIMAGE | GFLG_GADGHIMAGE) &&
+            width == ni->ni_Width && height == ni->ni_Height) {
+            struct Image *gi = i ? icon->do_Gadget.SelectRender : icon->do_Gadget.GadgetRender;
+            if (gi && gi->Depth == bmdepth && gi->ImageData && !gi->NextImage &&
+                !gi->LeftEdge && !gi->TopEdge && gi->Width == width &&
+                gi->Height > 0 && gi->Height <= height) {
+                image->Planar = gi;
+                continue;
+            }
+        }
+
         /* Allocate a bitmap, which is a 'friend' of the screen */
         image->BitMap = AllocBitMap(width, height, dri->dri_Depth, bflags, screen->RastPort.BitMap);
         if (image->BitMap == NULL) {
@@ -246,8 +264,6 @@ static void ScaleRect(ULONG *Target, const ULONG *Source, int SrcWidth, int SrcH
             ret = FALSE;
             goto exit;
         }
-
-        FetchIconImage(icon, i);
 
         if (!image->ImageData) {
             struct Image *gi = NULL;

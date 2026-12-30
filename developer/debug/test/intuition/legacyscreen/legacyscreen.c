@@ -7,6 +7,7 @@
 #include <aros/debug.h>
 #include <graphics/gfxbase.h>
 #include <graphics/modeid.h>
+#include <intuition/intuition.h>
 #include <intuition/screens.h>
 #include <proto/graphics.h>
 #include <proto/intuition.h>
@@ -63,6 +64,12 @@ static void inspect(struct Screen *screen, WORD width, WORD height,
     check(screen != NULL, "open screen with bitmap larger than nominal mode");
     if (!screen)
         return;
+
+    check(screen->FirstGadget && (screen->FirstGadget->GadgetType & GTYP_SCRGADGET) &&
+          screen->FirstGadget->Height == screen->BarHeight + 1,
+          "screen depth gadget uses the decorated bar height");
+    if (screen->FirstGadget && !(screen->Flags & SCREENQUIET))
+        check(screen->FirstGadget->GadgetRender != NULL, "visible depth gadget has an image");
 
     check(screen->Width == width && screen->Height == height,
         "preserve requested virtual screen dimensions");

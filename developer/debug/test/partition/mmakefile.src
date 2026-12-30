@@ -1,0 +1,16 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+include $(SRCDIR)/config/aros.cfg
+USER_LDFLAGS := -static
+
+#MM- test : test-partition
+#MM- test-quick : test-partition-quick
+#MM- test-partition : test-partition-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)
+#MM- test-partition-quick : test-partition-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)-quick
+#MM- test-partition-amiga-m68k : test-partition-ebr
+#MM- test-partition-amiga-m68k-quick : test-partition-ebr-quick
+
+#MM test-partition-ebr : includes linklibs
+%build_progs mmake=test-partition-ebr \
+    files=ebrstack targetdir=$(AROS_TESTS)/partition
+
+%common

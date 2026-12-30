@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2020, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc: NewShell CLI Command
 */
@@ -81,6 +81,7 @@
     INTERNALS
 
     HISTORY
+        41.4  Use the DOS process stack policy for new shells.
 
 ******************************************************************************/
 
@@ -94,7 +95,7 @@
 
 #include <aros/shcommands.h>
 
-AROS_SH3(NewShell, 41.3,
+AROS_SH3(NewShell, 41.4,
 AROS_SHA(STRPTR, ,WINDOW, ,"CON:10/50/640/480/AROS-Shell/CLOSE"),
 AROS_SHA(STRPTR, ,FROM,   ,"S:Shell-Startup"),
 AROS_SHA(LONG *, ,STACK,/N,NULL))
@@ -104,24 +105,7 @@ AROS_SHA(LONG *, ,STACK,/N,NULL))
     BPTR from = Open(SHArg(FROM),   MODE_OLDFILE);
     BPTR win  = Open(SHArg(WINDOW), MODE_OLDFILE);
     LONG *stackp = SHArg(STACK);
-    ULONG stack = 0;
-
     LONG rc = RETURN_FAIL;
-
-    if (stackp == NULL)
-    {
-        struct CommandLineInterface *cli = Cli();
-        if (cli)
-        {
-            /* Inherit stack size from parent shell */
-            stack = cli->cli_DefaultStack * CLI_DEFAULTSTACK_UNIT;
-        }
-    }
-    else
-        stack = *stackp;
-
-    if (stack < AROS_STACKSIZE)
-        stack = AROS_STACKSIZE;
 
     if (win)
     {
@@ -134,7 +118,7 @@ AROS_SHA(LONG *, ,STACK,/N,NULL))
             { SYS_Error,       (IPTR)NULL },
             { SYS_ScriptInput, (IPTR)from },
             { SYS_UserShell,   TRUE       },
-            { NP_StackSize,    stack      },
+            { stackp ? NP_StackSize : TAG_IGNORE, stackp ? (IPTR)*stackp : 0 },
             { TAG_DONE,        0          }
         };
 

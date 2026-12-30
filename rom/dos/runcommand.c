@@ -114,7 +114,18 @@
     if (SECURITY_ACTIVE)
         seccookie = secSetUIDBegin(segList);
 
+#ifdef DOS_REUSE_BOOT_PROCESS
+    /* Exec stores the suspended shell's actual stack pointer in sss.
+     * Only the outermost command owns this slot. A nested RunCommand
+     * must never offer an application's stack to the boot console. */
+    if (IDosBase(DOSBase)->bootShell == me && !IDosBase(DOSBase)->bootSwap)
+        IDosBase(DOSBase)->bootSwap = &sss;
+#endif
     ret = NewStackSwap(&sss, CallEntry, &args);
+#ifdef DOS_REUSE_BOOT_PROCESS
+    if (IDosBase(DOSBase)->bootSwap == &sss)
+        IDosBase(DOSBase)->bootSwap = NULL;
+#endif
 
     if (seccookie)
         secSetUIDEnd(seccookie);

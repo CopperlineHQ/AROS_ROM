@@ -152,7 +152,22 @@ STRPTR Exec_NewRawDoFmt(struct ExecBase *SysBase, CONST_STRPTR FormatString,
 IPTR *InternalFindResident(const UBYTE *name, IPTR *list);
 
 void FastPutMsg(struct MsgPort *port, struct Message *message, struct ExecBase *SysBase);
-void InternalPutMsgType(struct MsgPort *port, struct Message *message, UBYTE type, struct ExecBase *SysBase);
+APTR InternalQueueMsg(struct MsgPort *port, struct Message *message, UBYTE type, struct ExecBase *SysBase);
+
+/* Release the queueing frame before running a synchronous handler. Use
+ * only the callback captured under the port lock, never reread the port. */
+static inline __attribute__((always_inline)) void InternalPutMsgType(
+    struct MsgPort *port, struct Message *message, UBYTE type, struct ExecBase *SysBase)
+{
+    APTR callback = InternalQueueMsg(port, message, type, SysBase);
+    if (callback)
+    {
+        AROS_UFC2NR(void, callback,
+            AROS_UFCA(struct MsgPort *, port, D0),
+            AROS_UFCA(struct ExecBase *, SysBase, A6));
+    }
+}
+
 void InternalPutMsg(struct MsgPort *port, struct Message *message, struct ExecBase *SysBase);
 
 LONG AllocTaskSignal(struct Task *ThisTask, LONG signalNum, struct ExecBase *SysBase);

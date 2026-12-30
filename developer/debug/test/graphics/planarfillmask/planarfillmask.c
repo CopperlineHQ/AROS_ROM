@@ -50,6 +50,16 @@ int main(void)
     pixel(&rp, 9, 4, 5);
     pixel(&rp, 10, 4, 3);
 
+    /* A clipped inverse fill uses the background pen and must restore
+     * the foreground for the following fill, even at word boundaries. */
+    SetDrMd(&rp, JAM2 | INVERSVID);
+    RectFill(&rp, -4, 5, 16, 10);
+    SetDrMd(&rp, JAM1);
+    RectFill(&rp, 15, 6, 15, 6);
+    for (WORD y = 5; y < 8; ++y)
+        for (WORD x = 0; x < 32; ++x)
+            pixel(&rp, x, y, x == 15 && y == 6 ? 3 : x <= 16 ? 8 : 5);
+
     WaitBlit();
     FreeBitMap(bm);
     bug("GRAPHICS GC TEST: %lu failures\n", (unsigned long)failures);

@@ -1,6 +1,6 @@
 /*
     Copyright  1995-2026, The AROS Development Team. All rights reserved.
-    Copyright  2001-2003, The MorphOS Development Team. All Rights Reserved.
+    Copyright  2001-2026, The MorphOS Development Team. All Rights Reserved.
 
     Responsible for executing deferred Intuition actions like MoveWindow,
     SizeWindow, ActivateWindow, etc.
@@ -618,6 +618,39 @@ static void runPending(struct IIHData *iihd, struct IntuitionBase *IntuitionBase
     ReleaseSemaphore(&GetPrivIBase(IntuitionBase)->InputHandlerLock);
 }
 
+/* Release the wakeup request before running queued actions locally if
+ * the input worker disappears. Nested synchronous actions can be deep. */
+static void __attribute__((noinline)) WakeInputHandler(struct IntuitionBase *IntuitionBase,
+    struct Task *me)
+{
+    struct IOStdReq   req;
+    struct MsgPort    port = { 0 };
+    struct InputEvent ie;
+
+    /* Set up the reply port by hand, as MH2Int_MakeMenusInactive() and
+     * FreeScreenBuffer() do. It is signalled with SIGB_INTUITION, so no
+     * signal has to be allocated for it. CreateMsgPort() needs a free
+     * signal bit and fails for a task that has none left; the action
+     * was then never performed and the caller was not told:
+     * CloseWindow() returned with the window still open. */
+    port.mp_Node.ln_Type = NT_MSGPORT;
+    port.mp_Flags        = PA_SIGNAL;
+    port.mp_SigBit       = SIGB_INTUITION;
+    port.mp_SigTask      = me;
+    NEWLIST(&port.mp_MsgList);
+
+    req.io_Message.mn_ReplyPort = &port;
+    req.io_Device                   = GetPrivIBase(IntuitionBase)->InputIO->io_Device;
+    req.io_Unit                     = GetPrivIBase(IntuitionBase)->InputIO->io_Unit;
+    req.io_Command                  = IND_WRITEEVENT;
+    req.io_Length                   = sizeof(ie);
+    req.io_Data                     = &ie;
+
+    ie.ie_Class = IECLASS_NULL;
+
+    DoIO((APTR)&req);
+}
+
 void DoSyncAction(void (*func)(struct IntuiActionMsg *, struct IntuitionBase *),
                   struct IntuiActionMsg *msg,
                   struct IntuitionBase *IntuitionBase)
@@ -631,22 +664,6 @@ void DoSyncAction(void (*func)(struct IntuiActionMsg *, struct IntuitionBase *),
     }
     else
     {
-        struct IOStdReq   req;
-        struct MsgPort    port = { 0 };
-        struct InputEvent ie;
-
-        /* Set up the reply port by hand, as MH2Int_MakeMenusInactive() and
-         * FreeScreenBuffer() do. It is signalled with SIGB_INTUITION, so no
-         * signal has to be allocated for it. CreateMsgPort() needs a free
-         * signal bit and fails for a task that has none left; the action
-         * was then never performed and the caller was not told:
-         * CloseWindow() returned with the window still open. */
-        port.mp_Node.ln_Type = NT_MSGPORT;
-        port.mp_Flags        = PA_SIGNAL;
-        port.mp_SigBit       = SIGB_INTUITION;
-        port.mp_SigTask      = me;
-        NEWLIST(&port.mp_MsgList);
-
         msg->handler = func;
         msg->task    = me;
         msg->done    = FALSE;
@@ -655,21 +672,12 @@ void DoSyncAction(void (*func)(struct IntuiActionMsg *, struct IntuitionBase *),
         AddTail((struct List *)GetPrivIBase(IntuitionBase)->IntuiActionQueue, (struct Node *)msg);
         ReleaseSemaphore(&GetPrivIBase(IntuitionBase)->IntuiActionLock);
 
-        req.io_Message.mn_ReplyPort = &port;
-        req.io_Device                   = GetPrivIBase(IntuitionBase)->InputIO->io_Device;
-        req.io_Unit                     = GetPrivIBase(IntuitionBase)->InputIO->io_Unit;
-        req.io_Command                  = IND_WRITEEVENT;
-        req.io_Length                   = sizeof(ie);
-        req.io_Data                     = &ie;
-
-        ie.ie_Class = IECLASS_NULL;
-
         if (!msg->done)
         {
             /* The worker can also disappear while DoIO is pending.
              * Its aborted wakeup leaves our stack message on the queue. */
             if (!workerGone(IntuitionBase))
-                DoIO((APTR)&req);
+                WakeInputHandler(IntuitionBase, me);
             if (!msg->done && workerGone(IntuitionBase))
                 runPending(iihd, IntuitionBase);
             while (!msg->done)

@@ -1,0 +1,9 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+include $(SRCDIR)/config/aros.cfg
+USER_LDFLAGS := -static
+
+#MM test-dos-stackuse : includes linklibs
+%build_progs mmake=test-dos-stackuse \
+    files="matchstack shellstack stackpolicy exitstack syncinput bcplio" targetdir=$(AROS_TESTS)/dos/stackuse
+
+%common
