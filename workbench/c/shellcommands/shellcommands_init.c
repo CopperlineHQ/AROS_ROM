@@ -55,6 +55,7 @@ static int GM_UNIQUENAME(Init)(LIBBASETYPEPTR LIBBASE)
     }
 
     LIBBASE->sc_Commands = pos;
+#ifndef SHCOMMANDS_STATIC_SEGMENTS
     LIBBASE->sc_Command = AllocMem(sizeof(LIBBASE->sc_Command[0])*pos, 0);
     if (LIBBASE->sc_Command == NULL) {
         CloseLibrary(DOSBase);
@@ -62,7 +63,11 @@ static int GM_UNIQUENAME(Init)(LIBBASETYPEPTR LIBBASE)
         return FALSE;
     }
 
+#endif
     ForeachElementInSet(SETNAME(SHCOMMANDS), 1, pos, sh) {
+#ifdef SHCOMMANDS_STATIC_SEGMENTS
+        BPTR segment = AROS_SEG_TOBPTR(&sh->sh_Segment);
+#else
         struct ShellCommandSeg *scs = &LIBBASE->sc_Command[pos-1];
 
         scs->scs_Size = 0;      // Must be 0 to prevent UnLoadSeg
@@ -72,9 +77,11 @@ static int GM_UNIQUENAME(Init)(LIBBASETYPEPTR LIBBASE)
 #ifdef __AROS_USE_FULLJMP
         CacheClearE(&scs->scs_Code, sizeof(struct FullJumpVec), CACRF_ClearI | CACRF_ClearD);
 #endif
-        AddSegment(sh->sh_Name, MKBADDR(&scs->scs_Next), CMD_INTERNAL);
+        BPTR segment = MKBADDR(&scs->scs_Next);
+#endif
+        AddSegment(sh->sh_Name, segment, CMD_INTERNAL);
         if (Stricmp(sh->sh_Name, "NewShell") == 0)
-            AddSegment("NewCLI", MKBADDR(&scs->scs_Next), CMD_INTERNAL);
+            AddSegment("NewCLI", segment, CMD_INTERNAL);
     }
 
     CloseLibrary(UtilityBase);

@@ -6,6 +6,6 @@ USER_LDFLAGS := -static
 #MM test-dos-seglistownership : includes linklibs
 
 %build_progs mmake=test-dos-seglistownership \
-    files=seglistownership targetdir=$(AROS_TESTS)/dos/seglistownership
+    files="seglistownership romcommands" targetdir=$(AROS_TESTS)/dos/seglistownership
 
 %common

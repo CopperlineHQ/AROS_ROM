@@ -25,6 +25,9 @@ LONG __shcommands_Printf(struct DosLibrary *DOSBase, CONST_STRPTR format, ...);
 #define Printf(...) __shcommands_Printf((struct DosLibrary *)__DOS_LIBBASE, __VA_ARGS__)
 #endif
 
+#ifdef SHCOMMANDS_STATIC_SEGMENTS
+#include <shellcommands_segments.h>
+#else
 struct shcommand
 {
     STRPTR      sh_Name;
@@ -32,6 +35,11 @@ struct shcommand
     ULONG       sh_NumArgs;
     STRPTR      sh_Template;
 };
+
+#define __AROS_SH_DESCRIPTOR(name, numargs, templ)              \
+    { .sh_Name = stringify(name), .sh_Command = (IPTR)name##_entry, \
+      .sh_NumArgs = numargs, .sh_Template = templ }
+#endif
 
 /* We only need to override __AROS_SH_ARGS */
 #undef __AROS_SH_ARGS
@@ -44,13 +52,7 @@ AROS_UFP2S(LONG, name##_entry,                                 \
     AROS_UFPA(ULONG,argsize,D0)                                \
 );                                                             \
 static const struct shcommand __##name##_##shcommand =         \
-{                                                              \
-    .sh_Name = stringify(name),                                \
-    .sh_Command = (IPTR)name##_entry,                          \
-    .sh_NumArgs = numargs,                                     \
-    .sh_Template = templ                                       \
-};                                                             \
-                                                               \
+    __AROS_SH_DESCRIPTOR(name, numargs, templ);                 \
 ADD2SET(__##name##_##shcommand, SHCOMMANDS, 0);                \
 							       \
 AROS_UFH2S(LONG, name##_entry,                                 \
