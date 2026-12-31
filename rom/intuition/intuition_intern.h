@@ -422,7 +422,10 @@ struct IntScreen;
 
 struct HashNode
 {
-    struct MinNode node;
+    struct HashNode *next;
+    /* Address of the link pointing here, either the bucket head or
+     * the previous node's next field. Removal needs no search. */
+    struct HashNode **link;
     UWORD          type;
     APTR           resource;
 };
@@ -619,7 +622,7 @@ struct IntIntuitionBase
 
     WORD            	    	 prop_clickoffset_x, prop_clickoffset_y;
 
-    struct MinList            	 ResourceList[RESOURCELIST_HASHSIZE];
+    struct HashNode            *ResourceList[RESOURCELIST_HASHSIZE];
 
     /* Menu Look Settings */
     int                          FrameSize;

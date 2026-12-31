@@ -1,6 +1,6 @@
 /*
     Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
-    Copyright (C) 2001-2013, The MorphOS Development Team. All Rights Reserved.
+    Copyright (C) 2001-2026, The MorphOS Development Team. All Rights Reserved.
 */
 
 #include <exec/types.h>
@@ -886,36 +886,35 @@ LONG CalcResourceHash(APTR resource)
 
 /**********************************************************************************/
 
+static struct HashNode *resourceNode(APTR resource, UWORD type)
+{
+    switch (type)
+    {
+        case RESOURCE_WINDOW:
+            return &((struct IntWindow *)resource)->hashnode;
+        case RESOURCE_SCREEN:
+            return &((struct IntScreen *)resource)->hashnode;
+        default:
+            return NULL;
+    }
+}
+
 void AddResourceToList(APTR resource, UWORD resourcetype, struct IntuitionBase *IntuitionBase)
 {
-    struct IntIntuitionBase *_intuitionBase = GetPrivIBase(IntuitionBase);
-    struct HashNode *hn = NULL;
-    LONG                 hash;
-    ULONG                ilock;
-        
-    switch(resourcetype)
-    {
-            case RESOURCE_WINDOW:
-            hn = &((struct IntWindow *)resource)->hashnode;
-            hn->type = RESOURCE_WINDOW;
-            break;
+    struct HashNode *hn = resourceNode(resource, resourcetype);
+    if (!hn)
+        return;
 
-            case RESOURCE_SCREEN:
-            hn = &((struct IntScreen *)resource)->hashnode;
-            hn->type = RESOURCE_SCREEN;
-            break;
-            
-        default:
-            D(bug("AddResourceToList: Unknown resource type!!!\n"));
-            return;
-    }
-
-    hash = CalcResourceHash(resource);
-
+    struct HashNode **head = &GetPrivIBase(IntuitionBase)->ResourceList[CalcResourceHash(resource)];
+    hn->type = resourcetype;
     hn->resource = resource;
-            
-    ilock = LockIBase(0);
-    AddTail((struct List *)&_intuitionBase->ResourceList[hash], (struct Node *)hn);
+
+    ULONG ilock = LockIBase(0);
+    hn->link = head;
+    hn->next = *head;
+    if (hn->next)
+        hn->next->link = &hn->next;
+    *head = hn;
     UnlockIBase(ilock);
 }
 
@@ -923,31 +922,18 @@ void AddResourceToList(APTR resource, UWORD resourcetype, struct IntuitionBase *
 
 void RemoveResourceFromList(APTR resource, UWORD resourcetype, struct IntuitionBase *IntuitionBase)
 {
-    struct HashNode *hn = NULL;
-    ULONG                ilock;
-    
-    switch(resourcetype)
-    {
-            case RESOURCE_WINDOW:
-            hn = &((struct IntWindow *)resource)->hashnode;
-            break;
+    struct HashNode *hn = resourceNode(resource, resourcetype);
+    if (!hn)
+        return;
 
-            case RESOURCE_SCREEN:
-            hn = &((struct IntScreen *)resource)->hashnode;
-            break;
-            
-        default:
-            D(bug("RemoveResourceFromList: Unknown resource type!!!\n"));
-            return;
-    }
-    
-    if (hn->type != resourcetype)
+    ULONG ilock = LockIBase(0);
+    if (hn->link)
     {
-            D(bug("RemoveResourceFromList: Panic. Resource Type mismatch!!!\n"));
+        *hn->link = hn->next;
+        if (hn->next)
+            hn->next->link = hn->link;
+        hn->link = NULL;
     }
-    
-    ilock = LockIBase(0);
-    Remove((struct Node *)hn);
     UnlockIBase(ilock);
 }
 
@@ -964,7 +950,7 @@ BOOL ResourceExisting(APTR resource, UWORD resourcetype, struct IntuitionBase *I
     hash = CalcResourceHash(resource);
     
     ilock = LockIBase(0);
-    ForeachNode(&_intuitionBase->ResourceList[hash], hn)
+    for (hn = _intuitionBase->ResourceList[hash]; hn; hn = hn->next)
     {
         if ((hn->resource == resource) && (hn->type == resourcetype))
         {

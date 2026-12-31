@@ -1,6 +1,6 @@
 /*
     Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
-    Copyright (C) 2001-2013, The MorphOS Development Team. All Rights Reserved.
+    Copyright (C) 2001-2026, The MorphOS Development Team. All Rights Reserved.
 */
 
 /****************************************************************************************/
@@ -270,14 +270,8 @@ static int IntuitionInit(LIBBASETYPEPTR LIBBASE)
       
     GetPrivIBase(LIBBASE)->FrameSize = FRAMESIZE_THIN;
 
-    {
-        WORD i;
-           
-        for(i = 0; i < RESOURCELIST_HASHSIZE; i++)
-        {
-            NewList((struct List *)&GetPrivIBase(LIBBASE)->ResourceList[i]);
-        }
-    }
+    memset(GetPrivIBase(LIBBASE)->ResourceList, 0,
+           sizeof(GetPrivIBase(LIBBASE)->ResourceList));
 
     GetPrivIBase(LIBBASE)->ScrDecorClass = FindClass(SCRDECORCLASS);
     GetPrivIBase(LIBBASE)->ScrDecorTags = NULL;
