@@ -53,6 +53,7 @@
     if ((cli = Cli()) == NULL)
         return DOSFALSE;
 
-    return internal_SetCliString(cli->cli_Prompt, name) ? DOSTRUE : DOSFALSE;
+    return internal_SetCliString(cli->cli_Prompt, name,
+        ((struct InternalCLI *)cli)->promptLen) ? DOSTRUE : DOSFALSE;
     AROS_LIBFUNC_EXIT
 } /* SetPrompt */

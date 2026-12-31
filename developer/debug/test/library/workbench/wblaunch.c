@@ -3,7 +3,12 @@
 /* Put wblaunch at the root of a writable scratch boot floppy. Run
  * "wblaunch TEST" before LoadWB with ENV: and ENVARC: available.
  * "wblaunch DESKTOP" starts Workbook and quits it while a child is alive.
- * The worker loads a second copy from DF0 using a real tool icon. */
+ * The worker loads a second copy from DF0 using a real tool icon.
+ *
+ * For the Shell menu test put wblaunch only in DF0:Tools. Use
+ * ENV: and ENVARC: as above, then "Path DF0:Tools ADD", "Stack 8192",
+ * "wblaunch SHELL" at startup
+ * and "wblaunch VERIFY" in S:Shell-Startup. */
 #include <aros/debug.h>
 #include <dos/dosextens.h>
 #include <devices/input.h>
@@ -47,8 +52,8 @@ static BOOL write_icon(ULONG requested)
     return Close(file) && ok;
 }
 
-/* The scratch boot has no competing windows. Use the actual Quit shortcut. */
-static BOOL quit_desktop(void)
+/* The scratch boot has no competing windows. Use the real menu shortcuts. */
+static BOOL desktop_key(UWORD key)
 {
     struct MsgPort *port = CreateMsgPort();
     struct IOStdReq *io = port ? (APTR)CreateIORequest(port, sizeof(*io)) : NULL;
@@ -58,7 +63,7 @@ static BOOL quit_desktop(void)
     {
         struct InputEvent event = { 0 };
         event.ie_Class = IECLASS_RAWKEY;
-        event.ie_Code = RAWKEY_Q;
+        event.ie_Code = key;
         event.ie_Qualifier = IEQUALIFIER_RCOMMAND;
         io->io_Command = IND_WRITEEVENT;
         io->io_Data = &event;
@@ -71,6 +76,24 @@ static BOOL quit_desktop(void)
     if (io) DeleteIORequest((struct IORequest *)io);
     if (port) DeleteMsgPort(port);
     return ok;
+}
+
+static struct MsgPort *register_port(void)
+{
+    struct MsgPort *port = CreateMsgPort();
+    if (!port)
+        return NULL;
+    port->mp_Node.ln_Name = PORT;
+    Forbid();
+    if (FindPort(PORT))
+    {
+        Permit();
+        DeleteMsgPort(port);
+        return NULL;
+    }
+    AddPort(port);
+    Permit();
+    return port;
 }
 
 static int child(struct WBStartup *startup)
@@ -97,7 +120,7 @@ static int child(struct WBStartup *startup)
         struct MsgPort *reply = startup->sm_Message.mn_ReplyPort;
         ULONG tick;
 
-        if (!reply || !quit_desktop())
+        if (!reply || !desktop_key(RAWKEY_Q))
             return RETURN_FAIL;
         for (tick = 0; tick < 200; ++tick)
         {
@@ -125,6 +148,69 @@ static int child(struct WBStartup *startup)
     return port ? RETURN_OK : RETURN_FAIL;
 }
 
+/* Only a shell inheriting the desktop's command path can find VERIFY. */
+static int shell_test(BOOL verify)
+{
+    static const char prompt[] =
+        "A deliberately long inherited prompt for the Workbook Shell menu "
+        "with its final characters beyond a short fixed buffer %N> ";
+    struct MsgPort *port;
+    BOOL ok = FALSE;
+
+    if (verify)
+    {
+        struct Process *self = (struct Process *)FindTask(NULL);
+        Forbid();
+        port = FindPort(PORT);
+        if (port && self->pr_StackSize == 8192)
+        {
+            Signal(port->mp_SigTask, 1UL << port->mp_SigBit);
+            ok = TRUE;
+        }
+        Permit();
+        bug("WB LAUNCH: Shell command stack %lu\n", self->pr_StackSize);
+        return ok ? RETURN_OK : RETURN_FAIL;
+    }
+
+    char saved[258];
+    if (!GetPrompt(saved, sizeof(saved)) || !SetPrompt(prompt))
+        return RETURN_FAIL;
+    BOOL started = StartWorkbench(0, NULL);
+    SetPrompt(saved);
+    if (!started)
+        return RETURN_FAIL;
+    Delay(100);
+    Forbid();
+    struct Process *desktop = (struct Process *)FindTask("Workbench");
+    struct CommandLineInterface *cli = desktop ? BADDR(desktop->pr_CLI) : NULL;
+    ok = cli && AROS_BSTR_strlen(cli->cli_CommandName) == sizeof("Workbench") - 1 &&
+         !strcmp(AROS_BSTR_ADDR(cli->cli_CommandName), "Workbench") &&
+         AROS_BSTR_strlen(cli->cli_Prompt) == sizeof(prompt) - 1 &&
+         !strcmp(AROS_BSTR_ADDR(cli->cli_Prompt), prompt) &&
+         !AROS_BSTR_strlen(cli->cli_SetName) && !AROS_BSTR_strlen(cli->cli_CommandFile);
+    Permit();
+    if (!ok)
+    {
+        bug("WB LAUNCH FAIL: desktop CLI strings\n");
+        return RETURN_FAIL;
+    }
+
+    port = register_port();
+    if (!port)
+        return RETURN_FAIL;
+    ULONG mask = 1UL << port->mp_SigBit;
+    SetSignal(0, mask);
+    ok = desktop_key(RAWKEY_W);
+    ULONG tick;
+    for (tick = 0; ok && tick < 500 && !(SetSignal(0, mask) & mask); ++tick)
+        Delay(1);
+    RemPort(port);
+    DeleteMsgPort(port);
+    ok = ok && tick < 500;
+    bug("WB LAUNCH: Shell menu %s\n", ok ? "pass" : "FAIL");
+    return ok ? RETURN_OK : RETURN_FAIL;
+}
+
 int main(int argc, char **argv)
 {
     struct MsgPort *port;
@@ -136,6 +222,8 @@ int main(int argc, char **argv)
 
     if (!argc)
         return child((struct WBStartup *)argv);
+    if (argc == 2 && (!strcmp(argv[1], "SHELL") || !strcmp(argv[1], "VERIFY")))
+        return shell_test(!strcmp(argv[1], "VERIFY"));
     BOOL desktop = argc == 2 && !strcmp(argv[1], "DESKTOP");
     if (!desktop && (argc != 2 || strcmp(argv[1], "TEST")))
         return RETURN_WARN;
@@ -151,19 +239,9 @@ int main(int argc, char **argv)
             return RETURN_FAIL;
         Delay(100);
     }
-    port = CreateMsgPort();
+    port = register_port();
     if (!port)
         return RETURN_FAIL;
-    port->mp_Node.ln_Name = PORT;
-    Forbid();
-    if (FindPort(PORT))
-    {
-        Permit();
-        DeleteMsgPort(port);
-        return RETURN_FAIL;
-    }
-    AddPort(port);
-    Permit();
 
     if (write_icon(TOOL_STACK))
     {

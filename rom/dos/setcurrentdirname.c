@@ -55,6 +55,7 @@
     if ((cli = Cli()) == NULL)
         return DOSFALSE;
 
-    return internal_SetCliString(cli->cli_SetName, name) ? DOSTRUE : DOSFALSE;
+    return internal_SetCliString(cli->cli_SetName, name,
+        ((struct InternalCLI *)cli)->dirLen) ? DOSTRUE : DOSFALSE;
     AROS_LIBFUNC_EXIT
 } /* SetCurrentDirName */

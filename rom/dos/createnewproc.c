@@ -319,12 +319,15 @@ void internal_ChildFree(APTR tid, struct DosLibrary * DOSBase);
 
             if (oldcli != NULL)
             {
-                LONG oldlen = AROS_BSTR_strlen(oldcli->cli_Prompt);
-                LONG newlen = GetTagData(ADO_PromptLen, 255, tags);
+                ULONG len = AROS_BSTR_strlen(oldcli->cli_Prompt);
+                ULONG capacity = ((struct InternalCLI *)cli)->promptLen;
 
                 oldpath = oldcli->cli_CommandDir;
-
-                CopyMem(BADDR(oldcli->cli_Prompt), BADDR(cli->cli_Prompt), (newlen<oldlen?newlen:oldlen) + 1);
+                if (len > capacity)
+                    len = capacity;
+                CopyMem(AROS_BSTR_ADDR(oldcli->cli_Prompt),
+                        AROS_BSTR_ADDR(cli->cli_Prompt), len);
+                AROS_BSTR_setstrlen(cli->cli_Prompt, len);
             }
 
             process->pr_CLI = MKBADDR(cli);
