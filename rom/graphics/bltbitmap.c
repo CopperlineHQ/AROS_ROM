@@ -15,6 +15,7 @@
 #include "dispinfo.h"
 #include "gfxfuncsupport.h"
 #include "objcache.h"
+#include <graphics_platform.h>
 
 static void copyonepixel(PLANEPTR src, ULONG xsrc, PLANEPTR dest,
                          ULONG xdest, ULONG minterm);
@@ -122,6 +123,7 @@ static LONG count_planar_planes(const struct BitMap *bitmap, ULONG depth, UBYTE 
     INTERNALS
 
     HISTORY
+        31-Dec-26 Respect flat copies of interleaved display rows.
         20-Oct-26 Try native raw-bitmap copies before temporary wrappers.
 
 *****************************************************************************/
@@ -205,13 +207,20 @@ static LONG count_planar_planes(const struct BitMap *bitmap, ULONG depth, UBYTE 
         yDest = 0;
     }
 
-    /* Clip width and height for source and dest */
-    if(ySrc + ySize > srcBitMap->Rows) {
-        ySize = srcBitMap->Rows - ySrc;
-    }
-
-    if(yDest + ySize > destBitMap->Rows) {
-        ySize = destBitMap->Rows - yDest;
+    /* A planar caller may address consecutive plane rows in a single
+       copy. Consult the platform only when normal clipping would apply. */
+    if (ySrc + ySize > srcBitMap->Rows || yDest + ySize > destBitMap->Rows) {
+        LONG srcRows = srcBitMap->Rows, dstRows = destBitMap->Rows;
+        if (!IS_HIDD_BM(srcBitMap) && !IS_HIDD_BM(destBitMap)) {
+            ULONG rows = FlatBlitRows(srcBitMap, destBitMap, ySrc, yDest,
+                                      ySize, minterm, mask);
+            if (rows)
+                srcRows = dstRows = rows;
+        }
+        if (ySrc + ySize > srcRows)
+            ySize = srcRows - ySrc;
+        if (yDest + ySize > dstRows)
+            ySize = dstRows - yDest;
     }
 
     if((ULONG)(xSrc + xSize) >= wSrc) {

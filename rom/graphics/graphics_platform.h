@@ -5,6 +5,12 @@
 
 #include <graphics/modeid.h>
 
+static inline ULONG FlatBlitRows(const struct BitMap *src, const struct BitMap *dst,
+    WORD sy, WORD dy, WORD height, UBYTE minterm, UBYTE mask)
+{
+    return 0;
+}
+
 static inline ULONG AlternateSourceMode(ULONG mode)
 {
     return INVALID_ID;
