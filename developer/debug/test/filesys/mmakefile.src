@@ -10,5 +10,5 @@
 #MM- test-filesys-afs : test-filesys-afs-requesters test-filesys-afs-requesters-inline test-filesys-afs-io test-filesys-afs-notify test-filesys-afs-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)
 #MM- test-filesys-afs-quick : test-filesys-afs-requesters-quick test-filesys-afs-requesters-inline-quick test-filesys-afs-io-quick test-filesys-afs-notify-quick test-filesys-afs-$(AROS_TARGET_ARCH)-$(AROS_TARGET_CPU)-quick
 
-#MM- test-filesys-amiga-m68k : test-filesys-console
-#MM- test-filesys-amiga-m68k-quick : test-filesys-console-quick
+#MM- test-filesys-amiga-m68k : test-filesys-console test-filesys-ram
+#MM- test-filesys-amiga-m68k-quick : test-filesys-console-quick test-filesys-ram-quick

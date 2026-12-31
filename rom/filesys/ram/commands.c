@@ -3,7 +3,7 @@
 File: commands.c
 Author: Neil Cafferkey
 Copyright (C) 2008-2026 The AROS Dev Team
-Copyright (C) 2001-2008 Neil Cafferkey
+Copyright (C) 2001-2026 Neil Cafferkey
 
 This file is free software; you can redistribute it and/or modify it
 under the terms of the GNU Lesser General Public License as
@@ -2677,8 +2677,9 @@ BOOL CmdAddNotify(struct Handler *handler, struct NotifyRequest *request)
    struct Notification *notification;
    struct Object *object;
 
-   notification = AllocPooled(handler->clear_pool,
-      sizeof(struct Notification));
+   /* Long-lived watches can otherwise pin an entire new pool block
+      alongside short-lived file handles and directory scans. */
+   notification = AllocMem(sizeof(*notification), MEMF_ANY);
    if(notification == NULL)
       error = ERROR_NO_FREE_STORE;
 
@@ -2743,8 +2744,7 @@ BOOL CmdRemoveNotify(struct Handler *handler, struct NotifyRequest *request)
    notification = FindNotification(handler, request);
    Remove((APTR)notification);
    handler->notification_count--;
-   FreePooled(handler->clear_pool, notification,
-      sizeof(struct Notification));
+   FreeMem(notification, sizeof(*notification));
 
    return TRUE;
 }
