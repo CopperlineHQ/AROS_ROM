@@ -97,6 +97,17 @@ extern void __attribute__((interrupt)) Exec_Supervisor_Trap_00 (void);
 
 #define _AS_STRING(x)   #x
 #define AS_STRING(x)    _AS_STRING(x)
+
+/* Dune reads io_Actual through A1 and reuses the request for another
+ * DoIO. A quick BeginIO may clobber A1 without going through WaitIO.
+ * Match Kickstart on either path, leaving the signed result in D0. */
+static void Exec_DoIO_Wrapper(void)
+{
+    asm volatile (
+        "move.l %a1,%sp@-\n"
+        "jsr " AS_STRING(AROS_SLIB_ENTRY(DoIO, Exec, LVODoIO)) "\n"
+        "move.l %sp@+,%a1");
+}
         
 /* Create a sign extending call stub:
  * foo:
@@ -935,6 +946,8 @@ void exec_boot(ULONG *membanks, ULONG *cpupcr)
      * without copying either result out of D0. */
     RETURN_POINTER(SysBase, Exec, CreateMsgPort, LVOCreateMsgPort, "%a0");
     RETURN_POINTER(SysBase, Exec, CreateIORequest, LVOCreateIORequest, "%a1");
+
+    __AROS_SETVECADDR(SysBase, LVODoIO, Exec_DoIO_Wrapper);
 
     /* Functions that need sign extension */
     EXT_BYTE(SysBase, Exec, SetTaskPri, LVOSetTaskPri);

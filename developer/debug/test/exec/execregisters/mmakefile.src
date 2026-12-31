@@ -8,6 +8,6 @@ USER_LDFLAGS := -static
 #MM test-exec-execregisters : includes linklibs
 
 %build_progs mmake=test-exec-execregisters \
-    files="execregisters portstack" targetdir=$(AROS_TESTS)/exec/execregisters
+    files="execregisters portstack doioregisters" targetdir=$(AROS_TESTS)/exec/execregisters
 
 %common
