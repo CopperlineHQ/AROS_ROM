@@ -91,6 +91,7 @@
     UBYTE               prevtype = (UBYTE)-1;
     ULONG               BarLabels;
     ULONG               MenuMemSize;
+    BOOL                mayNeedMarker = FALSE;
     struct NewMenu      *menuentry;
     UBYTE               *MyMenuMemory;
     UBYTE               *MyMenuMemPtr;
@@ -116,7 +117,8 @@
         {
             case NM_TITLE:
                 DEBUG_CREATEMENUSA(bug("CreateMenusA: NW_TITLE\n"));
-                MenuMemSize += getmenutitlesize(newmenu,tagList);
+                mayNeedMarker = FALSE;
+                MenuMemSize += getmenutitlesize(menuentry,tagList);
                 break;
 
             case IM_ITEM:
@@ -134,7 +136,8 @@
                 {
                         BarLabels++;
                 }
-                MenuMemSize += getmenuitemsize(newmenu,
+                mayNeedMarker = TRUE;
+                MenuMemSize += getmenuitemsize(menuentry,
                                                is_image,
                                                tagList,
                                                GTB(GadToolsBase));
@@ -156,7 +159,12 @@
                 {
                         BarLabels++;
                 }
-                MenuMemSize += getmenuitemsize(newmenu,
+                /* Only the first subitem can add a marker. NM_IGNORE
+                 * between an item and its children leaves this pending. */
+                if (mayNeedMarker)
+                    MenuMemSize += sizeof(struct IntuiText);
+                mayNeedMarker = FALSE;
+                MenuMemSize += getmenuitemsize(menuentry,
                                                is_image,
                                                tagList,
                                                GTB(GadToolsBase));
@@ -349,13 +357,6 @@
                     goto failexit;
                 }
 
-                if (curitem)
-                {
-                    if (!curitem->SubItem)
-                    {
-                    }
-                }
-
                 /*
                 ** Append this item to the current sub menu item
                 */
@@ -385,8 +386,8 @@
 
                             if (!it->NextText)
                             {
-                                struct IntuiText *it2 = it + 1;
-
+                                struct IntuiText *it2 = (struct IntuiText *)MyMenuMemPtr;
+                                MyMenuMemPtr += sizeof(*it2);
                                 it->NextText = it2;
                                 it2->IText = ISOASCII_RGUILLEMET;
                             }
