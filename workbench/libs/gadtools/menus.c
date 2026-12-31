@@ -163,13 +163,8 @@ struct MenuItem * makemenuitem(struct NewMenu * newmenu,
     UWORD               allocsize;
     ULONG               * p;
 
-    /* Note: 2 IntuiTexts must be alloced, because CreateMenusA can depend on it
-             if a subitem mark (">>") must be added */
-
     if (newmenu->nm_Label == NM_BARLABEL) is_image = TRUE;
-
-    allocsize = sizeof(ULONG) + sizeof(struct MenuItem) + sizeof(APTR);
-    if (!is_image) allocsize += sizeof(struct IntuiText) * 2; /* for text + (commandstring OR ">>") */
+    allocsize = getmenuitemsize(newmenu, is_image, taglist, GadToolsBase);
 
     p =(ULONG*) *MyMenuMemPtr;
     memset(p,0,allocsize);
@@ -292,7 +287,12 @@ ULONG   allocsize;
     if (newmenu->nm_Label == NM_BARLABEL) is_image = TRUE;
 
     allocsize = sizeof(ULONG) + sizeof(struct MenuItem) + sizeof(APTR);
-    if (!is_image) allocsize += sizeof(struct IntuiText) * 2; /* for text + (commandstring OR ">>") */
+    if (!is_image)
+    {
+        allocsize += sizeof(struct IntuiText);
+        if (newmenu->nm_CommKey && (newmenu->nm_Flags & NM_COMMANDSTRING))
+            allocsize += sizeof(struct IntuiText);
+    }
 
     DEBUG_ALLOCMENUS(bug("getmenuitemsize: allocsize %ld\n",allocsize));
     return(allocsize);

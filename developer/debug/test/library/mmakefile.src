@@ -1,3 +1,4 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
 include $(SRCDIR)/config/aros.cfg
 
 #MM- test : test-library
@@ -15,6 +16,8 @@ include $(SRCDIR)/config/aros.cfg
 #MM- test-library-amiga-m68k-quick : test-library-nonvolatile-quick test-library-workbench-quick test-library-loaderworker-quick
 #MM- test-library-amiga-m68k : test-library-residentautoload
 #MM- test-library-amiga-m68k-quick : test-library-residentautoload-quick
+#MM- test-library-amiga-m68k : test-library-gadtools
+#MM- test-library-amiga-m68k-quick : test-library-gadtools-quick
 
 #MM- test-cunit : test-genmodule-library-cunit
 #MM- test-cunit-quick : test-genmodule-library-cunit-quick
