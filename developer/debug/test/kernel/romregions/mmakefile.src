@@ -7,6 +7,6 @@ USER_INCLUDES := -I$(SRCDIR)/arch/$(AROS_TARGET_CPU)-$(AROS_TARGET_ARCH)/boot
 #MM test-kernel-romregions : includes linklibs
 
 %build_progs mmake=test-kernel-romregions \
-    files=romregions targetdir=$(AROS_TESTS)/kernel
+    files="romregions superstack" targetdir=$(AROS_TESTS)/kernel
 
 %common

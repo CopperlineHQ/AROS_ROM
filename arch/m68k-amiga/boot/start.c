@@ -208,17 +208,22 @@ static LONG doInitCode(struct BootStruct *BootS)
             ss_stack_size = BootS->ss_size;
             DEBUGPUTS(("Using AROSBootStrap SS Stack"));
         } else {
-            ss_stack = AllocMem(SS_STACK_SIZE, MEMF_ANY | MEMF_CLEAR | MEMF_REVERSE);
-            if (ss_stack && ((ULONG)ss_stack & (PAGE_SIZE - 1))) {
+            /* A 68000 has no MMU and uses short exception frames. Give
+             * small machines the classic 6 KiB supervisor stack without
+             * rounding its lower bound up to a page. */
+            BOOL small = !(SysBase->AttnFlags & AFF_68010) &&
+                         AvailMem(MEMF_PUBLIC | MEMF_TOTAL) <= 1024 * 1024;
+            ss_stack_size = small ? 6144 : SS_STACK_SIZE;
+            ss_stack = AllocMem(ss_stack_size, MEMF_ANY | MEMF_CLEAR | MEMF_REVERSE);
+            if (!small && ss_stack && ((ULONG)ss_stack & (PAGE_SIZE - 1))) {
                  /* Normally ss_stack is page aligned because it is first MEMF_REVERSE
                   * allocation. But we must check it because enabled mungwall or expansion
                   * boot rom code can allocate some memory.
                   */
-                FreeMem(ss_stack, SS_STACK_SIZE);
-                ss_stack = AllocMem(SS_STACK_SIZE + PAGE_SIZE - 1, MEMF_ANY | MEMF_CLEAR | MEMF_REVERSE);
+                FreeMem(ss_stack, ss_stack_size);
+                ss_stack = AllocMem(ss_stack_size + PAGE_SIZE - 1, MEMF_ANY | MEMF_CLEAR | MEMF_REVERSE);
                 ss_stack = (APTR)(((ULONG)ss_stack + PAGE_SIZE - 1) & PAGE_MASK);
             }
-            ss_stack_size = SS_STACK_SIZE;
         }
         DEBUGPUTHEX(("SS  lower", (ULONG)ss_stack));
         DEBUGPUTHEX(("SS  upper", (ULONG)ss_stack + ss_stack_size - 1));
