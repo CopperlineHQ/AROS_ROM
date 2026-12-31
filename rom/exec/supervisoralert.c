@@ -15,10 +15,6 @@
 #include "exec_intern.h"
 #include "exec_util.h"
 
-LONG Alert_AskSuspend(struct Task *task, ULONG alertNum, char * buffer, struct ExecBase *SysBase);
-void Alert_DisplayKrnAlert(struct Task * task, ULONG alertNum, APTR location, APTR stack, UBYTE type, APTR data,
-        struct ExecBase *SysBase);
-
 /*
  * This task tries to display alerts that occured in supervisor mode. The task that caused the
  * problem is available in SAT.sat_Params[1]. The code that raised Alert is responsible for
@@ -59,7 +55,7 @@ void SupervisorAlertTask(struct ExecBase *SysBase)
         buffer = AllocMem(ALERT_BUFFER_SIZE, MEMF_ANY);
 #endif
         if (buffer)
-            res = Alert_AskSuspend(t, alertNum | AT_DeadEnd, buffer, SysBase);
+            res = Alert_AskSuspend(t, alertNum | AT_DeadEnd, buffer, ALERT_BUFFER_SIZE, SysBase);
         else
             res = -1;
 

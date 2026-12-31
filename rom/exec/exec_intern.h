@@ -35,6 +35,7 @@
 #include <proto/kernel.h>
 
 #define ALERT_BUFFER_SIZE 2048
+#include <alert_platform.h>
 
 #if !defined(HAVE_ExecDoInitResident)
 #define HAVE_ExecDoInitResident
@@ -90,7 +91,7 @@ struct IntExecBase
     struct Exec_PlatformData    PlatformData;                   /* Platform-specific stuff                                      */
     struct SupervisorAlertTask  SAT;
     ULONG                       SupervisorDeadEndCnt;           /* Counter of reaching AT_DeadEnd under Supervisor mode         */
-    char                        AlertBuffer[ALERT_BUFFER_SIZE]; /* Buffer for alert text                                        */
+    char                        AlertBuffer[SYSTEM_ALERT_SIZE]; /* Buffer for alert text                                        */
     void                       *ExecLogBase;
     struct Task                *ResetCallbackWaiter;           /* Launcher awaiting the running reset handler                 */
     ULONG                       ResetCallbackSignal;           /* .. and the signal it waits on                               */

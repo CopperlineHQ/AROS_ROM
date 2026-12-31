@@ -1,0 +1,15 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+include $(SRCDIR)/config/aros.cfg
+
+#MM- test-host-exec : test-host-exec-alertoutput
+#MM- test-host-exec-quick : test-host-exec-alertoutput-quick
+
+#MM
+test-host-exec-alertoutput:
+	$(PYTHON) $(SRCDIR)/$(CURDIR)/alerttest.py --cc "$(HOST_CC)"
+
+#MM
+test-host-exec-alertoutput-quick: test-host-exec-alertoutput
+
+%common

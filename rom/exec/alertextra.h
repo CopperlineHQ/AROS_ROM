@@ -1,3 +1,5 @@
+/* Copyright (C) 2026, The AROS Development Team. All rights reserved. */
+
 #include <exec/execbase.h>
 #include <exec/memory.h>
 
@@ -29,5 +31,6 @@ struct MungwallContext
     APTR		   post_end;
 };
 
-char *FormatMMContext(char *buffer, struct MMContext *ctx, struct ExecBase *SysBase);
-char *FormatMWContext(char *buffer, struct MungwallContext *ctx, struct ExecBase *SysBase);
+struct AlertOutput;
+void FormatMMContext(struct AlertOutput *out, struct MMContext *ctx, struct ExecBase *SysBase);
+void FormatMWContext(struct AlertOutput *out, struct MungwallContext *ctx, struct ExecBase *SysBase);

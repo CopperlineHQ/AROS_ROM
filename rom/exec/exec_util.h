@@ -19,6 +19,7 @@
 #include <stdarg.h>
 
 #include "exec_intern.h"
+#include "alert_output.h"
 
 /* PC and FP registers for various CPUs */
 #ifdef __i386__
@@ -118,19 +119,21 @@ void Exec_CancelSignalIPIs(struct Task *task, struct ExecBase *SysBase);
 #define CancelSignalIPIs(t) Exec_CancelSignalIPIs(t,SysBase)
 #endif
 
-STRPTR Alert_AddString(STRPTR dest, CONST_STRPTR src);
 STRPTR Alert_GetTitle(ULONG alertNum);
 STRPTR Alert_GetString(ULONG alertnum, STRPTR buf);
-STRPTR FormatAlert(char *buffer, ULONG alertNum, struct Task *task, APTR location, UBYTE type, struct ExecBase *SysBase);
-STRPTR FormatTask(STRPTR buffer, const char *text, struct Task *, struct ExecBase *SysBase);
-STRPTR FormatLocation(STRPTR buf, const char *text, APTR location, struct ExecBase *SysBase);
+void FormatAlert(struct AlertOutput *out, ULONG alertNum, struct Task *task, APTR location, UBYTE type, struct ExecBase *SysBase);
+void FormatTask(struct AlertOutput *out, const char *text, struct Task *, struct ExecBase *SysBase);
+void FormatLocation(struct AlertOutput *out, const char *text, APTR location, struct ExecBase *SysBase);
 
-void FormatAlertExtra(char *buffer, APTR stack, UBYTE type, APTR data, struct ExecBase *SysBase);
-char *FormatCPUContext(char *buffer, struct ExceptionContext *ctx, struct ExecBase *SysBase);
+void FormatAlertExtra(struct AlertOutput *out, APTR stack, UBYTE type, APTR data, struct ExecBase *SysBase);
+void FormatCPUContext(struct AlertOutput *out, struct ExceptionContext *ctx, struct ExecBase *SysBase);
 APTR UnwindFrame(APTR fp, APTR *caller);
 
 void Exec_ExtAlert(ULONG alertNum, APTR location, APTR stack, UBYTE type, APTR data, struct ExecBase *SysBase);
 ULONG Exec_UserAlert(ULONG alertNum, struct ExecBase *SysBase);
+LONG Alert_AskSuspend(struct Task *task, ULONG alertNum, char *buffer, ULONG size, struct ExecBase *SysBase);
+void Alert_DisplayKrnAlert(struct Task *task, ULONG alertNum, APTR location, APTR stack, UBYTE type,
+                           APTR data, struct ExecBase *SysBase);
 void Exec_SuspendCrashedTask(ULONG alertNum, APTR location, struct ExecBase *SysBase);
 void Exec_SystemAlert(ULONG alertNum, APTR location, APTR stack, UBYTE type, APTR data, struct ExecBase *SysBase);
 void Exec_DoResetCallbacks(struct IntExecBase *SysBase, UBYTE action);

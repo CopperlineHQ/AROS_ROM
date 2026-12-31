@@ -66,39 +66,37 @@ struct MemHeader *FindMem(APTR address, struct ExecBase *SysBase)
     return NULL;
 }
 
-char *FormatMMContext(char *buffer, struct MMContext *ctx, struct ExecBase *SysBase)
+void FormatMMContext(struct AlertOutput *out, struct MMContext *ctx, struct ExecBase *SysBase)
 {
     if (ctx->addr)
-        buffer = NewRawDoFmt("In %s, block at 0x%p, size %lu", (VOID_FUNC)RAWFMTFUNC_STRING, buffer, ctx->func, ctx->addr, ctx->size) - 1;
+        AlertPrintf(out, "In %s, block at 0x%p, size %lu", ctx->func, ctx->addr, ctx->size);
     else
-        buffer = NewRawDoFmt("In %s, size %lu", (VOID_FUNC)RAWFMTFUNC_STRING, buffer, ctx->func, ctx->size) - 1;
+        AlertPrintf(out, "In %s, size %lu", ctx->func, ctx->size);
     
     if (ctx->mc)
     {
-        buffer = NewRawDoFmt("\nCorrupted MemChunk 0x%p (next 0x%p, size %lu)", (VOID_FUNC)RAWFMTFUNC_STRING, buffer, ctx->mc, ctx->mc->mc_Next, ctx->mc->mc_Bytes) - 1;
+        AlertPrintf(out, "\nCorrupted MemChunk 0x%p (next 0x%p, size %lu)", ctx->mc, ctx->mc->mc_Next, ctx->mc->mc_Bytes);
         
         if (ctx->mcPrev)
-            buffer = NewRawDoFmt("\nPrevious MemChunk 0x%p (next 0x%p, size %lu)", (VOID_FUNC)RAWFMTFUNC_STRING, buffer, ctx->mcPrev, ctx->mcPrev->mc_Next, ctx->mcPrev->mc_Bytes) - 1;
+            AlertPrintf(out, "\nPrevious MemChunk 0x%p (next 0x%p, size %lu)", ctx->mcPrev, ctx->mcPrev->mc_Next, ctx->mcPrev->mc_Bytes);
     }
 
     /* Print MemHeader details */
-    buffer = NewRawDoFmt("\nMemHeader 0x%p (0x%p - 0x%p)", (VOID_FUNC)RAWFMTFUNC_STRING, buffer, ctx->mh, ctx->mh->mh_Lower, ctx->mh->mh_Upper) - 1;
+    AlertPrintf(out, "\nMemHeader 0x%p (0x%p - 0x%p)", ctx->mh, ctx->mh->mh_Lower, ctx->mh->mh_Upper);
     if ((IPTR)ctx->mh->mh_First & (MEMCHUNK_TOTAL - 1))
-        buffer = NewRawDoFmt("\n- Unaligned first chunk address (0x%p)", (VOID_FUNC)RAWFMTFUNC_STRING, buffer, ctx->mh->mh_First) - 1;
+        AlertPrintf(out, "\n- Unaligned first chunk address (0x%p)", ctx->mh->mh_First);
 
     if (ctx->mh->mh_Free & (MEMCHUNK_TOTAL - 1))
-        buffer = NewRawDoFmt("\n- Unaligned free space count (0x%p)", (VOID_FUNC)RAWFMTFUNC_STRING, buffer, ctx->mh->mh_Free) - 1;
+        AlertPrintf(out, "\n- Unaligned free space count (0x%p)", ctx->mh->mh_Free);
 
     if (ctx->mh->mh_First)
     {
         if ((APTR)ctx->mh->mh_First < ctx->mh->mh_Lower)
-            buffer = NewRawDoFmt("\n- First chunk (0x%p) below lower address", (VOID_FUNC)RAWFMTFUNC_STRING, buffer, ctx->mh->mh_First) - 1;
+            AlertPrintf(out, "\n- First chunk (0x%p) below lower address", ctx->mh->mh_First);
 
         if (((APTR)ctx->mh->mh_First + ctx->mh->mh_Free > ctx->mh->mh_Upper))
-            buffer = NewRawDoFmt("\n- Free space count too large (%lu, first chunk 0x%p)", (VOID_FUNC)RAWFMTFUNC_STRING, buffer, ctx->mh->mh_Free, ctx->mh->mh_First) - 1;
+            AlertPrintf(out, "\n- Free space count too large (%lu, first chunk 0x%p)", ctx->mh->mh_Free, ctx->mh->mh_First);
     }
-
-    return buffer;
 }
 
 /* #define NO_ALLOCATOR_CONTEXT */

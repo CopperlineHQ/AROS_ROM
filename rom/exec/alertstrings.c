@@ -244,15 +244,28 @@ static const struct Errors unknownstrings[] =
     { 0, NULL }
 };
 
-/* Similar to strcpy() but returns a pointer to the next byte beyond the
-   copied string. Useful for concatenation. */
-STRPTR Alert_AddString(STRPTR dest, CONST_STRPTR src)
+/* RawDoFmt terminates every fragment. Keep a single terminator even
+ * when formatting a sequence of fields or truncating a requester. */
+APTR AlertPutCh(APTR data, UBYTE ch)
 {
-    while(*src)
+    struct AlertOutput *out = data;
+    if (ch)
     {
-        *dest++ = *src++;
+        if (out->next != out->limit)
+        {
+            *out->next++ = ch;
+            *out->next = 0;
+        }
+        else if (out->overflow)
+            out->overflow(out, ch);
     }
-    return dest;
+    return out;
+}
+
+void AlertWrite(struct AlertOutput *out, CONST_STRPTR text)
+{
+    while (*text)
+        AlertPutCh(out, *text++);
 }
 
 STRPTR Alert_GetTitle(ULONG alertNum)
@@ -266,13 +279,13 @@ STRPTR Alert_GetTitle(ULONG alertNum)
 }
 
 /* Decode the alert number, and try and work out what string to get */
-STRPTR Alert_GetString(ULONG alertnum, STRPTR buf)
+static void WriteError(ULONG alertnum, struct AlertOutput *out)
 {
     /* Is this a CPU alert? */
     if((alertnum & 0x7f008000) == 0)
     {
         /* Yes */
-        buf = Alert_AddString(buf, getString(alertnum, cpustrings));
+        AlertWrite(out, getString(alertnum, cpustrings));
     }
     /* Is this a General alert */
     else if((alertnum & 0x8000) == 0x8000)
@@ -281,9 +294,9 @@ STRPTR Alert_GetString(ULONG alertnum, STRPTR buf)
         UWORD obj  = (alertnum & 0x7fff);
         UBYTE subsys = (alertnum & 0x7f000000) >> 24;
 
-        buf = Alert_AddString(buf, getString(obj, subsystems));
-        buf = Alert_AddString(buf, getString(type, types));
-        buf = Alert_AddString(buf, getString(subsys, subsystems));
+        AlertWrite(out, getString(obj, subsystems));
+        AlertWrite(out, getString(type, types));
+        AlertWrite(out, getString(subsys, subsystems));
     }
     /* This must be a specific alert */
     else
@@ -300,16 +313,21 @@ STRPTR Alert_GetString(ULONG alertnum, STRPTR buf)
                subsystem has no name */
             const struct Errors *sub = findError(subsys, subsystems);
 
-            buf = Alert_AddString(buf, "unknown ");
+            AlertWrite(out, "unknown ");
             if (sub->number)
-                buf = Alert_AddString(buf, sub->string);
+                AlertWrite(out, sub->string);
             str = "error";
         }
-        buf = Alert_AddString(buf, str);
+        AlertWrite(out, str);
     }
+}
 
-    *buf = 0;
-    return buf;
+/* alerthook supplies its own destination for the error description. */
+STRPTR Alert_GetString(ULONG alertnum, STRPTR buf)
+{
+    struct AlertOutput out = { buf, NULL, NULL };
+    WriteError(alertnum, &out);
+    return out.next;
 }
 
 static const char hdrstring[] =   "Task : 0x%P - %s";
@@ -318,34 +336,26 @@ static const char locstring[] = "\nPC   : 0x%P";
 static const char stkstring[] = "\nStack: 0x%P - 0x%P";
 static const char notaskstring[] = "-- task not found -- ";
 
-STRPTR FormatAlert(char *buffer, ULONG alertNum, struct Task *task, APTR location, UBYTE type, struct ExecBase *SysBase)
+void FormatAlert(struct AlertOutput *out, ULONG alertNum, struct Task *task, APTR location, UBYTE type, struct ExecBase *SysBase)
 {
-    char *buf;
-
-    buf = FormatTask(buffer, hdrstring, task, SysBase);
-    buf = NewRawDoFmt(errstring, RAWFMTFUNC_STRING, buf, alertNum) - 1;
-    buf = Alert_GetString(alertNum, buf);
-    *buf = 0;
-    D(bug("[FormatAlert] Header:\n%s\n", buffer));
+    FormatTask(out, hdrstring, task, SysBase);
+    AlertPrintf(out, errstring, alertNum);
+    WriteError(alertNum, out);
 
     /* For AT_CPU alerts NULL location is also valid */
     if (location || (type == AT_CPU))
     {
-        buf = FormatLocation(buf, locstring, location, SysBase);
-
-        D(bug("[FormatAlert] Location string:\n%s\n", buffer));
+        FormatLocation(out, locstring, location, SysBase);
     }
 
     /* For AN_StackProbe limits information is useful */
     if ((alertNum & ~AT_DeadEnd) == AN_StackProbe)
     {
-        buf = NewRawDoFmt(stkstring, RAWFMTFUNC_STRING, buf, task->tc_SPLower, task->tc_SPUpper) - 1;
+        AlertPrintf(out, stkstring, task->tc_SPLower, task->tc_SPUpper);
     }
-
-    return buf;
 }
 
-STRPTR FormatTask(STRPTR buffer, const char *text, struct Task *task, struct ExecBase *SysBase)
+void FormatTask(struct AlertOutput *out, const char *text, struct Task *task, struct ExecBase *SysBase)
 {
     IPTR fmtParams[2];
     STRPTR fmtTemplate = (STRPTR)text;
@@ -358,19 +368,19 @@ STRPTR FormatTask(STRPTR buffer, const char *text, struct Task *task, struct Exe
 
     KrnFmtAlertInfo(&fmtTemplate, fmtParams);
 
-    return NewRawDoFmt(fmtTemplate, RAWFMTFUNC_STRING, buffer, fmtParams[0], fmtParams[1]) - 1;
+    AlertPrintf(out, fmtTemplate, fmtParams[0], fmtParams[1]);
 }
 
 static const char modstring[] = "\nModule %s Segment %lu %s (0x%P) Offset 0x%P";
 static const char funstring[] = "\nFunction %s (0x%P) Offset 0x%P";
 
-STRPTR FormatLocation(STRPTR buf, const char *text, APTR location, struct ExecBase *SysBase)
+void FormatLocation(struct AlertOutput *out, const char *text, APTR location, struct ExecBase *SysBase)
 {
     char *modname, *segname, *symname;
     void *segaddr, *symaddr;
     unsigned int segnum;
 
-    buf = NewRawDoFmt(text, RAWFMTFUNC_STRING, buf, location) - 1;
+    AlertPrintf(out, text, location);
 
     if (DebugBase)
     {
@@ -383,14 +393,14 @@ STRPTR FormatLocation(STRPTR buf, const char *text, APTR location, struct ExecBa
             if (!segname)
                 segname = "- unknown -";
 
-            buf = NewRawDoFmt(modstring, RAWFMTFUNC_STRING, buf, modname, segnum, segname, segaddr, location - segaddr) - 1;
+            AlertPrintf(out, modstring, modname, segnum, segname, segaddr, location - segaddr);
 
             if (symaddr)
             {
                 if (!symname)
                     symname = "- unknown -";
 
-                buf = NewRawDoFmt(funstring, RAWFMTFUNC_STRING, buf, symname, symaddr, location - symaddr) - 1;
+                AlertPrintf(out, funstring, symname, symaddr, location - symaddr);
             }
         }
     }
@@ -411,9 +421,7 @@ STRPTR FormatLocation(STRPTR buf, const char *text, APTR location, struct ExecBa
             IPTR kbase = LibGetTagData(KRN_KernelBase, 0, tags);
             IPTR khi   = LibGetTagData(KRN_KernelHighest, 0, tags);
 
-            buf = NewRawDoFmt("\nKickstart location: Lowest 0x%p, Base 0x%p, Highest 0x%p\n", RAWFMTFUNC_STRING, buf, klow, kbase, khi) - 1;
+            AlertPrintf(out, "\nKickstart location: Lowest 0x%p, Base 0x%p, Highest 0x%p\n", klow, kbase, khi);
         }
     }
-
-    return buf;
 }

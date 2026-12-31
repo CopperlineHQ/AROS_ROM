@@ -32,6 +32,15 @@ int main(void)
     IPTR chipEnd = SysBase->MaxLocMem;
     IPTR slowEnd = (IPTR)SysBase->MaxExtMem;
 
+    /* Keep room for low-memory boot and application allocations even
+     * when Exec must report an alert with no working allocator. */
+    if (SysBase->LibNode.lib_PosSize > 1280)
+    {
+        bug("EXEC MEMLIST FAIL: Exec positive size %lu exceeds 1280 bytes\n",
+            (ULONG)SysBase->LibNode.lib_PosSize);
+        failures++;
+    }
+
     Forbid();
     ForeachNode(&SysBase->MemList, mh)
     {

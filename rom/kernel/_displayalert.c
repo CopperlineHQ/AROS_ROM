@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2020, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc:
 */
@@ -7,7 +7,7 @@
 #include <kernel_base.h>
 #include <kernel_debug.h>
 
-#define ALERT_WIDTH 80
+#include "alert_frame.h"
 
 static inline void PrintChars(char c, ULONG n, struct KernelBase *KernelBase)
 {
@@ -15,26 +15,11 @@ static inline void PrintChars(char c, ULONG n, struct KernelBase *KernelBase)
         krnPutC(c, KernelBase);
 }
 
-/*
- * This function calculates length of line.
- * It's similar to strlen(), but stops also at LF and FF codes.
- */
-static inline int linelen(const char *str)
-{
-    int l;
-
-    for (l = 0; str[l] && str[l] != '\n' && str[l] != 0x0F; l++);
-    return l;
-}
-
 static const char *PrintCentered(const char *str, struct KernelBase *KernelBase)
 {
-    int len = linelen(str);
+    int len = AlertLineLength(str);
     int i;
     ULONG s;
-
-    if (len > (ALERT_WIDTH - 2))
-            len = (ALERT_WIDTH - 2);
 
     s = ALERT_WIDTH - 2 - len;
 
@@ -77,7 +62,7 @@ void krnDisplayAlert(const char *text, struct KernelBase *KernelBase)
     PrintFrame(KernelBase);
 
     /* Print first three lines (title, task and error) centered */
-    for (i = 0; i < 3; i++)
+    for (i = 0; i < ALERT_HEADER_LINES; i++)
     {
         text = PrintCentered(text, KernelBase);
 

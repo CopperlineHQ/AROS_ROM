@@ -67,7 +67,7 @@ static const char recoverable_buttons[]      = "More...|Continue";
 static const char full_deadend_buttons[]     = "Log|Suspend|Reboot|Power off";
 static const char full_recoverable_buttons[] = "Log|Continue";
 
-LONG Alert_AskSuspend(struct Task *task, ULONG alertNum, char * buffer, struct ExecBase *SysBase)
+LONG Alert_AskSuspend(struct Task *task, ULONG alertNum, char *buffer, ULONG size, struct ExecBase *SysBase)
 {
     LONG choice = -1;
     struct IntuitionBase *IntuitionBase;
@@ -88,7 +88,8 @@ LONG Alert_AskSuspend(struct Task *task, ULONG alertNum, char * buffer, struct E
         if (buffer)
         {
             struct IntETask *iet = GetIntETask(task);
-            char *buf, *end;
+            struct AlertOutput out = AlertBufferOutput(buffer, size);
+            char *end;
             struct EasyStruct es = {
                 sizeof (struct EasyStruct),
                 0,
@@ -98,11 +99,10 @@ LONG Alert_AskSuspend(struct Task *task, ULONG alertNum, char * buffer, struct E
             };
             BOOL full = FALSE;
 
-            buf = Alert_AddString(buffer, startstring);
-            buf = FormatAlert(buf, alertNum, task, iet ? iet->iet_AlertLocation : NULL, iet ? iet->iet_AlertType : AT_NONE, SysBase);
-            end = buf;
-            buf = Alert_AddString(buf, endstring);
-            *buf = 0;
+            AlertWrite(&out, startstring);
+            FormatAlert(&out, alertNum, task, iet ? iet->iet_AlertLocation : NULL, iet ? iet->iet_AlertType : AT_NONE, SysBase);
+            end = out.next;
+            AlertWrite(&out, endstring);
 
             es.es_Title = Alert_GetTitle(alertNum);
 
@@ -122,7 +122,8 @@ reshow:
             if ((choice == 1) && !full)
             {
                 /* 'More' has been pressed. Append full alert data */
-                FormatAlertExtra(end, iet->iet_AlertStack, iet ? iet->iet_AlertType : AT_NONE, iet ? ETaskAlertData(iet) : NULL, SysBase);
+                out.next = end;
+                FormatAlertExtra(&out, iet ? iet->iet_AlertStack : NULL, iet ? iet->iet_AlertType : AT_NONE, iet ? ETaskAlertData(iet) : NULL, SysBase);
 
                 /* Sanite the text before using in BuildEasyRequestArgs. Make sure all formatting strings are removed */
                 Sanitize(end);
@@ -149,7 +150,7 @@ static LONG AskSuspend(struct Task *task, ULONG alertNum, struct ExecBase *SysBa
         allocsize <<= 1;
 
     buffer = AllocMem(allocsize, MEMF_ANY);
-    choice = Alert_AskSuspend(task, alertNum, buffer, SysBase);
+    choice = Alert_AskSuspend(task, alertNum, buffer, allocsize, SysBase);
     FreeMem(buffer, allocsize);
 
     return choice;
