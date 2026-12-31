@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2021, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc: Display an alert in supervisor mode.
 */
@@ -11,23 +11,33 @@
 #include "exec_intern.h"
 #include "exec_util.h"
 
+#ifdef EXEC_STREAM_ALERTS
+#include <alert_stream.h>
+#endif
+
 void Alert_DisplayKrnAlert(struct Task * task, ULONG alertNum, APTR location, APTR stack, UBYTE type, APTR data,
         struct ExecBase *SysBase)
 {
-    char *buf;
+    char *buffer = PrivExecBase(SysBase)->AlertBuffer;
+#ifdef EXEC_STREAM_ALERTS
+    struct AlertStream stream = { AlertBufferOutput(buffer, SYSTEM_ALERT_SIZE), SysBase, alertNum };
+    struct AlertOutput *out = &stream.out;
+    out->overflow = StreamAlert;
+#else
+    struct AlertOutput buf = AlertBufferOutput(buffer, SYSTEM_ALERT_SIZE);
+    struct AlertOutput *out = &buf;
+#endif
 
-    /* Get the title */
-    buf = Alert_AddString(PrivExecBase(SysBase)->AlertBuffer, Alert_GetTitle(alertNum));
-    *buf++ = '\n';
+    AlertWrite(out, Alert_GetTitle(alertNum));
+    AlertWrite(out, "\n");
+    FormatAlert(out, alertNum, task, location, type, SysBase);
+    FormatAlertExtra(out, stack, type, data, SysBase);
 
-    D(bug("[SystemAlert] Got title: %s\n", PrivExecBase(SysBase)->AlertBuffer));
-
-    /* Get the alert text */
-    buf = FormatAlert(buf, alertNum, task, location, type, SysBase);
-    FormatAlertExtra(buf, stack, type, data, SysBase);
-
-    /* Task is not available, display an alert via kernel.resource */
-    KrnDisplayAlert(alertNum, PrivExecBase(SysBase)->AlertBuffer);
+#ifdef EXEC_STREAM_ALERTS
+    FinishAlertStream(&stream);
+#else
+    KrnDisplayAlert(alertNum, buffer);
+#endif
 }
 
 /*

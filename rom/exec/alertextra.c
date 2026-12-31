@@ -4,7 +4,7 @@
     Desc: Alert context parsing routines
 */
 
-#include <exec/rawfmt.h>
+#include <string.h>
 #include <libraries/debug.h>
 #include <proto/debug.h>
 
@@ -24,49 +24,43 @@ static const char unknownstr[] = "\n0x%P Address not found";
 static const char invalidstr[] = "\n0x%P Invalid stack frame address";
 static const char illegalstr[] = "\n0x%P ******************************** <illegal address>";
 
-/*
- * Make a readable text out of task's alert context
- * The supplied buffer pointer points to the end of already existing
- * text, so we start every our line with '\n'.
- */
-void FormatAlertExtra(char *buffer, APTR stack, UBYTE type, APTR data, struct ExecBase *SysBase)
+/* Append register, memory and trace details to the current report. */
+void FormatAlertExtra(struct AlertOutput *out, APTR stack, UBYTE type, APTR data, struct ExecBase *SysBase)
 {
     struct Library *DebugBase = PrivExecBase(SysBase)->DebugBase;
-    char *buf = buffer;
     APTR dissCtx;
 
     switch (type)
     {
     case AT_CPU:
-                buf = Alert_AddString(buf, "\nCPU context:\n");
-                buf = FormatCPUContext(buf, data, SysBase);
-                break;
+        AlertWrite(out, "\nCPU context:\n");
+        FormatCPUContext(out, data, SysBase);
+        break;
 
     case AT_MUNGWALL:
-        buf = Alert_AddString(buf, "\nMungwall data:\n");
-        buf = FormatMWContext(buf, data, SysBase);
+        AlertWrite(out, "\nMungwall data:\n");
+        FormatMWContext(out, data, SysBase);
         break;
 
     case AT_MEMORY:
-        buf = Alert_AddString(buf, "\nMemory manager data:\n");
-        buf = FormatMMContext(buf, data, SysBase);
+        AlertWrite(out, "\nMemory manager data:\n");
+        FormatMMContext(out, data, SysBase);
         break;
-
     }
 
-    if (DebugBase && (((struct DebugBase *)DebugBase)->db_Flags & DBFF_DISASSEMBLE))
+    if (type == AT_CPU && data && DebugBase && (((struct DebugBase *)DebugBase)->db_Flags & DBFF_DISASSEMBLE))
     {
         struct ExceptionContext *ctx = (struct ExceptionContext *)data;
 
-        buf = Alert_AddString(buf, "\n\nDisassembly:\n");
+        AlertWrite(out, "\n\nDisassembly:\n");
 
         if (TypeOfMem((APTR)ctx->PC))
         {
             struct TagItem instrTags[4];
             char insPad[(__WORDSIZE/2) + 1];
-            APTR tmpbuf, symaddr = NULL, symend = NULL;
+            APTR symaddr = NULL, symend = NULL;
             char *symname = NULL;
-            ULONG x,inslen;
+            ULONG x, inslen;
 
             /* GetCtxInstructionA() stores its results in the tags' data */
             instrTags[0].ti_Tag  = DCIT_Instruction_Offset;
@@ -91,7 +85,7 @@ void FormatAlertExtra(char *buffer, APTR stack, UBYTE type, APTR data, struct Ex
                                 TAG_DONE))
             {
                 if (symname)
-                    buf = NewRawDoFmt("\n%p <%s>:\n", RAWFMTFUNC_STRING, buf, symaddr, symname) - 1;
+                    AlertPrintf(out, "\n%p <%s>:\n", symaddr, symname);
 
                 /* DecodeLocation returns TRUE when it finds the segment even if
                  * no symbol matches, in which case symaddr was forced to NULL.
@@ -113,7 +107,7 @@ void FormatAlertExtra(char *buffer, APTR stack, UBYTE type, APTR data, struct Ex
                 APTR startaddr = NULL;
 
                 while (DisassembleCtx(dissCtx) != 0) {
-                    if (GetCtxInstructionA(dissCtx, instrTags))
+                    if (GetCtxInstructionA(dissCtx, instrTags) == 3)
                     {
                         const LONG offset = (LONG)instrTags[0].ti_Data;
 
@@ -125,26 +119,20 @@ void FormatAlertExtra(char *buffer, APTR stack, UBYTE type, APTR data, struct Ex
                         {
                             startaddr = (APTR)ctx->PC + offset;
                             if (offset != 0)
-                                buf = NewRawDoFmt("<skipping %ld bytes>\n", RAWFMTFUNC_STRING, buf, startaddr - symaddr) - 1;
+                                AlertPrintf(out, "<skipping %ld bytes>\n", startaddr - symaddr);
 
-                            buf = NewRawDoFmt("\n%p:\n", RAWFMTFUNC_STRING, buf, startaddr) - 1;
+                            AlertPrintf(out, "\n%p:\n", startaddr);
                         }
 
                         /* output the offset */
-                        buf = NewRawDoFmt("%4d%s: ", RAWFMTFUNC_STRING, buf, offset, (offset == 0) ? "*" : " ") - 1;
+                        AlertPrintf(out, "%4d%s: ", offset, (offset == 0) ? "*" : " ");
 
-                        /* output the raw instruction hexcode */
-                        tmpbuf = NewRawDoFmt("%s", RAWFMTFUNC_STRING, buf, instrTags[1].ti_Data);
-                        inslen = (ULONG)((IPTR)tmpbuf - (IPTR)buf);
-                        buf = tmpbuf - 1;
-                        for (x = 0; x < ((__WORDSIZE/2) - inslen); x++)
-                        {
+                        CONST_STRPTR hex = (CONST_STRPTR)instrTags[1].ti_Data;
+                        inslen = hex ? strlen(hex) : 0;
+                        for (x = 0; x + inslen + 1 < __WORDSIZE / 2; x++)
                             insPad[x] = ' ';
-                        }
-                        insPad[x] = '\0';
-
-                        /* output the padding, and disassembled code */
-                        buf = NewRawDoFmt("%s - %s\n", RAWFMTFUNC_STRING, buf, insPad, instrTags[2].ti_Data) - 1;
+                        insPad[x] = 0;
+                        AlertPrintf(out, "%s%s - %s\n", hex, insPad, instrTags[2].ti_Data);
                     }
                 }
                 FreeDisassembleCtx(dissCtx);
@@ -152,7 +140,7 @@ void FormatAlertExtra(char *buffer, APTR stack, UBYTE type, APTR data, struct Ex
         }
         else
         {
-            buf = NewRawDoFmt(illegalstr, RAWFMTFUNC_STRING, buf, (APTR)ctx->PC);
+            AlertPrintf(out, illegalstr, (APTR)ctx->PC);
         }
     }
 
@@ -162,7 +150,7 @@ void FormatAlertExtra(char *buffer, APTR stack, UBYTE type, APTR data, struct Ex
         APTR fp = stack;
         ULONG i;
 
-        buf = Alert_AddString(buf, "\nStack trace:");
+        AlertWrite(out, "\nStack trace:");
 
         for (i = 0; i < TRACE_DEPTH; i++)
         {
@@ -176,7 +164,7 @@ void FormatAlertExtra(char *buffer, APTR stack, UBYTE type, APTR data, struct Ex
 
                 fp = UnwindFrame(fp, &caller);
 
-                if (DebugBase && DecodeLocation(caller,
+                if (type == AT_CPU && data && DebugBase && DecodeLocation(caller,
                                                 DL_ModuleName , &modname, DL_SegmentNumber, &segnum ,
                                                 DL_SegmentName, &segname, DL_SegmentStart , &segaddr,
                                                 DL_SymbolName , &symname, DL_SymbolStart  , &symaddr,
@@ -187,36 +175,29 @@ void FormatAlertExtra(char *buffer, APTR stack, UBYTE type, APTR data, struct Ex
                         if (!symname)
                             symname = "- unknown -";
 
-                        buf = NewRawDoFmt(funstring, RAWFMTFUNC_STRING, buf, caller, modname, symname, caller - symaddr);
+                        AlertPrintf(out, funstring, caller, modname, symname, caller - symaddr);
                     }
                     else
                     {
                         if (!segname)
                             segname = "- unknown -";
 
-                        buf = NewRawDoFmt(modstring, RAWFMTFUNC_STRING, buf, caller, modname, segnum, segname, caller - segaddr);
+                        AlertPrintf(out, modstring, caller, modname, segnum, segname, caller - segaddr);
                     }
                 }
                 else
-                    buf = NewRawDoFmt(unknownstr, RAWFMTFUNC_STRING, buf, caller);
+                    AlertPrintf(out, unknownstr, caller);
             }
             else
             {
                 /* Invalid address stops unwinding */
-                buf = NewRawDoFmt(invalidstr, RAWFMTFUNC_STRING, buf, fp);
+                AlertPrintf(out, invalidstr, fp);
                 break;
             }
 
             /* Stop if we have no more frames */
             if (!fp)
                 break;
-
-            /*
-             * After NewRawDoFmt() returned pointer points to the location AFTER
-             * NULL terminator, so we need to step back in order to append one
-             * more line
-             */
-            buf--;
         }
     }
 }

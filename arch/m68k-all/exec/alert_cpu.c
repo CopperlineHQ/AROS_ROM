@@ -1,10 +1,8 @@
 /*
-    Copyright (C) 2010-2019, The AROS Development Team. All rights reserved.
+    Copyright (C) 2010-2026, The AROS Development Team. All rights reserved.
 
     Desc: CPU context parsing routines.
 */
-
-#include <string.h>
 
 #include <exec/rawfmt.h>
 
@@ -23,19 +21,27 @@ struct SegSem
 };
 #define SEG_SEM "SegTracker"
 
-char *FormatCPUContext(char *buffer, struct ExceptionContext *ctx, struct ExecBase *SysBase)
+/* RawDoFmt uses the register callback ABI, VNewRawDoFmt uses C. */
+static AROS_UFH2(void, PutRegister,
+    AROS_UFHA(UBYTE, ch, D0),
+    AROS_UFHA(struct AlertOutput *, out, A3))
+{
+    AROS_USERFUNC_INIT
+    AlertPutCh(out, ch);
+    AROS_USERFUNC_EXIT
+}
+
+void FormatCPUContext(struct AlertOutput *out, struct ExceptionContext *ctx, struct ExecBase *SysBase)
 {
     struct SegSem *segSem;
-    VOID_FUNC dest = buffer ? RAWFMTFUNC_STRING : RAWFMTFUNC_SERIAL;
-    char *buf;
+    VOID_FUNC dest = out ? (VOID_FUNC)PutRegister : RAWFMTFUNC_SERIAL;
 
     RawDoFmt("D0: %08lx %08lx %08lx %08lx\n"
                    "D4: %08lx %08lx %08lx %08lx\n"
                    "A0: %08lx %08lx %08lx %08lx\n"
                    "A4: %08lx %08lx %08lx %08lx\n"
                    "SR:     %04x\n"
-                   "PC: %08lx\n", (RAWARG)ctx, dest, buffer);
-    buf = buffer + strlen(buffer);
+                   "PC: %08lx\n", (RAWARG)ctx, dest, out);
 
     segSem = (struct SegSem *)FindSemaphore(SEG_SEM);
     if (segSem) {
@@ -50,11 +56,11 @@ char *FormatCPUContext(char *buffer, struct ExceptionContext *ctx, struct ExecBa
                AROS_UFCA(ULONG, ctx->pc, A0),
                AROS_UFCA(ULONG*, &SegList, A1),
                AROS_UFCA(ULONG*, &SegList, A2));
-            buf = NewRawDoFmt("SegTracker: %s\nHunk %ld, Offset $%08lx, SegList $%08lx\n", dest, buf, name, SegNum, SegOffset, SegList);
+            NewRawDoFmt("SegTracker: %s\nHunk %ld, Offset $%08lx, SegList $%08lx\n",
+                out ? (VOID_FUNC)AlertPutCh : RAWFMTFUNC_SERIAL, out, name, SegNum, SegOffset, SegList);
         }
         Permit();
     }
-    return buf - 1;
 }
 
 /* Unwind a single stack frame */

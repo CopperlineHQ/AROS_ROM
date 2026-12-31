@@ -79,26 +79,24 @@ APTR MungWall_Build(APTR res, APTR pool, IPTR origSize, ULONG requirements, stru
     return res;
 }
 
-char *FormatMWContext(char *buffer, struct MungwallContext *ctx, struct ExecBase *SysBase)
+void FormatMWContext(struct AlertOutput *out, struct MungwallContext *ctx, struct ExecBase *SysBase)
 {
-    buffer = NewRawDoFmt("In %s, block at 0x%p, size %lu", (VOID_FUNC)RAWFMTFUNC_STRING, buffer, ctx->freeFunc, (APTR)ctx->hdr + MUNGWALL_BLOCK_SHIFT, ctx->hdr->mwh_allocsize) - 1;
-    buffer = NewRawDoFmt("\nAllocated using %s ", (VOID_FUNC)RAWFMTFUNC_STRING, buffer, ctx->hdr->mwh_AllocFunc) - 1;
-    buffer = FormatTask(buffer, "by task 0x%p (%s)", ctx->hdr->mwh_Owner, SysBase);
-    buffer = FormatLocation(buffer, " at 0x%p", ctx->hdr->mwh_Caller, SysBase);
+    AlertPrintf(out, "In %s, block at 0x%p, size %lu", ctx->freeFunc, (APTR)ctx->hdr + MUNGWALL_BLOCK_SHIFT, ctx->hdr->mwh_allocsize);
+    AlertPrintf(out, "\nAllocated using %s ", ctx->hdr->mwh_AllocFunc);
+    FormatTask(out, "by task 0x%p (%s)", ctx->hdr->mwh_Owner, SysBase);
+    FormatLocation(out, " at 0x%p", ctx->hdr->mwh_Caller, SysBase);
 
     if (ctx->hdr->mwh_magicid != MUNGWALL_HEADER_ID)
-        buffer = NewRawDoFmt("\nMUNGWALL_HEADER_ID mismatch", (VOID_FUNC)RAWFMTFUNC_STRING, buffer) - 1;
+        AlertWrite(out, "\nMUNGWALL_HEADER_ID mismatch");
 
     if (ctx->freeSize)
-        buffer = NewRawDoFmt("\nFreeMem size %lu mismatch", (VOID_FUNC)RAWFMTFUNC_STRING, buffer, ctx->freeSize) - 1;
+        AlertPrintf(out, "\nFreeMem size %lu mismatch", ctx->freeSize);
 
     if (ctx->pre_start)
-        buffer = NewRawDoFmt("\nPre-wall broken at 0x%p - 0x%p", (VOID_FUNC)RAWFMTFUNC_STRING, buffer, ctx->pre_start, ctx->pre_end) - 1;
+        AlertPrintf(out, "\nPre-wall broken at 0x%p - 0x%p", ctx->pre_start, ctx->pre_end);
 
     if (ctx->post_start)
-        buffer = NewRawDoFmt("\nPost-wall broken at 0x%p - 0x%p", (VOID_FUNC)RAWFMTFUNC_STRING, buffer, ctx->post_start, ctx->post_end) - 1;
-
-    return buffer;
+        AlertPrintf(out, "\nPost-wall broken at 0x%p - 0x%p", ctx->post_start, ctx->post_end);
 }
 
 static APTR CheckWall(UBYTE *ptr, UBYTE fill, IPTR size, APTR *endptr)
