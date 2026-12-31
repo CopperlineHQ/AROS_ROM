@@ -7,7 +7,7 @@
 #include <proto/graphics.h>
 
 #define REGION_COUNT 21
-#define MAX_REGION_GROWTH 1024
+#define MAX_REGION_GROWTH 512
 
 int main(void)
 {
@@ -50,6 +50,34 @@ int main(void)
         if (previous > current && previous - current > largest)
             largest = previous - current;
         previous = current;
+    }
+
+    /* A fifth disjoint point must not force a full-sized pool either.
+     * Exercise both sides of the boundary and verify the clipped list. */
+    if (!failures)
+    {
+        ULONG j;
+        struct Rectangle clip = {0, 8, 0, 14};
+        struct RegionRectangle *rr;
+
+        for (j = 1; j < 8; ++j)
+        {
+            struct Rectangle row = {0, 2 * j, 0, 2 * j};
+            if (!OrRectRegion(regions[0], &row))
+                ++failures;
+            current = AvailMem(MEMF_PUBLIC);
+            if (previous > current && previous - current > largest)
+                largest = previous - current;
+            previous = current;
+        }
+        AndRectRegion(regions[0], &clip);
+        rr = regions[0]->RegionRectangle;
+        for (j = 0; j < 4 && rr; ++j, rr = rr->Next)
+            if (rr->bounds.MinY + regions[0]->bounds.MinY != 8 + 2 * j ||
+                rr->bounds.MinY != rr->bounds.MaxY)
+                ++failures;
+        if (j != 4 || rr)
+            ++failures;
     }
 
     for (i = 0; i < REGION_COUNT; ++i)

@@ -170,11 +170,15 @@ struct RegionRectangle *_NewRegionRectangle
         }
     } else if(RRE->Counter == RRE->Capacity - 1) {
         struct RegionRectangleExtChunk *Chunk;
+        struct RegionRectangleExtChunk *prev = Chunk(RRE);
 
-        Chunk = _NewRegionRectangleExtChunk(SIZERECTBUF);
+        /* Grow a small region by one more small chunk before switching
+         * to full chunks. A fifth rectangle need not start a large pool. */
+        Chunk = _NewRegionRectangleExtChunk(prev == prev->FirstChunk
+                                            ? RRE->Capacity : SIZERECTBUF);
 
         if(Chunk) {
-            Chunk->FirstChunk = Chunk(RRE)->FirstChunk;
+            Chunk->FirstChunk = prev->FirstChunk;
             RRE = Chunk->Rects;
         } else {
             RRE = NULL;

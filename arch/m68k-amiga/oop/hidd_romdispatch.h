@@ -32,9 +32,32 @@ static inline const struct rom_hidd_directory *romDirectory(void)
     return (const struct rom_hidd_directory *)aros_hidd_dispatch_data;
 }
 
-static inline OOP_Class *romMethodOwner(const struct hiddmeta_inst *inst, ULONG index)
+/* Only the final ROM link defines these pools. In RAM and standalone
+ * builds the weak bounds are zero, so all IDs retain private copies. */
+BOOL HiddRomString(CONST_STRPTR id)
 {
-    return *(OOP_Class *const *)((const UBYTE *)inst->data.rom_owners + inst->data.rom_owner_offsets[index]);
+    extern const UBYTE _romstr_start[] __attribute__((weak));
+    extern const UBYTE _romstr_end[] __attribute__((weak));
+    extern const UBYTE _extstr_start[] __attribute__((weak));
+    extern const UBYTE _extstr_end[] __attribute__((weak));
+    IPTR address = (IPTR)id;
+    return (address >= (IPTR)_romstr_start && address < (IPTR)_romstr_end) ||
+           (address >= (IPTR)_extstr_start && address < (IPTR)_extstr_end);
+}
+
+static inline __attribute__((always_inline)) OOP_Class *romMethodOwner(const struct hiddmeta_inst *inst, ULONG index)
+{
+    /* The ROM stores the defining class's distance in pointer-sized
+     * steps. Follow the existing class links instead of keeping five
+     * ancestor pointers in every class. Most methods belong to self. */
+    OOP_Class *owner = (OOP_Class *)inst;
+    UBYTE offset = inst->data.rom_owner_offsets[index];
+    while (offset)
+    {
+        owner = owner->superclass;
+        offset -= sizeof(owner);
+    }
+    return owner;
 }
 
 static struct IFMethod unpackMethod(const struct hiddmeta_inst *inst, ULONG index)
@@ -59,10 +82,10 @@ static BOOL selectRomClass(struct hiddmeta_inst *inst, const struct P_meta_alloc
         return FALSE;
     if (OOP_OCLASS(msg->superclass) == OOPBase->ob_HIDDMetaClass)
     {
-        const struct rom_hidd_class *parent = ((struct hiddmeta_inst *)msg->superclass)->data.rom_record;
-        if (!parent)
+        const struct hiddmeta_inst *parent = (const struct hiddmeta_inst *)msg->superclass;
+        if (!parent->data.rom_methods)
             return FALSE;
-        parent_descriptor = parent->descriptor;
+        parent_descriptor = rom->classes[parent->data.rom_index].descriptor;
     }
     else if (msg->superclass != ROOTCLASSPTR)
         return FALSE;
@@ -76,6 +99,7 @@ static BOOL selectRomClass(struct hiddmeta_inst *inst, const struct P_meta_alloc
     if (index == rom->count)
         return FALSE;
 
+    inst->data.rom_index = index;
     interfaces = (struct if_info *)(aros_hidd_dispatch_data + record->interfaces_offset);
     const struct if_info *introduced = NULL;
     for (desc = msg->ifdescr; desc->MethodTable; ++desc)
@@ -103,20 +127,11 @@ static BOOL selectRomClass(struct hiddmeta_inst *inst, const struct P_meta_alloc
         }
     }
 
-    OOP_Class *owner = msg->superclass;
-    inst->data.rom_owners[0] = (OOP_Class *)inst;
-    for (index = 1; index < 5; ++index)
-    {
-        inst->data.rom_owners[index] = owner;
-        if (owner)
-            owner = owner->superclass;
-    }
     inst->base.numinterfaces = record->num_interfaces;
     inst->data.ifinfo = interfaces;
     inst->data.num_methods = record->num_methods;
     inst->data.rom_methods = (const ULONG *)(aros_hidd_dispatch_data + record->methods_offset);
     inst->data.rom_owner_offsets = (const UBYTE *)(inst->data.rom_methods + record->num_methods);
-    inst->data.rom_record = record;
     return TRUE;
 }
 

@@ -455,9 +455,7 @@ static OOP_Object *basemeta_new(OOP_Class *cl, OOP_Object *o, struct pRoot_New *
         {
             data->disptabs_inited = TRUE;
         
-            /* Copy the class' ID */
-            D(bug("Allocating class ID\n"));
-            data->public.ClassNode.ln_Name = AllocVec(strlen (clid) + 1, MEMF_ANY);
+            data->public.ClassNode.ln_Name = retain_id(clid, OOPBase);
             if (data->public.ClassNode.ln_Name)
             {
                 D(bug("class ID allocated\n"));
@@ -476,11 +474,6 @@ static OOP_Object *basemeta_new(OOP_Class *cl, OOP_Object *o, struct pRoot_New *
                 data->public.superclass = (OOP_Class *)superptr;
                 data->instsize  = instsize;
                 
-                D(bug("Copying class ID\n"));
-                /* Copy class ID */
-                strcpy(data->public.ClassNode.ln_Name, clid);
-                
-
                 ReturnPtr ("Meta::New", OOP_Object *, o);
             }
         }
@@ -505,7 +498,7 @@ static VOID basemeta_dispose(OOP_Class *cl, OOP_Object *o, OOP_Msg msg)
     CONST_STRPTR interface_id = NULL;
     ULONG num_methods = 0UL;
     
-    FreeVec(data->public.ClassNode.ln_Name);
+    release_id(data->public.ClassNode.ln_Name, OOPBase);
         
     /* Release interfaces from global interface table */
     struct HiddInterfaceView view;

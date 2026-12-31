@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2001, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
 
     Desc:
 */
@@ -48,6 +48,46 @@ BOOL GetIDs(struct IDDescr *idDescr, struct IntOOPBase *OOPBase)
         idDescr ++;
     }
     return (TRUE);
+}
+
+/* Class and interface identifiers have the same lifetime rules. */
+STRPTR retain_id(CONST_STRPTR id, struct IntOOPBase *OOPBase)
+{
+#ifdef HIDD_ROM_DISPATCH
+    if (HiddRomString(id))
+        return (STRPTR)id;
+#endif
+    STRPTR copy = AllocVec(strlen(id) + 1, MEMF_ANY);
+    if (copy)
+        strcpy(copy, id);
+    return copy;
+}
+
+void release_id(STRPTR id, struct IntOOPBase *OOPBase)
+{
+#ifdef HIDD_ROM_DISPATCH
+    if (HiddRomString(id))
+        return;
+#endif
+    FreeVec(id);
+}
+
+/* Both attribute and method registration start with one unclaimed
+ * interface. The caller fills its base and takes the first reference. */
+struct iid_bucket *new_idbucket(CONST_STRPTR id, struct IntOOPBase *OOPBase)
+{
+    struct iid_bucket *idb = AllocMem(sizeof(*idb), MEMF_ANY | MEMF_CLEAR);
+    if (!idb)
+        return NULL;
+    idb->interface_id = retain_id(id, OOPBase);
+    if (!idb->interface_id)
+    {
+        FreeMem(idb, sizeof(*idb));
+        return NULL;
+    }
+    idb->methodbase = idb->attrbase = (ULONG)-1;
+    InsertBucket(OOPBase->ob_IIDTable, (struct Bucket *)idb, OOPBase);
+    return idb;
 }
 
 /*********************
@@ -119,56 +159,15 @@ BOOL init_methodbase(CONST_STRPTR interface_id, ULONG methodbase, ULONG *methodb
         
     /* Has ID allready been mapped to a methodbase ? */
     idb = (struct iid_bucket *)iidtable->Lookup(iidtable, (IPTR)interface_id, (struct IntOOPBase *)OOPBase);
+    if (!idb)
+        idb = new_idbucket(interface_id, OOPBase);
     if (idb)
     {
         if (idb->methodbase == (ULONG)-1)
-        {
             idb->methodbase = methodbase;
-        }
-        
         *methodbase_ptr = idb->methodbase;
+        idb->refcount++;
         inited = TRUE;
-        
-    }
-    else
-    {
-    
-        D(bug("Initing methodbase...\n"));
-        
-        
-        /* If not, then map it and create a new bucket in the
-        ** hashtable to store it
-        */
-        idb = AllocMem(sizeof (struct iid_bucket), MEMF_ANY);
-        if (idb)
-        {
-            idb->interface_id = AllocVec(strlen(interface_id) + 1, MEMF_ANY);
-            if (idb->interface_id)
-            {
-                D(bug("Allocated bucket\n"));
-                strcpy(idb->interface_id, interface_id);
-                
-                /* Get next free ID, and increase the free ID to mark it as used */
-                
-                idb->methodbase = methodbase;
-                *methodbase_ptr = methodbase;
-                
-                /* Leave attrbase field unitialized */
-                idb->attrbase = (ULONG)-1;
-                
-                /* Insert bucket into hash table */
-                InsertBucket(iidtable, (struct Bucket *)idb, (struct IntOOPBase *)OOPBase);
-                inited = TRUE;
-            }
-            else
-            {
-                FreeMem(idb, sizeof (struct iid_bucket));
-            }
-        }
-    }
-    if (idb)
-    {
-        idb->refcount ++;
     }
 
     ReleaseSemaphore(&OOPBase->ob_IIDTableLock);
@@ -197,7 +196,7 @@ VOID release_idbucket(CONST_STRPTR interface_id, struct IntOOPBase *OOPBase)
         {
             /* Remove and free the bucket */
             RemoveBucket(iidtable, (struct Bucket *)idb);
-            FreeVec(idb->interface_id);
+            release_id(idb->interface_id, OOPBase);
             FreeMem(idb, sizeof (struct iid_bucket));
         }
     }

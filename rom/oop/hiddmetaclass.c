@@ -87,9 +87,8 @@ struct hiddmeta_inst
         ULONG num_methods;
 #ifdef HIDD_ROM_DISPATCH
         const ULONG *rom_methods;
-        const struct rom_hidd_class *rom_record;
         const UBYTE *rom_owner_offsets;
-        OOP_Class *rom_owners[5];
+        UWORD rom_index;
 #endif
     } data;
 };

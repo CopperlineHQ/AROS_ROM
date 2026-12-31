@@ -1,0 +1,4 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+
+USER_INCLUDES += -I$(SRCDIR)/arch/m68k-amiga/c/shellcommands
+USER_CPPFLAGS += -DSHCOMMANDS_STATIC_SEGMENTS
