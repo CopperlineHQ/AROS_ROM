@@ -299,7 +299,6 @@ struct AfsHandle *ah;
         if (ah != NULL)
         {
                 ah->header_block = fileblock->blocknum;
-                ah->dirpos = fileblock->blocknum;
                 ah->mode = mode;
                 ah->current.block = fileblock->blocknum;
                 ah->current.filekey = BLK_TABLE_END(volume);

@@ -24,7 +24,6 @@ struct AfsHandle
 	ULONG mode;
 	struct Position current;
 	ULONG filesize;	// size of file in bytes
-	ULONG dirpos;		// current position for ExamineAll
 	struct Volume *volume;	// the volume the handle refers to
 	struct DosList *volumenode;
 	UBYTE changed;		// written, truncated or created: notify when closed

@@ -5,6 +5,7 @@
  * On a protected copy run "floppystack PROTECTED" and click Cancel. */
 #include <aros/debug.h>
 #include <dos/dosextens.h>
+#include <exec/memory.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
 #include <string.h>
@@ -20,6 +21,44 @@ static BOOL check(BOOL ok, CONST_STRPTR what)
         ++failures;
     }
     return ok;
+}
+
+static void check_locks(BPTR dir, CONST_STRPTR path)
+{
+    BPTR copies[32];
+    ULONG i;
+    /* Finish the directory write before measuring. A delayed flush can
+     * otherwise return the DMA workspace in the middle of the batch. */
+    struct MsgPort *port = ((struct FileLock *)BADDR(dir))->fl_Task;
+    if (!check(DoPkt(port, ACTION_FLUSH, 0, 0, 0, 0, 0), "flush the test directory"))
+        return;
+    IPTR before = AvailMem(MEMF_ANY);
+    for (i = 0; i < 32; ++i)
+    {
+        copies[i] = DupLock(dir);
+        if (!check(copies[i] != BNULL, "duplicate directory lock"))
+            break;
+    }
+    IPTR used = before - AvailMem(MEMF_ANY);
+    check(used <= i * 64, "directory locks fit 64 bytes each");
+    while (i)
+        UnLock(copies[--i]);
+    check(AvailMem(MEMF_ANY) == before, "all duplicated locks released");
+
+    before = AvailMem(MEMF_ANY);
+    for (i = 0; i < 32; ++i)
+    {
+        BPTR duplicate = CreateDir(path);
+        BOOL rejected = !duplicate && IoErr() == ERROR_OBJECT_EXISTS;
+        if (duplicate)
+            UnLock(duplicate);
+        if (!check(rejected, "reject creating the same directory twice"))
+            break;
+    }
+    IPTR lost = before - AvailMem(MEMF_ANY);
+    bug("FLOPPY STACK: lock batch %ld bytes, failed creates lost %ld bytes\n",
+        (LONG)used, (LONG)lost);
+    check(lost == 0, "failed directory creation releases the lock");
 }
 
 static int protected_disk(void)
@@ -56,6 +95,7 @@ int main(int argc, char **argv)
     dir = CreateDir(path);
     if (!check(dir != BNULL, "create a new scratch directory"))
         return RETURN_FAIL;
+    check_locks(dir, path);
     old = CurrentDir(dir);
     struct MsgPort *port = ((struct FileLock *)BADDR(dir))->fl_Task;
     handler = port && port->mp_Flags == PA_SIGNAL ? port->mp_SigTask : NULL;
