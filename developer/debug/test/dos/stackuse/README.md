@@ -4,6 +4,9 @@ Build `test-dos-stackuse` or `test-dos-stackuse-quick` for amiga-m68k. Run the
 static binaries from a fresh Shell with RAM: available and T: assigned.
 The tests write results to the debug port and return 20 on failure.
 
+- `clibounds` checks the inherited prompt and DOS string setters in
+  synchronous child processes. It exercises zero, short and full-length
+  fields and verifies that a rejected change preserves the old value.
 - `matchstack` calls the public matcher on a filled 4 KiB stack and checks
   the deepest changed byte against a 768-byte budget. It also checks case
   handling, backtracking and negated alternatives across block boundaries,

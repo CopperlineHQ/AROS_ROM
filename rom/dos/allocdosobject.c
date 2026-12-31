@@ -12,6 +12,18 @@
 #include <dos/dostags.h>
 #include "dos_intern.h"
 
+/* ADO lengths count characters. The BSTR also needs its terminator
+ * and, on classic DOS, the length byte. Keep larger requested allocations
+ * but limit the DOS setters to the 255 characters they support. */
+static BSTR allocCliString(IPTR length, UBYTE *capacity)
+{
+    if ((SIPTR)length < 0)
+        return BNULL;
+    if (capacity)
+        *capacity = length > 255 ? 255 : length;
+    return MKBADDR(AllocVec(AROS_BSTR_MEMSIZE4LEN(length), MEMF_PUBLIC | MEMF_CLEAR));
+}
+
 /*****************************************************************************
 
     NAME */
@@ -80,7 +92,8 @@
 
     case DOS_CLI:
         {
-            struct CommandLineInterface *cli = NULL;
+            struct InternalCLI *storage;
+            struct CommandLineInterface *cli;
             struct TagItem defaults[] =
             {
                 /* 0 */ { ADO_DirLen,       255 },
@@ -90,57 +103,24 @@
                         { TAG_END, 0 }
             };
             
-            STRPTR  dir     = NULL;
-            STRPTR  command = NULL;
-            STRPTR  file    = NULL;
-            STRPTR  prompt  = NULL;
-
-            /* C has no exceptions. This is a simple replacement. */
-#define ENOMEM_IF(a)  if(a) goto enomem      /* Throw out of memory. */
-
-            cli = AllocVec(sizeof(struct CommandLineInterface), MEMF_CLEAR);
-            ENOMEM_IF(cli == NULL);
-            
+            storage = AllocVec(sizeof(*storage), MEMF_CLEAR);
+            if (!storage)
+                goto enomem;
+            cli = &storage->cli;
             cli->cli_FailLevel  = RETURN_ERROR;
             cli->cli_Background = DOSTRUE;
             ApplyTagChanges(defaults, (struct TagItem *)tags);
-            
-            dir = AllocVec(defaults[0].ti_Data + 1, MEMF_PUBLIC | MEMF_CLEAR);
-            ENOMEM_IF(dir == NULL);
 
-            AROS_BSTR_setstrlen(MKBADDR(dir), 0);
-            cli->cli_SetName = MKBADDR(dir);
+            cli->cli_SetName = allocCliString(defaults[0].ti_Data, &storage->dirLen);
+            cli->cli_CommandName = allocCliString(defaults[1].ti_Data, &storage->commandLen);
+            cli->cli_CommandFile = allocCliString(defaults[2].ti_Data, NULL);
+            cli->cli_Prompt = allocCliString(defaults[3].ti_Data, &storage->promptLen);
+            if (cli->cli_SetName && cli->cli_CommandName &&
+                cli->cli_CommandFile && cli->cli_Prompt)
+                return cli;
 
-            command = AllocVec(defaults[1].ti_Data + 1,
-                               MEMF_PUBLIC | MEMF_CLEAR);
-            ENOMEM_IF(command == NULL);
-
-            AROS_BSTR_setstrlen(MKBADDR(command), 0);
-            cli->cli_CommandName = MKBADDR(command);
-
-            file = AllocVec(defaults[2].ti_Data + 1, MEMF_PUBLIC | MEMF_CLEAR);
-            ENOMEM_IF(file == NULL);
-
-            AROS_BSTR_setstrlen(MKBADDR(file), 0);
-            cli->cli_CommandFile = MKBADDR(file);
-
-            prompt = AllocVec(defaults[3].ti_Data + 1,
-                              MEMF_PUBLIC | MEMF_CLEAR);
-            ENOMEM_IF(prompt == NULL);
-
-            AROS_BSTR_setstrlen(MKBADDR(prompt), 0);
-            cli->cli_Prompt = MKBADDR(prompt);
-            
-            return cli;
-            
+            FreeDosObject(DOS_CLI, cli);
 enomem:
-            FreeVec(cli);
-            
-            FreeVec(dir);
-            FreeVec(command);
-            FreeVec(file);
-            FreeVec(prompt);
-            
             SetIoErr(ERROR_NO_FREE_STORE);
 
             return NULL;

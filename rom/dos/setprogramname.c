@@ -66,11 +66,12 @@ BOOL internal_SetProgramName(struct CommandLineInterface *cli,
         return FALSE;
     }
 
-    return internal_SetCliString(cli->cli_CommandName, name);
+    return internal_SetCliString(cli->cli_CommandName, name,
+        ((struct InternalCLI *)cli)->commandLen);
 }
 
 /* Store the C string 'name' in the CLI BSTR field 'dest' (up to 255 chars) */
-BOOL internal_SetCliString(BSTR dest, CONST_STRPTR name)
+BOOL internal_SetCliString(BSTR dest, CONST_STRPTR name, ULONG capacity)
 {
     CONST_STRPTR  s;
     STRPTR  bs;
@@ -83,7 +84,7 @@ BOOL internal_SetCliString(BSTR dest, CONST_STRPTR name)
 
     namelen = s - name - 1;
 
-    if (namelen > 255)
+    if (namelen > capacity)
     {
         return FALSE;
     }

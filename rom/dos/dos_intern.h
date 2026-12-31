@@ -187,11 +187,19 @@ BOOL namefrom_internal(struct DosLibrary *DOSBase, BPTR lock, STRPTR buffer, LON
 void __dos_Boot(struct DosLibrary *DOSBase, ULONG BootFlags, UBYTE Flags);
 BOOL __dos_IsBootable(struct DosLibrary *DOSBase, BPTR Lock);
 
+/* DOS_CLI is allocated by AllocDosObject. Keep the public CLI layout
+ * intact and remember the limits for its three string setters. */
+struct InternalCLI
+{
+    struct CommandLineInterface cli;
+    UBYTE dirLen, commandLen, promptLen;
+};
+
 /* Cli dependent SetProgramName() for use in CreateNewProc() */
 BOOL internal_SetProgramName(struct CommandLineInterface *cli,
     CONST_STRPTR name, struct DosLibrary *DOSBase);
 /* Store a C string in / fetch one from a BSTR field of the CLI structure */
-BOOL internal_SetCliString(BSTR dest, CONST_STRPTR name);
+BOOL internal_SetCliString(BSTR dest, CONST_STRPTR name, ULONG capacity);
 BOOL internal_GetCliString(struct Process *me, BSTR src, STRPTR buf, LONG len);
 /* Duplicate a cli_CommandDir BPTR list */
 BPTR internal_CopyPath(BPTR boldpath, struct DosLibrary * DOSBase);
