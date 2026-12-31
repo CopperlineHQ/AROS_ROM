@@ -4,7 +4,9 @@
 #include <dos/dosextens.h>
 #include <hidd/gfx.h>
 #include <proto/dos.h>
+#include <proto/exec.h>
 #include <proto/oop.h>
+#include <string.h>
 
 OOP_AttrBase MetaAttrBase;
 OOP_AttrBase HiddColorMapAttrBase;
@@ -23,15 +25,47 @@ static LONG elapsed(const struct DateStamp *start, const struct DateStamp *end)
     return (end->ds_Minute-start->ds_Minute) * (60 * TICKS_PER_SECOND) + end->ds_Tick-start->ds_Tick;
 }
 
+/* ROM class IDs should cost no RAM. Callers may reuse the storage they
+ * pass for dynamic IDs immediately after registration. */
+static BOOL testIDs(OOP_Class *parent)
+{
+    const char *name = "test.dispatch.temporary";
+    char buffer[32];
+    OOP_AttrBase first, second;
+    BOOL ok;
+
+    strcpy(buffer, name);
+    first = OOP_ObtainAttrBase(buffer);
+    if (!first)
+        return FALSE;
+    buffer[0] = 'X';
+    second = OOP_ObtainAttrBase(name);
+    if (second)
+        OOP_ReleaseAttrBase(name);
+    ok = first == second && OOP_GetAttrBase(name) == first;
+    OOP_ReleaseAttrBase(name);
+    ok = ok && !OOP_GetAttrBase(name);
+    bug("HIDD DISPATCH: dynamic ID lifetime %ld, ROM class ID in RAM %ld\n",
+        (LONG)ok, (LONG)(TypeOfMem(parent->ClassNode.ln_Name) != 0));
+    return ok && !TypeOfMem(parent->ClassNode.ln_Name) &&
+           !strcmp(parent->ClassNode.ln_Name, CLID_Hidd_ColorMap);
+}
+
 static BOOL testOverride(OOP_Class *parent, struct TagItem *cls_tags,
                          struct TagItem *object_tags, struct pHidd_ColorMap_GetColor *query)
 {
-    OOP_Class *derived = (OOP_Class *)OOP_NewObject(NULL, CLID_HiddMeta, cls_tags);
+    char name[] = "test.dispatch.derived";
+    struct TagItem tags[] = {
+        {aMeta_ID, (IPTR)name}, {TAG_MORE, (IPTR)cls_tags}
+    };
+    OOP_Class *derived = (OOP_Class *)OOP_NewObject(NULL, CLID_HiddMeta, tags);
     OOP_Class *owner = NULL;
     OOP_Object *object = derived ? OOP_NewObject(derived, NULL, object_tags) : NULL;
     BOOL result = FALSE;
 
-    if (object && OOP_DoMethod(object, (OOP_Msg)query) && query->colorReturn->red == 0x1234)
+    name[0] = 'X';
+    if (object && !strcmp(derived->ClassNode.ln_Name, "test.dispatch.derived") &&
+        OOP_DoMethod(object, (OOP_Msg)query) && query->colorReturn->red == 0x1234)
     {
         OOP_MethodFunc method = OOP_GetMethod(object, query->mID, &owner);
         if (method == readColor && owner == derived && method(owner, object, (OOP_Msg)query))
@@ -122,7 +156,7 @@ int main(void)
     bug("HIDD DISPATCH: 12000 base calls in %ld ticks\n", (long)elapsed(&start, &end));
 
     if (!testOverride(parent, cls_tags, object_tags, &query) ||
-        !testInheritedRoot(parent, cls_tags, object_tags))
+        !testInheritedRoot(parent, cls_tags, object_tags) || !testIDs(parent))
         goto done;
 
     result = RETURN_OK;

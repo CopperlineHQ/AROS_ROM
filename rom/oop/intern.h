@@ -117,6 +117,9 @@ OOP_Class *init_interfaceclass(struct Library *OOPBase);
 OOP_Class *init_hiddmetaclass(struct IntOOPBase *OOPBase);
 
 /* support.c */
+STRPTR retain_id(CONST_STRPTR id, struct IntOOPBase *OOPBase);
+void release_id(STRPTR id, struct IntOOPBase *OOPBase);
+struct iid_bucket *new_idbucket(CONST_STRPTR id, struct IntOOPBase *OOPBase);
 BOOL hasinterface(OOP_Class *cl, CONST_STRPTR interface_id);
 struct IFMethod *findinterface(OOP_Class *cl, CONST_STRPTR interface_id);
 struct IFMethod *findmethod(OOP_Class *cl, CONST_STRPTR interface_id, ULONG method_offset);
@@ -135,7 +138,7 @@ VOID obtain_idbucket(CONST_STRPTR interface_id, struct IntOOPBase *OOPBase);
 struct iid_bucket
 {
     struct iid_bucket *next;
-    STRPTR interface_id;	/* Not CONST, since it is expected to be freed */
+    STRPTR interface_id;	/* Managed by retain_id / release_id. */
     ULONG  methodbase;
     ULONG  attrbase;
     ULONG refcount;
@@ -191,6 +194,7 @@ void HiddCopyInterface(struct IFMethod *, const struct HiddInterfaceView *, ULON
                        struct ExecBase *);
 BOOL HiddHasInterface(OOP_Class *, CONST_STRPTR, struct IntOOPBase *);
 #ifdef HIDD_ROM_DISPATCH
+BOOL HiddRomString(CONST_STRPTR id);
 BOOL HiddLookupPacked(OOP_Class *, OOP_MethodID, struct IFMethod *, struct IntOOPBase *);
 #endif
 
