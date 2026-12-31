@@ -14,6 +14,8 @@
 enum { normal = 6144, large = 12288 };
 static volatile ULONG process_size, cli_size, active_size;
 static volatile ULONG largest;
+static ULONG bank = MEMF_PUBLIC;
+static volatile BOOL in_bank;
 static ULONG failures;
 
 static LONG measure(void)
@@ -21,7 +23,8 @@ static LONG measure(void)
     struct Process *p = (struct Process *)FindTask(NULL);
     struct CommandLineInterface *cli = Cli();
 
-    largest = AvailMem(MEMF_PUBLIC | MEMF_LARGEST);
+    largest = AvailMem(bank | MEMF_LARGEST);
+    in_bank = (TypeOfMem(p->pr_Task.tc_SPLower) & bank) == bank;
     process_size = p->pr_StackSize;
     cli_size = cli ? cli->cli_DefaultStack * CLI_DEFAULTSTACK_UNIT : 0;
     active_size = (UBYTE *)p->pr_Task.tc_SPUpper - (UBYTE *)p->pr_Task.tc_SPLower;
@@ -65,35 +68,53 @@ static void command(BPTR seg, ULONG request, ULONG expected)
         ++failures;
 }
 
-/* Leave two separated ranges for a command and its data. A 6 KiB stack
- * must leave a 32 KiB allocation possible on an unexpanded machine. */
+/* Leave a large low range and an 8 KiB high range in the preferred bank.
+ * The stack must fit alongside the data without spilling into Chip RAM.
+ * Slow RAM is reported as FAST on the split-memory A500. */
 static void fragmented(BPTR seg)
 {
     struct { UBYTE *addr; ULONG bytes; } held[16];
     ULONG n = 0, bytes;
+    ULONG total = AvailMem(MEMF_PUBLIC | MEMF_TOTAL);
+    ULONG data = 32768;
 
-    if (AvailMem(MEMF_PUBLIC | MEMF_TOTAL) > 512 * 1024)
-        return;
-
-    while ((bytes = AvailMem(MEMF_PUBLIC | MEMF_LARGEST)) >= normal && n < 16)
+    if (total > 512 * 1024)
     {
-        held[n].addr = AllocMem(bytes, MEMF_PUBLIC);
+        if (total > 1024 * 1024 || !AvailMem(MEMF_FAST | MEMF_TOTAL))
+            return;
+        bank = MEMF_FAST;
+        data = 87144; /* Dune II's 87,140-byte public allocation, rounded up */
+    }
+
+    while ((bytes = AvailMem(bank | MEMF_LARGEST)) >= normal && n < 16)
+    {
+        held[n].addr = AllocMem(bytes, bank);
         if (!held[n].addr)
             break;
         held[n++].bytes = bytes;
     }
-    if (!n || bytes >= normal || held[0].bytes < 49152)
+    if (!n || bytes >= normal || held[0].bytes < data + 16384)
         ++failures;
     else
     {
-        FreeMem(held[0].addr, 32768);
+        /* With no command-sized Slow block left, Chip must still work. */
+        if (bank == MEMF_FAST)
+        {
+            bank = MEMF_CHIP;
+            command(seg, normal, normal);
+            if (!in_bank)
+                ++failures;
+            bank = MEMF_FAST;
+        }
+
+        FreeMem(held[0].addr, data);
         FreeMem(held[0].addr + held[0].bytes - 8192, 8192);
-        held[0].addr += 32768;
-        held[0].bytes -= 32768 + 8192;
+        held[0].addr += data;
+        held[0].bytes -= data + 8192;
         largest = 0;
         command(seg, normal, normal);
         bug("STACK POLICY fragmented: largest %lu bytes during command\n", largest);
-        if (largest < 32768)
+        if (!in_bank || largest < data || AvailMem(bank | MEMF_LARGEST) < data)
             ++failures;
     }
     while (n)
@@ -101,6 +122,7 @@ static void fragmented(BPTR seg)
         --n;
         FreeMem(held[n].addr, held[n].bytes);
     }
+    bank = MEMF_PUBLIC;
 }
 
 int main(int argc, char **argv)
