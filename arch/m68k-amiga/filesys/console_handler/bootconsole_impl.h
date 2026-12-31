@@ -8,6 +8,14 @@
 #define BOOT_CON_DEVICE_SIGNAL SIGBREAKF_CTRL_E
 #define BOOT_CON_DEVICE_SIGBIT SIGBREAKB_CTRL_E
 
+/* Lives on the blocked owner's stack. The regular handler can outlive
+ * both the read and the boot console, so record handover here. */
+struct NativeRead
+{
+    struct DosPacket *packet;
+    BOOL transferred;
+};
+
 /* Keep the packet port and file handles valid across both first window
  * use and the handover to a separate DOS process. */
 struct NativeBootCon
@@ -23,7 +31,8 @@ struct NativeBootCon
     BYTE app_signal;
     BOOL auto_window;
     BOOL starting;
-    BOOL direct_read;
+    BOOL close_pending;
+    struct NativeRead *owner_read;
     BOOL dispatching;
     BOOL watching_input;
     struct Task *input_worker;
@@ -140,18 +149,20 @@ static BOOL NativeConCreateWindow(struct NativeBootCon *state)
 {
     struct filehandle *fh = state->file;
 
-    if (!state->banner)
-        return MakeSureWinIsOpen(fh);
-
-    /* A program can temporarily own most of Chip RAM when it first
-     * writes. Keep the AUTO console available for a later retry. */
-    if (MakeConWindow(fh))
+    /* The deferred banner is a one-time write. Every subsequent AUTO
+     * window needs the same signal reservations as the first one. */
+    if (state->banner ? MakeConWindow(fh) != 0 : !MakeSureWinIsOpen(fh))
         return FALSE;
-
-    NativeConAdoptPort(fh->window->UserPort, state->owner, state->window_signal);
-    NativeConAdoptPort(fh->appmsgport, state->owner, state->app_signal);
-    do_write(fh, state->banner, strlen(state->banner));
-    NativeConReleaseBanner(state);
+    if (state->auto_window)
+    {
+        NativeConAdoptPort(fh->window->UserPort, state->owner, state->window_signal);
+        NativeConAdoptPort(fh->appmsgport, state->owner, state->app_signal);
+    }
+    if (state->banner)
+    {
+        do_write(fh, state->banner, strlen(state->banner));
+        NativeConReleaseBanner(state);
+    }
     return TRUE;
 }
 
@@ -389,7 +400,7 @@ AROS_UFH2(static void, NativeConPackets,
     struct Message *message;
 
     Forbid();
-    if (state->dispatching || state->starting || state->direct_read || port->mp_Flags != PA_CALL)
+    if (state->dispatching || state->starting || state->owner_read || port->mp_Flags != PA_CALL)
     {
         Permit();
         return;
@@ -606,84 +617,104 @@ BOOL NativeOpenBootCon(struct FileHandle *stream, struct StackSwapStruct **bootS
     return TRUE;
 }
 
-/* The normal DOS Read() call is already synchronous. Use that caller's
- * stack if the full console worker cannot fit, keeping SendPkt asynchronous.
- * The device still performs its usual asynchronous CMD_READ into the same
- * buffer, and the original CON line editor completes the DOS packet. */
+/* Only a synchronous read by the boot process has a caller that can
+ * safely finish an AUTO close. Keep the normal packet path for other
+ * readers, private stacks, custom wait hooks and asynchronous SendPkt. */
 BOOL NativeBootConReadPacket(struct MsgPort *port, struct DosPacket *dp,
     struct MsgPort *reply, struct ExecBase *SysBase)
 {
-    struct NativeBootCon *state;
+    struct NativeBootCon *state = (struct NativeBootCon *)port;
+    struct Process *owner = (struct Process *)FindTask(NULL);
     struct filehandle *fh;
-    ULONG read_signal, window_signal;
-    const UBYTE *sp;
+    struct NativeRead read = {dp, FALSE};
+    struct MsgPort done = {0};
+    IPTR sp = (IPTR)AROS_GET_SP;
 
-    if (dp->dp_Type != ACTION_READ || dp->dp_Arg3 <= 0 || port->mp_Flags != PA_CALL ||
-        port->mp_SigTask != (struct Task *)NativeConPackets || AvailMem(MEMF_PUBLIC | MEMF_LARGEST) >= 8192)
+    if (dp->dp_Type != ACTION_READ || dp->dp_Arg3 <= 0 ||
+        owner->pr_Task.tc_Node.ln_Type != NT_PROCESS ||
+        reply != &owner->pr_MsgPort || owner->pr_PktWait ||
+        sp < (IPTR)owner->pr_Task.tc_SPLower + 3072 ||
+        sp > (IPTR)owner->pr_Task.tc_SPUpper)
         return FALSE;
-    __asm__ volatile("move.l %%sp,%0" : "=a"(sp));
+
     Forbid();
-    if (port->mp_Flags != PA_CALL || port->mp_SigTask != (struct Task *)NativeConPackets)
+    if (port->mp_Flags != PA_CALL || port->mp_SigTask != (struct Task *)NativeConPackets ||
+        state->owner != &owner->pr_Task || !state->auto_window ||
+        state->starting || state->dispatching || state->owner_read ||
+        !IsListEmpty(&port->mp_MsgList) || (state->file->flags & FHFLG_RAW))
     {
         Permit();
         return FALSE;
     }
-    state = (struct NativeBootCon *)port;
-    if (state->starting || state->dispatching || state->direct_read || FindTask(NULL) != state->owner ||
-        sp - (const UBYTE *)state->owner->tc_SPLower < 3072)
-    {
-        Permit();
-        return FALSE;
-    }
-    state->direct_read = TRUE;
+    fh = state->file;
+    state->owner_read = &read;
     Permit();
 
-    fh = state->file;
-    if (!NativeConOpenWindow(state, NULL))
+    /* Leave the windowless low-memory path alone. The console may also
+     * be reopening on Read without an intervening Write. */
+    BOOL windowless = state->banner && !IntuitionBase->FirstScreen &&
+        AvailMem(MEMF_CHIP | MEMF_LARGEST) < 8192;
+    BOOL opened = fh->window || (!windowless && NativeConOpenWindow(state, NULL));
+
+    Forbid();
+    if (!opened || !NativeConStartDeviceRead(state, dp, SysBase))
     {
-        state->direct_read = FALSE;
+        state->owner_read = NULL;
+        Permit();
         return FALSE;
     }
-    dp->dp_Port = reply;
-    dp->dp_Link->mn_ReplyPort = reply;
+
+    /* Isolate the reply from any DOS calls made by CloseWindow. Use the
+     * existing signal and keep the original message alive until DOS
+     * receives it. Other writers can still run while this read waits. */
+    done.mp_Node.ln_Type = NT_MSGPORT;
+    done.mp_Flags = PA_SIGNAL;
+    done.mp_SigBit = reply->mp_SigBit;
+    done.mp_SigTask = state->owner;
+    NEWLIST(&done.mp_MsgList);
+    dp->dp_Port = &done;
+    dp->dp_Link->mn_ReplyPort = &done;
     dp->dp_Link->mn_Node.ln_Name = (STRPTR)dp;
-    NativeConStopWatching(state, SysBase);
-    read_signal = 1UL << fh->conreadmp->mp_SigBit;
-    window_signal = 1UL << fh->window->UserPort->mp_SigBit;
-    con_read(fh, dp);
-    while (fh->flags & FHFLG_READPENDING)
+    AddHead(&port->mp_MsgList, &dp->dp_Link->mn_Node);
+    Permit();
+    WaitPort(&done);
+    GetMsg(&done);
+    if (read.transferred)
+        goto finished;
+
+    /* The input task restores the ports before releasing us. No new
+     * packets can enter the callback until the window is gone. */
+    if (state->close_pending)
     {
-        ULONG signals;
-        startread(fh);
-        signals = Wait(read_signal | window_signal);
-        if (signals & window_signal)
+        if (fh->flags & FHFLG_ASYNCCONSOLEREAD)
         {
-            struct IntuiMessage *msg;
-            while ((msg = (struct IntuiMessage *)GetMsg(fh->window->UserPort)))
-            {
-                BOOL close = msg->Class == IDCMP_CLOSEWINDOW;
-                ReplyMsg((struct Message *)msg);
-                if (close && fh->flags & FHFLG_READPENDING)
-                    stopread(fh, NULL);
-            }
-            if (IsListEmpty((struct List *)&fh->pendingReads))
-                fh->flags &= ~FHFLG_READPENDING;
+            AbortIO(ioReq(fh->conreadio));
+            WaitIO(ioReq(fh->conreadio));
+            fh->flags &= ~FHFLG_ASYNCCONSOLEREAD;
         }
-        if (signals & read_signal && GetMsg(fh->conreadmp))
-        {
-            FinishNativeConsoleRead(fh);
-            if (fh->flags & FHFLG_RAW)
-                pump_raw_input(fh);
-            else
-                process_input(fh);
-        }
+        CloseDevice(ioReq(fh->conreadio));
+        fh->flags &= ~FHFLG_CONSOLEDEVICEOPEN;
+        close_con_window(fh);
+        /* Deleting the ports releases their signals. They belong to
+         * the boot shell until it exits, even with no window open. */
+        AllocSignal(state->window_signal);
+        AllocSignal(state->app_signal);
+        state->close_pending = FALSE;
     }
-    state->direct_read = FALSE;
-    /* If another task sent a packet during input, let the packet handler
-     * try it now that the input and message ports are free to migrate. */
-    if (!IsListEmpty(&port->mp_MsgList))
-        AROS_UFC2NR(void, NativeConPackets,
-            AROS_UFCA(struct MsgPort *, port, D0), AROS_UFCA(struct ExecBase *, SysBase, A6));
+    Forbid();
+    state->owner_read = NULL;
+    if (port->mp_Flags == PA_CALL)
+    {
+        if (fh->window)
+            NativeConWatchInput(state, SysBase);
+        if (!IsListEmpty(&port->mp_MsgList))
+            AROS_UFC2NR(void, NativeConPackets,
+                AROS_UFCA(struct MsgPort *, port, D0), AROS_UFCA(struct ExecBase *, SysBase, A6));
+    }
+    Permit();
+finished:
+    dp->dp_Link->mn_ReplyPort = reply;
+    PutMsg(reply, dp->dp_Link);
     return TRUE;
 }
 
@@ -719,7 +750,7 @@ static void NativeConWakeFromInput(APTR context, struct ExecBase *SysBase)
     struct NativeBootCon *state = context;
 
     Forbid();
-    if (state->watching_input && !state->starting && !state->dispatching &&
+    if (state->watching_input && !state->starting && !state->dispatching && !state->owner_read &&
         (!IsListEmpty(&state->file->conreadmp->mp_MsgList) ||
          (state->watch_window && !IsListEmpty(&state->watch_window->mp_MsgList))))
     {
@@ -809,7 +840,7 @@ static BOOL NativeConStartDeviceRead(struct NativeBootCon *state, struct DosPack
     if (state->banner && IntuitionBase->FirstScreen)
         return FALSE;
     if (!state->banner && (!fh->window || !(fh->flags & FHFLG_CONSOLEDEVICEOPEN) ||
-                           AvailMem(MEMF_PUBLIC | MEMF_LARGEST) >= 8192))
+                           (!state->owner_read && AvailMem(MEMF_PUBLIC | MEMF_LARGEST) >= 8192)))
         return FALSE;
     NativeConStopWatching(state, SysBase);
     worker = InputBootConAttach(fh->inputbase, NativeConDeviceRead, state, SysBase);
@@ -887,6 +918,7 @@ static void NativeConWorkerPacket(struct NativeBootCon *state, struct DosPacket 
             NativeConReply(state, dp, -1, ERROR_NO_FREE_STORE);
             break;
         }
+        fh->breaktask = dp->dp_Port->mp_SigTask;
         do_write(fh, (APTR)dp->dp_Arg2, dp->dp_Arg3);
         result = fh->conwriteio.io_Actual;
         if (fh->conwriteio.io_Error || result == 0)
@@ -1016,6 +1048,63 @@ static void FinishNativePaste(struct filehandle *fh, struct NativeClipRequest *r
 APTR BeginNativeCompletion(struct filehandle *, struct MsgPort *, BOOL);
 BOOL FinishNativeCompletion(struct filehandle *, APTR);
 
+/* Interrupts are disabled while the signal destinations change. */
+static void NativeConDetach(struct NativeBootCon *state, struct ExecBase *SysBase)
+{
+    struct filehandle *fh = state->file;
+    struct MsgPort *port = &state->endpoint;
+
+    fh->worker_reply = NULL;
+    if (state->editor_window_owner && fh->window && fh->window->UserPort)
+    {
+        fh->window->UserPort->mp_SigTask = state->editor_window_owner;
+        fh->window->UserPort->mp_SigBit = state->editor_window_signal;
+        if (!IsListEmpty(&fh->window->UserPort->mp_MsgList))
+            Signal(state->editor_window_owner, 1UL << state->editor_window_signal);
+    }
+    fh->timermp->mp_SigTask = state->timer_owner;
+    fh->timermp->mp_SigBit = state->timer_signal;
+    port->mp_SigTask = (struct Task *)NativeConPackets;
+    port->mp_SigBit = 0;
+    port->mp_Flags = PA_CALL;
+    if (fh->window)
+        ConsoleBootConAttach(fh->conreadio->io_Device, NULL, state, SysBase);
+    InputBootConAttach(fh->inputbase, NULL, state, SysBase);
+}
+
+/* Leave the original requests queued for RunConsole. Called under
+ * Forbid, before the new process can bind the ports. Never migrate
+ * an outstanding timer or an unfinished asynchronous edit. */
+static BOOL NativeConTransfer(struct NativeBootCon *state, struct ExecBase *SysBase)
+{
+    struct filehandle *fh = state->file;
+
+    if (!state->owner_read || state->waiting || state->editor_state ||
+        !(fh->flags & FHFLG_READPENDING) || !NativeConStart(state))
+        return FALSE;
+    startread(fh);
+    state->owner_read->transferred = TRUE;
+    state->owner_read = NULL;
+    Disable();
+    NativeConDetach(state, SysBase);
+    Enable();
+    return TRUE;
+}
+
+/* A close can be returned to the owner only while its packet is the
+ * sole cooked read. The pending read list holds messages, not packets. */
+static BOOL NativeConCanClose(struct NativeBootCon *state)
+{
+    struct filehandle *fh = state->file;
+    struct MinList *reads = &fh->pendingReads;
+
+    return state->owner_read && !state->waiting && !state->editor_state &&
+        (fh->flags & (FHFLG_RAW | FHFLG_AUTO | FHFLG_READPENDING)) ==
+            (FHFLG_AUTO | FHFLG_READPENDING) &&
+        reads->mlh_Head == reads->mlh_TailPred &&
+        (struct Message *)reads->mlh_Head == state->owner_read->packet->dp_Link;
+}
+
 /* Drain already-received keys after the previous asynchronous edit step. */
 static BOOL NativeConEdit(struct NativeBootCon *state, struct ExecBase *SysBase)
 {
@@ -1034,7 +1123,9 @@ static BOOL NativeConEdit(struct NativeBootCon *state, struct ExecBase *SysBase)
     }
     for (;;)
     {
-        process_input_from_device_task(fh);
+        BOOL canClose = NativeConCanClose(state);
+        if (process_input_from_device_task(fh) && canClose)
+            state->close_pending = TRUE;
         if (!fh->worker_edit)
             return TRUE;
         state->editor_kind = fh->worker_edit;
@@ -1049,7 +1140,7 @@ static BOOL NativeConEdit(struct NativeBootCon *state, struct ExecBase *SysBase)
     }
 }
 
-static BOOL NativeConPasteMenu(struct NativeBootCon *state, struct ExecBase *SysBase)
+static BOOL NativeConMenu(struct NativeBootCon *state, struct ExecBase *SysBase)
 {
     struct filehandle *fh = state->file;
     struct MsgPort *port = fh->window->UserPort;
@@ -1063,13 +1154,28 @@ static BOOL NativeConPasteMenu(struct NativeBootCon *state, struct ExecBase *Sys
         if (message->Class != IDCMP_MENUPICK || message->Code == MENUNULL)
             continue;
         item = ItemAddress(fh->winmenu, message->Code);
-        if (!item || item->NextSelect != MENUNULL ||
-            (IPTR)GTMENUITEM_USERDATA(item) != MEN_CONSOLE_PASTE)
+        IPTR action = item && item->NextSelect == MENUNULL ?
+            (IPTR)GTMENUITEM_USERDATA(item) : 0;
+        if (action != MEN_CONSOLE_PASTE &&
+            (action != MEN_CONSOLE_CLOSE || !NativeConCanClose(state)))
+        {
+            if (NativeConTransfer(state, SysBase))
+                return TRUE;
             continue;
+        }
         Disable();
         Remove(&message->ExecMessage.mn_Node);
         Enable();
         ReplyMsg(&message->ExecMessage);
+        if (action == MEN_CONSOLE_CLOSE)
+        {
+            /* Feed the editor the same EOF byte as the close gadget. */
+            fh->conbufferpos = 0;
+            fh->conbuffersize = 1;
+            fh->consolebuffer[0] = 28;
+            fh->consolebuffer[1] = 0;
+            return !NativeConEdit(state, SysBase);
+        }
         state->editor_kind = INP_PASTE;
         state->editor_state = BeginNativePaste(&state->editor_replies, SysBase);
         return state->editor_state != NULL;
@@ -1088,17 +1194,33 @@ static void NativeConDeviceRead(APTR context, struct ExecBase *SysBase)
     do
     {
         while ((message = GetMsg(port)) != NULL)
-            NativeConWorkerPacket(state, (struct DosPacket *)message->mn_Node.ln_Name, SysBase);
+        {
+            struct DosPacket *dp = (struct DosPacket *)message->mn_Node.ln_Name;
+            if (state->owner_read && dp != state->owner_read->packet &&
+                (dp->dp_Type == ACTION_READ || dp->dp_Type == ACTION_WAIT_CHAR ||
+                 dp->dp_Type == ACTION_SCREEN_MODE))
+            {
+                AddHead(&port->mp_MsgList, &message->mn_Node);
+                if (NativeConTransfer(state, SysBase))
+                {
+                    Permit();
+                    return;
+                }
+                Remove(&message->mn_Node);
+            }
+            NativeConWorkerPacket(state, dp, SysBase);
+        }
         if (state->editor_state && !NativeConEdit(state, SysBase))
             break;
-        if (fh->window && NativeConPasteMenu(state, SysBase))
+        if (!state->close_pending && fh->window && NativeConMenu(state, SysBase))
             break;
         if (state->waiting && GetMsg(fh->timermp))
         {
             NativeConReply(state, state->waiting, DOSFALSE, 0);
             state->waiting = NULL;
         }
-        if (fh->window ? GetMsg(fh->conreadmp) != NULL : state->key_bytes != 0)
+        if (!state->close_pending &&
+            (fh->window ? GetMsg(fh->conreadmp) != NULL : state->key_bytes != 0))
         {
             if (fh->window)
                 FinishNativeConsoleRead(fh);
@@ -1133,24 +1255,9 @@ static void NativeConDeviceRead(APTR context, struct ExecBase *SysBase)
          * owner. A packet inserted under interrupt is either processed by
          * this worker or sees the restored callback. */
         Disable();
-        if (IsListEmpty(&port->mp_MsgList))
+        if (state->close_pending || IsListEmpty(&port->mp_MsgList))
         {
-            fh->worker_reply = NULL;
-            if (state->editor_window_owner && fh->window && fh->window->UserPort)
-            {
-                fh->window->UserPort->mp_SigTask = state->editor_window_owner;
-                fh->window->UserPort->mp_SigBit = state->editor_window_signal;
-                if (!IsListEmpty(&fh->window->UserPort->mp_MsgList))
-                    Signal(state->editor_window_owner, 1UL << state->editor_window_signal);
-            }
-            fh->timermp->mp_SigTask = state->timer_owner;
-            fh->timermp->mp_SigBit = state->timer_signal;
-            port->mp_SigTask = (struct Task *)NativeConPackets;
-            port->mp_SigBit = 0;
-            port->mp_Flags = PA_CALL;
-            if (fh->window)
-                ConsoleBootConAttach(fh->conreadio->io_Device, NULL, state, SysBase);
-            InputBootConAttach(fh->inputbase, NULL, state, SysBase);
+            NativeConDetach(state, SysBase);
             Enable();
             break;
         }
