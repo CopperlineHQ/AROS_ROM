@@ -6,6 +6,7 @@
     needs a larger sample buffer and one relocated reference to it.
 */
 
+#include <exec/execbase.h>
 #include <exec/memory.h>
 #include <proto/exec.h>
 #include <dos/dos.h>
@@ -263,10 +264,12 @@ APTR dos_AllocCommandStack(BPTR segList, ULONG stacksize)
     if (sampleEnd)
         return guardedStack(sampleEnd, MEM_BLOCKMASK + 1, stacksize);
 
-    /* On a 512 KiB machine, use the high space left by the boot stack
-     * for temporary commands. Otherwise programs started during startup
-     * can strand command-sized holes between long-lived allocations. */
-    return AllocMem(stacksize, AvailMem(MEMF_PUBLIC | MEMF_TOTAL) <= 512 * 1024
+    /* Use the high space left by the boot stack on small machines.
+     * On a 512+512 KiB A500 a command stack can split Slow RAM and
+     * force a later public allocation into scarce Chip RAM. Keep the
+     * normal bank priority and only change placement within the bank. */
+    ULONG total = AvailMem(MEMF_PUBLIC | MEMF_TOTAL);
+    return AllocMem(stacksize, total <= 1024 * 1024 && SysBase->MaxLocMem <= 512 * 1024
                                ? MEMF_REVERSE : MEMF_ANY);
 }
 
