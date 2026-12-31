@@ -267,6 +267,17 @@ AFS_SHARED struct AfsHandle *lockhandle(struct Volume *volume, SIPTR lock)
     return fl ? (struct AfsHandle *)fl->fl_Key : &volume->ah;
 }
 
+static SIPTR initlock(struct FileLock *fl, struct Volume *volume,
+    struct MsgPort *mp, struct AfsHandle *ah, LONG access)
+{
+    fl->fl_Link = BNULL;
+    fl->fl_Key = (SIPTR)ah;
+    fl->fl_Access = access;
+    fl->fl_Task = mp;
+    fl->fl_Volume = MKBADDR(&volume->devicelist);
+    return (SIPTR)MKBADDR(fl);
+}
+
 /* Wrap a freshly opened handle into a FileLock; closes it again on failure. */
 static SIPTR makelock(struct AFSBase *handler, struct Volume *volume,
     struct MsgPort *mp, struct AfsHandle *ah, LONG access, SIPTR *res2)
@@ -281,13 +292,8 @@ static SIPTR makelock(struct AFSBase *handler, struct Volume *volume,
         *res2 = ERROR_NO_FREE_STORE;
         return DOSFALSE;
     }
-    fl->fl_Link = BNULL;
-    fl->fl_Key = (SIPTR)ah;
-    fl->fl_Access = access;
-    fl->fl_Task = mp;
-    fl->fl_Volume = MKBADDR(&volume->devicelist);
     *res2 = 0;
-    return (SIPTR)MKBADDR(fl);
+    return initlock(fl, volume, mp, ah, access);
 }
 
 static LONG gethandletype(struct AFSBase *handler,  struct AfsHandle  *h)
@@ -810,15 +816,12 @@ LONG AFS_work(struct ExecBase *SysBase)
                 flnew = AllocMem(sizeof(*flnew), MEMF_CLEAR);
                 if (flnew != NULL) {
                     ah = createDir(handler, h, n, afsSecNewProtection(handler, 0), &res2);
-                    if (res2 == 0) {
-                        flnew->fl_Link = BNULL;
-                        flnew->fl_Key = (SIPTR)ah;
-                        flnew->fl_Access = ACCESS_READ;
-                        flnew->fl_Task = mp;
-                        flnew->fl_Volume = MKBADDR(&volume->devicelist);
-                        ok = (SIPTR)MKBADDR(flnew);
+                    if (ah) {
+                        ok = initlock(flnew, volume, mp, ah, ACCESS_READ);
                         afsNotifyTouch(handler, ah, "");
                         afsNotifyFlush(handler, TRUE);
+                    } else {
+                        FreeMem(flnew, sizeof(*flnew));
                     }
                 } else {
                     res2 = ERROR_NO_FREE_STORE;
