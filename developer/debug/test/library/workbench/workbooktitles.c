@@ -6,6 +6,7 @@
 */
 #include <aros/debug.h>
 #include <dos/dos.h>
+#include <exec/memory.h>
 #include <intuition/screens.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
@@ -55,6 +56,8 @@ int main(void)
     if (!screen)
         return RETURN_FAIL;
 
+    IPTR before = AvailMem(MEMF_ANY);
+
     /* Our public screen lock must prevent closure. Intuition still waits
      * for the desktop's hide reply, then asks it to show the windows. */
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
@@ -80,6 +83,13 @@ int main(void)
             ++failures;
         }
 
+    /* Let the last drawer finish scanning. The four default drawers on
+     * a small Amiga must not each retain a full path workspace. */
+    Delay(25);
+    IPTR cost = before - AvailMem(MEMF_ANY);
+    bug("WORKBOOK TITLE: four drawers cost %lu bytes\n", (ULONG)cost);
+    if (AvailMem(MEMF_PUBLIC | MEMF_TOTAL) <= 1024 * 1024 && cost > 74 * 1024)
+        ++failures;
     UnlockPubScreen(NULL, screen);
     bug("WORKBOOK TITLE TEST: %ld failures\n", (LONG)failures);
     return failures ? RETURN_FAIL : RETURN_OK;

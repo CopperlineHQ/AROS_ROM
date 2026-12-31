@@ -56,9 +56,9 @@ struct wbWindow {
     ULONG          Flags;
     IPTR           Tick;
 
-    /* Temporary path buffer */
-    TEXT           PathBuffer[PATH_MAX];
-    TEXT           ScreenTitle[256];
+    /* RawDoFmt emits 36 literal characters and five signed LONGs
+     * of at most 11 characters each, plus the terminating zero. */
+    TEXT           ScreenTitle[96];
 
     /* List of icons in this window */
     struct MinList IconList;
@@ -399,6 +399,19 @@ static void wbwiAppend(Class *cl, Object *obj, Object *iobj)
     }
 }
 
+/* Only the saved path and title belong to a window. Use the same
+ * scratch space policy for scans, volume labels and Open Parent. */
+static STRPTR wbPathFromLock(struct WorkbookBase *wb, BPTR lock)
+{
+    STRPTR path = AllocVec(PATH_MAX, MEMF_ANY);
+
+    if (path && !NameFromLock(lock, path, PATH_MAX)) {
+        FreeVec(path);
+        path = NULL;
+    }
+    return path;
+}
+
 static void wbAddFiles(Class *cl, Object *obj)
 {
     struct WorkbookBase *wb = (APTR)cl->cl_UserData;
@@ -407,14 +420,9 @@ static void wbAddFiles(Class *cl, Object *obj)
     TEXT *path;
     int file_part;
 
-    path = AllocVec(1024, MEMF_ANY);
+    path = wbPathFromLock(wb, my->Lock);
     if (!path)
         return;
-
-    if (!NameFromLock(my->Lock, path, 1024)) {
-        FreeVec(path);
-        return;
-    }
     file_part = strlen(path);
 
     fib = AllocDosObject(DOS_FIB, NULL);
@@ -441,7 +449,7 @@ static void wbAddFiles(Class *cl, Object *obj)
                     continue;
 
                 path[file_part] = 0;
-                if (AddPart(path, ead.ed_Name, 1024)) {
+                if (AddPart(path, ead.ed_Name, PATH_MAX)) {
                     iobj = NewObject(WBIcon, NULL,
                             WBIA_File, path,
                             WBIA_OriginX, my->OriginX,
@@ -652,6 +660,7 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
     struct wbWindow *my;
     struct MsgPort *userport;
     CONST_STRPTR path, title = NULL;
+    STRPTR resolved = NULL;
     ULONG idcmp;
     IPTR rc = 0;
     APTR vis;
@@ -684,12 +693,14 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
         /* Volumes and assigns have an empty FilePart. Resolve the lock
          * so RAM: shows the volume label and a drawer assign its name. */
         if (!*leaf) {
-            CONST_STRPTR resolved = NameFromLock(my->Lock, my->PathBuffer,
-                                                  sizeof(my->PathBuffer))
-                                    ? my->PathBuffer : path;
-            leaf = FilePart(resolved);
-            if (!*leaf)
-                leaf = resolved;
+            resolved = wbPathFromLock(wb, my->Lock);
+            if (resolved) {
+                leaf = FilePart(resolved);
+                if (!*leaf)
+                    leaf = resolved;
+            } else {
+                leaf = path;
+            }
             titleSize = strlen(leaf) + 1;
             if (titleSize > 1 && leaf[titleSize - 2] == ':')
                 --titleSize;
@@ -698,14 +709,17 @@ static IPTR WBWindowNew(Class *cl, Object *obj, struct opSet *ops)
         /* WA_Title borrows its string until CloseWindow. A normal drawer
          * needs no extra storage. Keep the full DOS path intact. */
         my->Path = AllocVec(pathSize + titleSize, MEMF_ANY);
-        if (!my->Path)
+        if (!my->Path) {
+            FreeVec(resolved);
             goto error;
+        }
         strcpy(my->Path, path);
         if (titleSize) {
             STRPTR label = my->Path + pathSize;
             CopyMem(leaf, label, titleSize - 1);
             label[titleSize - 1] = '\0';
             title = label;
+            FreeVec(resolved);
         } else {
             title = my->Path + (leaf - path);
         }
@@ -1112,8 +1126,10 @@ static IPTR WBWindowMenuPick(Class *cl, Object *obj, struct wbwm_MenuPick *wbwmp
     case WBMENU_ID(WBMENU_WN_OPEN_PARENT):
         if (my->Lock != BNULL) {
             lock = ParentDir(my->Lock);
-            if (NameFromLock(lock, my->PathBuffer, sizeof(my->PathBuffer))) {
-                OpenWorkbenchObject(my->PathBuffer, TAG_END);
+            STRPTR parent = wbPathFromLock(wb, lock);
+            if (parent) {
+                OpenWorkbenchObject(parent, TAG_END);
+                FreeVec(parent);
             }
             UnLock(lock);
         }
