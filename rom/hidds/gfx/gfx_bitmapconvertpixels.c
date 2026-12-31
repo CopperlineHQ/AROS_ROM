@@ -599,17 +599,13 @@ VOID BM__Hidd_BitMap__ConvertPixels(OOP_Class *cl, OOP_Object *o,
                     (srcfmt->stdpixfmt <= LAST_RGB_STDPIXFMT) &&
                     (dstfmt->stdpixfmt <= LAST_RGB_STDPIXFMT))
             {
-                HIDDT_RGBConversionFunction f;
-
-                /* No semaphore protection here because:
-                 * a) rgbconvertfuncs is never reallocated
-                 * b) accesing a pointer is atomic
-                 * c) semaphore does not protect from someone unloading the code
-                 * without unregistering
-                 */
-
-                f = CSD(cl)->rgbconvertfuncs[srcfmt->stdpixfmt - FIRST_RGB_STDPIXFMT]
-                                             [dstfmt->stdpixfmt - FIRST_RGB_STDPIXFMT];
+                /* Rows remain valid until expunge. Clients must allow
+                 * outstanding calls to finish before unloading code. */
+                ULONG src = srcfmt->stdpixfmt - FIRST_RGB_STDPIXFMT;
+                ULONG dst = dstfmt->stdpixfmt - FIRST_RGB_STDPIXFMT;
+                const HIDDT_RGBConversionFunction *row =
+                    __atomic_load_n(&CSD(cl)->rgbconvertfuncs[src], __ATOMIC_ACQUIRE);
+                HIDDT_RGBConversionFunction f = __atomic_load_n(&row[dst], __ATOMIC_ACQUIRE);
 
                 if (f)
                 {

@@ -305,6 +305,8 @@ static int GFX_ClassInit(LIBBASETYPEPTR LIBBASE)
     InitSemaphore(&csd->sema);
     InitSemaphore(&csd->pfsema);
     InitSemaphore(&csd->rgbconvertfuncs_sem);
+    for (ULONG src = 0; src < NUM_RGB_STDPIXFMT; ++src)
+        csd->rgbconvertfuncs[src] = DefaultRGBConversionRow(src);
 
     D(bug("[HiddGfx] %s: Creating std pixelfmts\n", __func__));
     create_std_pixfmts(csd);
@@ -339,6 +341,12 @@ static int GFX_ClassFree(LIBBASETYPEPTR LIBBASE)
     }
 
     delete_pixfmts(csd);
+    for (ULONG src = 0; src < NUM_RGB_STDPIXFMT; ++src)
+    {
+        const HIDDT_RGBConversionFunction *row = csd->rgbconvertfuncs[src];
+        if (row && row != DefaultRGBConversionRow(src))
+            FreeMem((APTR)row, NUM_RGB_STDPIXFMT * sizeof(*row));
+    }
     ReleaseAttrBases(csd->attrBases, interfaces, NUM_ATTRBASES, OOPBase);
     CloseLibrary(csd->cs_UtilityBase);
 

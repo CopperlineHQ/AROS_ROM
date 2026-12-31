@@ -342,6 +342,8 @@ struct HiddBMHistogramData
 #define NUM_ATTRBASES   14
 #define NUM_METHODBASES 10
 
+const HIDDT_RGBConversionFunction *DefaultRGBConversionRow(ULONG src);
+
 struct class_static_data
 {
     struct GfxBase	 *cs_GfxBase;
@@ -386,7 +388,8 @@ struct class_static_data
     /* Index of standard pixelformats for quick access */
     HIDDT_PixelFormat	 *std_pixfmts[num_Hidd_StdPixFmt];
 
-    HIDDT_RGBConversionFunction rgbconvertfuncs[NUM_RGB_STDPIXFMT][NUM_RGB_STDPIXFMT];
+    /* Source rows point into ROM until a client changes a conversion. */
+    const HIDDT_RGBConversionFunction *rgbconvertfuncs[NUM_RGB_STDPIXFMT];
     struct SignalSemaphore rgbconvertfuncs_sem;
 };
 

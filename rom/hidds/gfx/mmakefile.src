@@ -1,10 +1,6 @@
+# Copyright (C) 2026, The AROS Development Team. All rights reserved.
 
 include $(SRCDIR)/config/aros.cfg
-
-COLORCONVFILES := \
-                rgbconv \
-                rgbconv_arch \
-                colorconv_init \
 
 FILES       := \
                 gfx_init \
@@ -43,7 +39,7 @@ endif
 
 %build_module mmake=kernel-hidd-gfx \
   modname=gfx modtype=hidd \
-  files="$(FILES) $(COLORCONVFILES)"
+  files="$(FILES) rgbconv"
 
 LIBNAME     := gfx
 
