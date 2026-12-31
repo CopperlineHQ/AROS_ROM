@@ -995,6 +995,7 @@ UBYTE td_read(struct IOExtTD *iotd, struct TDU *tdu, struct TrackDiskBase *tdb)
         ULONG len, offset;
         WORD retry_limit;
         WORD totalretries;
+        UBYTE windows = 0;
         BYTE seeking;
   
         iotd->iotd_Req.io_Actual = 0;
@@ -1083,6 +1084,15 @@ UBYTE td_read(struct IOExtTD *iotd, struct TDU *tdu, struct TrackDiskBase *tdb)
                         BOOL short_read = tdb->td_DMABytes < DISK_BUFFERSIZE;
                         if (!short_read && !tdb->td_dirty)
                                 tdb->td_buffer_unit = -1;
+                        /* The reserved DD window captures just one sector.
+                         * A seek after seven misses can restart at the same
+                         * angular position and repeatedly skip valid sectors.
+                         * Allow one bounded sweep before charging retries.
+                         * Duplicate sectors must not restart this allowance. */
+                        if (tdb->td_DMABytes == TD_READ_WINDOW &&
+                            err == TDERR_TooFewSecs && tdb->td_sectorbits &&
+                            totalretries == retry_limit && ++windows < tdu->tdu_sectors)
+                                continue;
                         if (short_read && (tdb->td_sectorbits & wanted) != (previously_decoded & wanted))
                                 totalretries = retry_limit;
                         else if (!short_read && tdb->td_sectorbits == 0)
@@ -1107,6 +1117,7 @@ UBYTE td_read(struct IOExtTD *iotd, struct TDU *tdu, struct TrackDiskBase *tdb)
                 offset += bytes;
                 len -= bytes;
                 iotd->iotd_Req.io_Actual += bytes;
+                windows = 0;
                 if (tdb->td_DMABytes < DISK_BUFFERSIZE)
                         totalretries = retry_limit;
                 
