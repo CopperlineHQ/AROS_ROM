@@ -160,7 +160,7 @@ KLIBS   := exec aros dos utility oop expansion partition debug \
 KDEVS   := timer input keyboard console trackdisk
 KHNDLRS := con afs ram
 KHIDDS  := amigakbd amigamouse amigavideo ata_gayle gfx hiddclass inputclass keyboard mouse
-KRSRCS  := kernel processor task lddemon dosboot cia FileSystem shell card bootloader
+KRSRCS  := kernel processor task lddemon dosboot cia FileSystem shell bootloader
 KHOOKS  := diag romboot
 
 KOBJS_rom := $(addprefix $(KOBJSDIR)/,$(addsuffix _library.ko ,$(KLIBS))) \
@@ -192,7 +192,8 @@ KLIBS   :=  graphics layers intuition gadtools icon workbench \
 KDEVS   := cd cd32mpeg ata ramdrive audio gameport
 KHNDLRS := cdrom
 KHIDDS  := bus storage system p96gfx
-KRSRCS  := battclock battmem potgo misc shellcommands workbook wbtag disk amigainput
+# Keep card.resource with its ATA client to make room for the boot console.
+KRSRCS  := battclock battmem potgo misc shellcommands workbook wbtag disk amigainput card
 KHOOKS  := alert
 
 ROMLOC_ext := 0xe00000

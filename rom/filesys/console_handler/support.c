@@ -1093,6 +1093,11 @@ static BOOL edit_input(struct filehandle *fh, BOOL device_task)
                 }
 
             } /* if (fh->inputsize < INPUTBUFFER_SIZE) */
+            /* A device task cannot close an AUTO window itself. Report
+             * the actual EOF after completing the pending read, even if
+             * it returned buffered text instead of zero bytes. */
+            if (device_task && inp == INP_EOF)
+                return TRUE;
             break;
 
         case INP_LINEFEED:

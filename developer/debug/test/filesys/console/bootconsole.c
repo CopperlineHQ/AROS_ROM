@@ -12,6 +12,11 @@
     write in another process, which must not use the owner's stack.
     "pressure" leaves too little Chip RAM to open the screen.
     "worker" expects "hello" followed by Return after the first timeout.
+    "cleanup" and "fragment" expect the close gadget or Right-Amiga-Q
+    during a read, then "hello" and Return when the window reopens.
+    "fragment" holds the large free ranges until the close completes.
+    "shared" expects "hello" followed by Return at least three seconds
+    after the prompt, so the child can write and time out while Read waits.
     "REMOVE" removes input.device. Use a disposable emulator and reboot.
 */
 
@@ -235,6 +240,86 @@ static ULONG fragment(APTR *blocks, ULONG *sizes, ULONG room)
     return count;
 }
 
+static BOOL test_cleanup(BOOL pressure)
+{
+    struct Task *owner = FindTask(NULL);
+    struct FileHandle *stream = BADDR(Input());
+    struct InfoData info __attribute__((aligned(4))) = {0};
+    APTR blocks[12];
+    ULONG sizes[12], count = 0, signals, before, after;
+    LONG first, second;
+    char line[16];
+    static const char prompt[] = "Close this window, then type hello when it reopens\n";
+
+    if (!stream || Write(Output(), prompt, sizeof(prompt) - 1) != sizeof(prompt) - 1 ||
+        !DoPkt(stream->fh_Type, ACTION_DISK_INFO, MKBADDR(&info), 0, 0, 0, 0) ||
+        !info.id_VolumeNode)
+        return FALSE;
+    signals = owner->tc_SigAlloc;
+    before = AvailMem(MEMF_PUBLIC);
+    if (pressure)
+        count = fragment(blocks, sizes, sizeof(blocks) / sizeof(*blocks));
+    BOOL ready = !pressure || AvailMem(MEMF_PUBLIC | MEMF_LARGEST) < 8192;
+    first = Read(Input(), line, sizeof(line));
+    while (count)
+    {
+        --count;
+        FreeMem(blocks[count], sizes[count]);
+    }
+
+    BOOL closed = DoPkt(stream->fh_Type, ACTION_DISK_INFO, MKBADDR(&info), 0, 0, 0, 0) &&
+        !info.id_VolumeNode && owner->tc_SigAlloc == signals;
+    /* A write here would hide a failure to reopen on Read alone. If
+     * Close was missed, the first Read already consumed the test line. */
+    second = first == 0 ? Read(Input(), line, sizeof(line)) : -1;
+    after = AvailMem(MEMF_PUBLIC);
+    bug("BOOT CONSOLE CLEANUP: ready %ld first %ld closed %ld second %ld cost %ld\n",
+        (LONG)ready, first, (LONG)closed, second, (LONG)(before - after));
+    /* Allow ordinary window and buffer variation, but not another
+     * resident 6 KiB stack after the window has been reopened. */
+    return ready && first == 0 && closed && second == 6 && !memcmp(line, "hello\n", 6) &&
+        owner->tc_SigAlloc == signals && after + 4096 >= before &&
+        DoPkt(stream->fh_Type, ACTION_DISK_INFO, MKBADDR(&info), 0, 0, 0, 0) &&
+        info.id_VolumeNode;
+}
+
+static BPTR shared_input, shared_output;
+
+static LONG shared_writer(void)
+{
+    Delay(50);
+    if (Write(shared_output, "child\n", 6) == 6)
+    {
+        SetIoErr(0);
+        child_passed = !WaitForChar(shared_input, 200000) && !IoErr();
+    }
+    return 0;
+}
+
+/* A synchronous reader must not block other clients. The timed wait
+ * also exercises handover while the owner's read is still outstanding. */
+static BOOL test_shared(void)
+{
+    char line[16];
+    struct Process *child;
+    ULONG id;
+
+    shared_input = Input();
+    shared_output = Output();
+    if (Write(shared_output, "Wait for child\n", 15) != 15)
+        return FALSE;
+    child = CreateNewProcTags(NP_Entry, (IPTR)shared_writer,
+        NP_NotifyOnDeath, TRUE, TAG_DONE);
+    if (!child)
+        return FALSE;
+    id = GetETask(&child->pr_Task)->et_UniqueID;
+    LONG count = Read(shared_input, line, sizeof(line));
+    BOOL timely = child_passed;
+    ChildWait(id);
+    ChildFree(id);
+    return timely && count == 6 && !memcmp(line, "hello\n", 6);
+}
+
 static BOOL test_close(void)
 {
     static const char message[] = "Closing streams during a console wait\n";
@@ -336,6 +421,18 @@ static BOOL test_worker(void)
 
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[1], "shared"))
+    {
+        BOOL passed = test_shared();
+        bug("BOOT CONSOLE SHARED: %s\n", passed ? "pass" : "fail");
+        return passed ? RETURN_OK : RETURN_FAIL;
+    }
+    if (argc > 1 && (!strcmp(argv[1], "cleanup") || !strcmp(argv[1], "fragment")))
+    {
+        BOOL passed = test_cleanup(!strcmp(argv[1], "fragment"));
+        bug("BOOT CONSOLE CLEANUP: %s\n", passed ? "pass" : "fail");
+        return passed ? RETURN_OK : RETURN_FAIL;
+    }
     if (argc > 1 && !strcmp(argv[1], "worker"))
     {
         BOOL passed = test_worker();
