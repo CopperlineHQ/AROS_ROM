@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 2013-2017, The AROS Development Team. All rights reserved.
+    Copyright (C) 2013-2026, The AROS Development Team. All rights reserved.
 */
 
 #include <exec/types.h>
@@ -28,9 +28,9 @@
 #include "colorconv/rgbconv_xbgr32.h"
 
 #define SCCF(SRCPIXFMT, DSTPIXFMT) \
-    rgbconvertfuncs[FMT_##SRCPIXFMT - FIRST_RGB_STDPIXFMT][FMT_##DSTPIXFMT - FIRST_RGB_STDPIXFMT] = convert_##SRCPIXFMT##_##DSTPIXFMT##_generic;
+    [FMT_##SRCPIXFMT - FIRST_RGB_STDPIXFMT][FMT_##DSTPIXFMT - FIRST_RGB_STDPIXFMT] = convert_##SRCPIXFMT##_##DSTPIXFMT##_generic,
 
-void SetRGBConversionFunctions(HIDDT_RGBConversionFunction rgbconvertfuncs[NUM_RGB_STDPIXFMT][NUM_RGB_STDPIXFMT])
+static const HIDDT_RGBConversionFunction defaults[NUM_RGB_STDPIXFMT][NUM_RGB_STDPIXFMT] =
 {
     /* ARGB32 to #? */
     SCCF(ARGB32,RGB16)   SCCF(ARGB32,BGR16)   SCCF(ARGB32,RGB15)   SCCF(ARGB32,BGR15)
@@ -157,4 +157,9 @@ void SetRGBConversionFunctions(HIDDT_RGBConversionFunction rgbconvertfuncs[NUM_R
     SCCF(XBGR32,RGB24)   SCCF(XBGR32,BGR24)   SCCF(XBGR32,RGB16OE) SCCF(XBGR32,BGR16OE)
     SCCF(XBGR32,RGB15OE) SCCF(XBGR32,BGR15OE) SCCF(XBGR32,XRGB32)  SCCF(XBGR32,BGRX32)
     SCCF(XBGR32,RGBX32)
+};
+
+const HIDDT_RGBConversionFunction *DefaultRGBConversionRow(ULONG src)
+{
+    return defaults[src];
 }

@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 2013-2017, The AROS Development Team. All rights reserved.
+    Copyright (C) 2013-2026, The AROS Development Team. All rights reserved.
 */
 
 #include <exec/types.h>
@@ -35,15 +35,27 @@ UNUSED(ARGB32,XBGR32)
 #include "colorconv/rgbconv_bgra32.h"
 #include "colorconv/rgbconv_rgb16.h"
 
-#define SCCF(SRCPIXFMT, DSTPIXFMT) \
-    rgbconvertfuncs[FMT_##SRCPIXFMT - FIRST_RGB_STDPIXFMT][FMT_##DSTPIXFMT - FIRST_RGB_STDPIXFMT] = convert_##SRCPIXFMT##_##DSTPIXFMT##_generic;
-
-void SetRGBConversionFunctions(HIDDT_RGBConversionFunction rgbconvertfuncs[NUM_RGB_STDPIXFMT][NUM_RGB_STDPIXFMT])
+/* Only three source formats have accelerated conversions on Amiga.
+ * All other formats share one empty row. */
+const HIDDT_RGBConversionFunction *DefaultRGBConversionRow(ULONG src)
 {
-    /* Include only those conversions to save ROM space */
+    static const HIDDT_RGBConversionFunction argb[NUM_RGB_STDPIXFMT] = {
+        [FMT_RGB16 - FIRST_RGB_STDPIXFMT] = convert_ARGB32_RGB16_generic,
+        [FMT_BGRA32 - FIRST_RGB_STDPIXFMT] = convert_ARGB32_BGRA32_generic
+    };
+    static const HIDDT_RGBConversionFunction bgra[NUM_RGB_STDPIXFMT] = {
+        [FMT_ARGB32 - FIRST_RGB_STDPIXFMT] = convert_BGRA32_ARGB32_generic
+    };
+    static const HIDDT_RGBConversionFunction rgb16[NUM_RGB_STDPIXFMT] = {
+        [FMT_ARGB32 - FIRST_RGB_STDPIXFMT] = convert_RGB16_ARGB32_generic
+    };
+    static const HIDDT_RGBConversionFunction empty[NUM_RGB_STDPIXFMT] = { NULL };
 
-    SCCF(ARGB32,RGB16 )
-    SCCF(ARGB32,BGRA32)
-    SCCF(BGRA32,ARGB32)
-    SCCF(RGB16 ,ARGB32)
+    switch (src + FIRST_RGB_STDPIXFMT)
+    {
+        case FMT_ARGB32: return argb;
+        case FMT_BGRA32: return bgra;
+        case FMT_RGB16:  return rgb16;
+        default:         return empty;
+    }
 }

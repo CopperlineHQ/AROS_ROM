@@ -5214,8 +5214,14 @@ VOID BM__Hidd_BitMap__BitMapScale(OOP_Class * cl, OOP_Object *o,
     INPUTS
 
     RESULT
+        The previous converter, or -1 for an invalid pixel format or
+        if the first change for this source format runs out of memory.
+        On failure the previous converter remains installed.
 
     NOTES
+        A writable row is allocated on the first change to a source
+        format. Keep it until expunge so readers never follow a freed
+        pointer and unregistering a converter needs no allocation.
 
     EXAMPLE
 
@@ -5239,15 +5245,35 @@ HIDDT_RGBConversionFunction BM__Hidd_BitMap__SetRGBConversionFunction(OOP_Class 
     {
         return (HIDDT_RGBConversionFunction)-1;
     }
-    else
+
+    ULONG src = msg->srcPixFmt - FIRST_RGB_STDPIXFMT;
+    ULONG dst = msg->dstPixFmt - FIRST_RGB_STDPIXFMT;
+    const HIDDT_RGBConversionFunction *defaults = DefaultRGBConversionRow(src);
+
+    ObtainSemaphore(&CSD(cl)->rgbconvertfuncs_sem);
+    const HIDDT_RGBConversionFunction *row = CSD(cl)->rgbconvertfuncs[src];
+    old = row[dst];
+    if (old != msg->function)
     {
-        ObtainSemaphore(&CSD(cl)->rgbconvertfuncs_sem);
-        old = CSD(cl)->rgbconvertfuncs[msg->srcPixFmt - FIRST_RGB_STDPIXFMT][msg->dstPixFmt - FIRST_RGB_STDPIXFMT];
-        CSD(cl)->rgbconvertfuncs[msg->srcPixFmt - FIRST_RGB_STDPIXFMT][msg->dstPixFmt - FIRST_RGB_STDPIXFMT] = msg->function;
-        ReleaseSemaphore(&CSD(cl)->rgbconvertfuncs_sem);
-        
-        return old;
+        if (row == defaults)
+        {
+            ULONG bytes = NUM_RGB_STDPIXFMT * sizeof(*row);
+            HIDDT_RGBConversionFunction *copy = AllocMem(bytes, MEMF_PUBLIC | MEMF_NO_EXPUNGE);
+            if (copy)
+            {
+                CopyMem((APTR)defaults, copy, bytes);
+                copy[dst] = msg->function;
+                __atomic_store_n(&CSD(cl)->rgbconvertfuncs[src], copy, __ATOMIC_RELEASE);
+            }
+            else
+                old = (HIDDT_RGBConversionFunction)-1;
+        }
+        else
+            __atomic_store_n(&((HIDDT_RGBConversionFunction *)row)[dst],
+                             msg->function, __ATOMIC_RELEASE);
     }
+    ReleaseSemaphore(&CSD(cl)->rgbconvertfuncs_sem);
+    return old;
 }
 
 /*****************************************************************************************

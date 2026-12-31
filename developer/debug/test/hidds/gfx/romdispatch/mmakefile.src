@@ -6,6 +6,6 @@ USER_LDFLAGS := -static
 #MM test-hidd-gfx-romdispatch : includes linklibs
 
 %build_progs mmake=test-hidd-gfx-romdispatch \
-    files=dispatchtest targetdir=$(AROS_TESTS)/hidds/gfx/romdispatch
+    files="dispatchtest rgbdispatch" targetdir=$(AROS_TESTS)/hidds/gfx/romdispatch
 
 %common
