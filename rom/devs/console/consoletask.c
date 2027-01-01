@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2027, The AROS Development Team. All rights reserved.
 
     Desc: Code executed by the console.device task.
 */
@@ -185,29 +185,35 @@ VOID consoleTaskEntry(struct ConsoleBase *ConsoleDevice)
 {
     LONG waitsigs = 0L, wakeupsig, commandsig, inputsig;
     struct MsgPort *inputport = ConsoleDevice->consIHData.inputPort;
-    struct IOStdReq inputio = {0};
-
-    inputport->mp_Node.ln_Type = NT_MSGPORT;
     inputport->mp_SigTask = FindTask(NULL);
     inputport->mp_SigBit = AllocSignal(-1);
-    NEWLIST(&inputport->mp_MsgList);
-    inputio.io_Message.mn_Length = sizeof(inputio);
-    inputio.io_Message.mn_ReplyPort = inputport;
-    if (inputport->mp_SigBit >= 32 ||
-        OpenDevice("input.device", -1, (struct IORequest *)&inputio, 0))
+    if (inputport->mp_SigBit >= 32)
+        Alert(AT_DeadEnd | AN_ConsoleDev | AG_OpenDev | AO_Unknown);
+
+    if (inputport->mp_Node.ln_Type != NT_MSGPORT)
     {
-        Alert(AT_DeadEnd | AN_ConsoleDev | AG_OpenDev | AO_Unknown);
+        struct IOStdReq inputio = {0};
+        inputport->mp_Node.ln_Type = NT_MSGPORT;
+        NEWLIST(&inputport->mp_MsgList);
+        inputio.io_Message.mn_Length = sizeof(inputio);
+        inputio.io_Message.mn_ReplyPort = inputport;
+        if (OpenDevice("input.device", -1, (struct IORequest *)&inputio, 0))
+        {
+            Alert(AT_DeadEnd | AN_ConsoleDev | AG_OpenDev | AO_Unknown);
+        }
+        inputio.io_Data = ConsoleDevice->inputHandler;
+        inputio.io_Command = IND_ADDHANDLER;
+        LONG error = DoIO((struct IORequest *)&inputio);
+        /* A takeover may have removed input before the first console
+         * opens. Keep console output usable even without keyboard input. */
+        if (error == IOERR_ABORTED && InputWorkerGone && InputWorkerGone(inputio.io_Device))
+            error = 0;
+        CloseDevice((struct IORequest *)&inputio);
+        if (error)
+            Alert(AT_DeadEnd | AN_ConsoleDev | AG_OpenDev | AO_Unknown);
     }
-    inputio.io_Data = ConsoleDevice->inputHandler;
-    inputio.io_Command = IND_ADDHANDLER;
-    LONG error = DoIO((struct IORequest *)&inputio);
-    /* A takeover may have removed input before the first console
-     * opens. Keep console output usable even without keyboard input. */
-    if (error == IOERR_ABORTED && InputWorkerGone && InputWorkerGone(inputio.io_Device))
-        error = 0;
-    CloseDevice((struct IORequest *)&inputio);
-    if (error)
-        Alert(AT_DeadEnd | AN_ConsoleDev | AG_OpenDev | AO_Unknown);
+    /* A key can already be queued on the dormant port after a reopen. */
+    inputport->mp_Flags = PA_SIGNAL;
 
     inputsig = 1 << inputport->mp_SigBit;
     /* WaitIO may also have consumed a wakeup for an early key. */
@@ -215,7 +221,8 @@ VOID consoleTaskEntry(struct ConsoleBase *ConsoleDevice)
         Signal(FindTask(NULL), inputsig);
     commandsig = 1 << ConsoleDevice->commandPort->mp_SigBit;
 
-    waitsigs = inputsig | commandsig | SIGBREAKF_CTRL_C | SIGBREAKF_CTRL_D;
+    waitsigs = inputsig | commandsig | SIGBREAKF_CTRL_C | SIGBREAKF_CTRL_D |
+        SIGBREAKF_CTRL_F;
 #ifdef AMIGA_BOOT_CONSOLE
     waitsigs |= SIGBREAKF_CTRL_E;
 #endif
@@ -470,6 +477,30 @@ VOID consoleTaskEntry(struct ConsoleBase *ConsoleDevice)
 
         } /* if (wakeupsig & commandsig) */
 
+        /* A new open may have won the race with the last close. Check
+         * under the same lock used to acquire a worker reference. */
+        if (!ConsoleDevice->workerUsers &&
+            IsListEmpty(&ConsoleDevice->readRequests) &&
+            IsListEmpty(&ConsoleDevice->commandPort->mp_MsgList)
+#ifdef AMIGA_BOOT_CONSOLE
+            && !ConsoleDevice->cb_BootRead
+#endif
+            )
+        {
+            struct Message *msg;
+
+            /* Close removed the last unit under unitListLock, excluding
+             * further input. Keep the resident handler registered, but
+             * never signal this task after it returns. */
+            inputport->mp_Flags = PA_IGNORE;
+            inputport->mp_SigTask = NULL;
+            while ((msg = GetMsg(inputport)))
+                FreeMem(msg, sizeof(struct cdihMessage));
+            ConsoleDevice->commandPort = NULL;
+            ConsoleDevice->consoleTask = NULL;
+            ReleaseSemaphore(&ConsoleDevice->consoleTaskLock);
+            return;
+        }
         ReleaseSemaphore(&ConsoleDevice->consoleTaskLock);
 #ifdef AMIGA_BOOT_CONSOLE
         /* Input may clear the slot and release its state. Keep the two

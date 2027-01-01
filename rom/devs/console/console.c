@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2027, The AROS Development Team. All rights reserved.
 
     Desc: Console.device
 */
@@ -70,7 +70,9 @@ static BOOL StartConsoleTask(struct ConsoleBase *ConsoleDevice)
     {
         /* Reserve the worker's input resources while OpenDevice can still
          * report allocation failure to the caller. */
-        ConsoleDevice->inputHandler = initCDIH(ConsoleDevice);
+        BOOL first = !ConsoleDevice->inputHandler;
+        if (first)
+            ConsoleDevice->inputHandler = initCDIH(ConsoleDevice);
         if (!ConsoleDevice->inputHandler)
         {
             ReleaseSemaphore(&ConsoleDevice->consoleTaskLock);
@@ -84,13 +86,29 @@ static BOOL StartConsoleTask(struct ConsoleBase *ConsoleDevice)
         if (!ConsoleDevice->consoleTask)
         {
             ConsoleDevice->commandPort = NULL;
-            FreeVec(ConsoleDevice->inputHandler);
-            ConsoleDevice->inputHandler = NULL;
-            ConsoleDevice->consIHData.inputPort = NULL;
+            if (first)
+            {
+                FreeVec(ConsoleDevice->inputHandler);
+                ConsoleDevice->inputHandler = NULL;
+                ConsoleDevice->consIHData.inputPort = NULL;
+            }
+            ReleaseSemaphore(&ConsoleDevice->consoleTaskLock);
+            return FALSE;
         }
     }
+    /* Keep the worker alive while NewObjectA runs without our lock.
+     * Eager device initialization holds one reference for its lifetime. */
+    ConsoleDevice->workerUsers++;
     ReleaseSemaphore(&ConsoleDevice->consoleTaskLock);
-    return ConsoleDevice->consoleTask != NULL;
+    return TRUE;
+}
+
+static void ReleaseConsoleTask(struct ConsoleBase *ConsoleDevice)
+{
+    ObtainSemaphore(&ConsoleDevice->consoleTaskLock);
+    if (!--ConsoleDevice->workerUsers)
+        Signal(ConsoleDevice->consoleTask, SIGBREAKF_CTRL_F);
+    ReleaseSemaphore(&ConsoleDevice->consoleTaskLock);
 }
 
 static int GM_UNIQUENAME(Init) (LIBBASETYPEPTR ConsoleDevice)
@@ -241,7 +259,9 @@ static int GM_UNIQUENAME(Open)
             DoMethodA((Object *) ioreq->io_Unit, (Msg) &add_msg);
 
             ReleaseSemaphore(&ConsoleDevice->unitListLock);
-        } /* if (console unit created) */
+        }
+        else
+            ReleaseConsoleTask(ConsoleDevice);
     } /* if (not CONU_LIBRARY) */
 
     if (!success)
@@ -265,12 +285,13 @@ static int GM_UNIQUENAME(Close)
     {
         ULONG mid = OM_REMOVE;
 
-        /* Remove the consoe from the console list */
+        /* Remove the console from the console list */
         ObtainSemaphore(&ConsoleDevice->unitListLock);
         DoMethodA((Object *) ioreq->io_Unit, (Msg) &mid);
         ReleaseSemaphore(&ConsoleDevice->unitListLock);
 
         DisposeObject((Object *) ioreq->io_Unit);
+        ReleaseConsoleTask(ConsoleDevice);
     }
 
     return TRUE;

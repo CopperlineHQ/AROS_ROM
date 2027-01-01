@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2027, The AROS Development Team. All rights reserved.
 
     Desc:
 */
@@ -298,12 +298,8 @@ struct ConsoleBase
     struct SignalSemaphore consoleTaskLock;
 
     struct Interrupt *inputHandler;
-    /* Second input handler, BELOW intuition (priority < 50). Intuition
-       delivers window events (IECLASS_SIZEWINDOW, IECLASS_REFRESHWINDOW,
-       IECLASS_CLOSEWINDOW, IECLASS_GADGETDOWN/UP) for IDCMP-less windows
-       by generating input events that only handlers below priority 50 can
-       see, so the priority-51 handler above never receives them. */
-    struct Interrupt *winEventHandler;
+    /* Includes units under construction and the eager startup reference. */
+    ULONG workerUsers;
     struct Task *consoleTask;
     struct MsgPort *commandPort;
 
