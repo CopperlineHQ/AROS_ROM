@@ -1,4 +1,4 @@
-# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+# Copyright (C) 2026-2027, The AROS Development Team. All rights reserved.
 include $(SRCDIR)/config/aros.cfg
 
 #MM test-filesys-afs-requesters : includes linklibs
@@ -34,13 +34,18 @@ USER_CPPFLAGS :=
 
 %build_progs mmake=test-filesys-afs-notify \
     files=notify targetdir=$(AROS_TESTS)/filesys/afs
-#MM- test-filesys-afs-amiga-m68k : test-filesys-afs-bulkfootprint test-filesys-afs-floppystack
-#MM- test-filesys-afs-amiga-m68k-quick : test-filesys-afs-bulkfootprint-quick test-filesys-afs-floppystack-quick
+#MM- test-filesys-afs-amiga-m68k : test-filesys-afs-bulkfootprint test-filesys-afs-floppystack test-filesys-afs-handlerentries
+#MM- test-filesys-afs-amiga-m68k-quick : test-filesys-afs-bulkfootprint-quick test-filesys-afs-floppystack-quick test-filesys-afs-handlerentries-quick
 #MM test-filesys-afs-floppystack : includes linklibs
 
 USER_LDFLAGS := -static
 %build_prog mmake=test-filesys-afs-floppystack \
     files=floppystack progname=floppystack targetdir=$(AROS_TESTS)/filesys/afs
+
+#MM test-filesys-afs-handlerentries : includes linklibs
+
+%build_prog mmake=test-filesys-afs-handlerentries \
+    files=handlerentries progname=handlerentries targetdir=$(AROS_TESTS)/filesys/afs
 
 #MM test-filesys-afs-bulkfootprint : includes linklibs
 
