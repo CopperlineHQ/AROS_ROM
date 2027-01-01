@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2027, The AROS Development Team. All rights reserved.
 */
 
 #ifndef GFX_HIDD_INTERN_H
@@ -85,6 +85,15 @@ struct colormap_data
 {
     HIDDT_ColorLUT clut;
     struct SignalSemaphore palette_lock;
+};
+
+/* Standard formats live as long as gfx.hidd. Like every PixFmt, their
+ * public descriptor is the object itself, immediately after its class
+ * pointer. Only individually registered formats need the database tail. */
+struct standard_pixfmt
+{
+    struct _OOP_Object header;
+    HIDDT_PixelFormat pf;
 };
 
 struct pixfmt_data
@@ -375,18 +384,11 @@ struct class_static_data
 
     OOP_Object           *gfxhwinstance;
 
-    /*
-       Pixel format "database". This is a list
-       of all pixelformats currently used by some bitmap.
-       The point of having this as a central db in the gfx hidd is
-       that if several bitmaps are of the same pixel format
-       they may point to the same PixFmt object instead
-       of allocating their own instance. Thus we are saving mem
-     */
+    /* The list owns only nonstandard formats. */
     struct SignalSemaphore pfsema;
     struct MinList pflist;
-    /* Index of standard pixelformats for quick access */
-    HIDDT_PixelFormat	 *std_pixfmts[num_Hidd_StdPixFmt];
+    /* Retain direct indexed lookup in the image transfer path. */
+    HIDDT_PixelFormat *std_pixfmts[num_Hidd_StdPixFmt];
 
     /* Source rows point into ROM until a client changes a conversion. */
     const HIDDT_RGBConversionFunction *rgbconvertfuncs[NUM_RGB_STDPIXFMT];
