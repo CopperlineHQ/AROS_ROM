@@ -1,4 +1,4 @@
-/* Copyright (C) 2026, The AROS Development Team. All rights reserved. */
+/* Copyright (C) 2026-2027, The AROS Development Team. All rights reserved. */
 
 /* Run first from Startup-Sequence. Inspect the active bounds inside each
  * child, including the case where a command has replaced the process stack. */
@@ -15,7 +15,8 @@ enum { normal = 6144, large = 12288 };
 static volatile ULONG process_size, cli_size, active_size;
 static volatile ULONG largest;
 static ULONG bank = MEMF_PUBLIC;
-static volatile BOOL in_bank;
+static volatile BOOL in_bank, data_in_bank;
+static volatile ULONG data_size;
 static ULONG failures;
 
 static LONG measure(void)
@@ -25,6 +26,13 @@ static LONG measure(void)
 
     largest = AvailMem(bank | MEMF_LARGEST);
     in_bank = (TypeOfMem(p->pr_Task.tc_SPLower) & bank) == bank;
+    if (data_size)
+    {
+        APTR buffer = AllocMem(data_size, MEMF_PUBLIC);
+        data_in_bank = buffer && (TypeOfMem(buffer) & bank) == bank;
+        if (buffer)
+            FreeMem(buffer, data_size);
+    }
     process_size = p->pr_StackSize;
     cli_size = cli ? cli->cli_DefaultStack * CLI_DEFAULTSTACK_UNIT : 0;
     active_size = (UBYTE *)p->pr_Task.tc_SPUpper - (UBYTE *)p->pr_Task.tc_SPLower;
@@ -68,10 +76,10 @@ static void command(BPTR seg, ULONG request, ULONG expected)
         ++failures;
 }
 
-/* Leave a large low range and an 8 KiB high range in the preferred bank.
- * The stack must fit alongside the data without spilling into Chip RAM.
- * Slow RAM is reported as FAST on the split-memory A500. */
-static void fragmented(BPTR seg)
+/* Leave two ranges in the preferred bank, with space for the data at
+ * either end. Neither always taking the first nor always taking the last
+ * range can keep the stack and data together on both layouts. */
+static void fragmented(BPTR seg, BOOL highData)
 {
     struct { UBYTE *addr; ULONG bytes; } held[16];
     ULONG n = 0, bytes;
@@ -97,8 +105,11 @@ static void fragmented(BPTR seg)
         ++failures;
     else
     {
+        ULONG low = highData ? 8192 : data;
+        ULONG high = highData ? data : 8192;
+
         /* With no command-sized Slow block left, Chip must still work. */
-        if (bank == MEMF_FAST)
+        if (bank == MEMF_FAST && !highData)
         {
             bank = MEMF_CHIP;
             command(seg, normal, normal);
@@ -107,14 +118,31 @@ static void fragmented(BPTR seg)
             bank = MEMF_FAST;
         }
 
-        FreeMem(held[0].addr, data);
-        FreeMem(held[0].addr + held[0].bytes - 8192, 8192);
-        held[0].addr += data;
-        held[0].bytes -= data + 8192;
+        FreeMem(held[0].addr, low);
+        FreeMem(held[0].addr + held[0].bytes - high, high);
+        held[0].addr += low;
+        held[0].bytes -= low + high;
+        if (!highData)
+        {
+            largest = 0;
+            command(seg, normal, normal);
+            bug("STACK POLICY fragmented: largest %lu bytes during command\n", largest);
+            if (!in_bank || largest < data || AvailMem(bank | MEMF_LARGEST) < data)
+                ++failures;
+        }
+
+        /* Leave another 4 KiB at the low end for DOS process metadata. */
+        FreeMem(held[0].addr, 4096);
+        held[0].addr += 4096;
+        held[0].bytes -= 4096;
         largest = 0;
-        command(seg, normal, normal);
-        bug("STACK POLICY fragmented: largest %lu bytes during command\n", largest);
-        if (!in_bank || largest < data || AvailMem(bank | MEMF_LARGEST) < data)
+        data_in_bank = FALSE;
+        data_size = data;
+        process(seg, normal, normal, TRUE);
+        data_size = 0;
+        bug("STACK POLICY fragmented: data %s, largest %lu, in bank %ld\n",
+            highData ? "high" : "low", largest, (LONG)data_in_bank);
+        if (!in_bank || !data_in_bank || largest < data)
             ++failures;
     }
     while (n)
@@ -158,7 +186,8 @@ int main(int argc, char **argv)
     cli->cli_DefaultStack = saved;
     command(seg, 2048, normal);
     command(seg, large, large);
-    fragmented(seg);
+    fragmented(seg, FALSE);
+    fragmented(seg, TRUE);
     UnLoadSeg(seg);
     if (SystemTags("stackpolicy CHILD", NP_StackSize, large, TAG_DONE) != RETURN_OK)
         ++failures;
