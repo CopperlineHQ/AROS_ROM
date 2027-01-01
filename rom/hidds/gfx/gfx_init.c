@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2027, The AROS Development Team. All rights reserved.
 
     Desc: Gfx Hidd initialization code.
 */
@@ -142,32 +142,10 @@ BOOL parse_pixfmt_tags(struct TagItem *tags, HIDDT_PixelFormat *pf,
 
 /****************************************************************************************/
 
-/*
-    Create an empty object and initialize it the "ugly" way. This only works with
-    CLID_Hidd_PixFmt and CLID_Hidd_Sync classes
-*/
-
-/****************************************************************************************/
-
-static OOP_Object *create_and_init_object(OOP_Class *cl, UBYTE *data, ULONG datasize,
-                                          struct class_static_data *csd)
-{
-    OOP_Object *o;
-    struct Library *OOPBase = csd->cs_OOPBase;
-                        
-    o = OOP_NewObject(cl, NULL, NULL);
-    if (NULL == o)
-    {
-        D(bug("!!! UNABLE TO CREATE OBJECT IN create_and_init_object() !!!\n"));
-        return NULL;
-    }
-            
-    memcpy(o, data, datasize);
-    
-    return o;
-}
-
-/****************************************************************************************/
+_Static_assert(offsetof(struct standard_pixfmt, pf) == sizeof(struct _OOP_Object),
+               "PixFmt must follow the OOP header");
+_Static_assert(sizeof(stdpfs) / sizeof(stdpfs[0]) == num_Hidd_StdPixFmt,
+               "one descriptor per standard pixel format");
 
 static VOID delete_pixfmts(struct class_static_data *csd)
 {
@@ -176,35 +154,29 @@ static VOID delete_pixfmts(struct class_static_data *csd)
 
     ForeachNodeSafe(&csd->pflist, n, safe)
         OOP_DisposeObject((OOP_Object *)PIXFMT_OBJ(n));
+    if (csd->std_pixfmts[0])
+        FreeMem(_OOP_OBJECT(csd->std_pixfmts[0]), num_Hidd_StdPixFmt * sizeof(struct standard_pixfmt));
 }
-
-/****************************************************************************************/
 
 static BOOL create_std_pixfmts(struct class_static_data *csd)
 {
-    struct Library *UtilityBase = csd->cs_UtilityBase;
-    struct pixfmt_data *pf;
-    ULONG i;
+    /* PixFmt derives directly from Root. Its empty constructor only
+     * sets the class pointer. Keep all standard objects available even
+     * when callers cannot allocate memory or take a semaphore. */
+    if (!csd->pixfmtclass || csd->pixfmtclass->InstOffset != 0)
+        return FALSE;
 
-    SetMem(csd->std_pixfmts, 0, sizeof (OOP_Object *) * num_Hidd_StdPixFmt);
+    struct standard_pixfmt *objects = AllocMem(num_Hidd_StdPixFmt * sizeof(*objects), MEMF_ANY);
+    if (!objects)
+        return FALSE;
 
-    for (i = 0; i < num_Hidd_StdPixFmt; i ++)
+    for (ULONG i = 0; i < num_Hidd_StdPixFmt; i++)
     {
-        pf = (struct pixfmt_data *)create_and_init_object(csd->pixfmtclass, (UBYTE *)&stdpfs[i],  sizeof (stdpfs[i]), csd);
-
-        if (!pf)
-        {
-            D(bug("FAILED TO CREATE PIXEL FORMAT %d\n", i));
-            delete_pixfmts(csd);
-            ReturnBool("create_stdpixfmts", FALSE);
-        }
-
-        csd->std_pixfmts[i] = &pf->pf;
-        /* We don't use semaphore protection here because we do this only during class init stage */
-        pf->refcount = 1;
-        AddTail((struct List *)&csd->pflist, (struct Node *)&pf->node);
+        objects[i].header.o_Class = csd->pixfmtclass;
+        memcpy(&objects[i].pf, &stdpfs[i], sizeof(stdpfs[i]));
+        csd->std_pixfmts[i] = &objects[i].pf;
     }
-    ReturnBool("create_stdpixfmts", TRUE);
+    return TRUE;
 }
 
 /****************************************************************************************/
@@ -309,7 +281,8 @@ static int GFX_ClassInit(LIBBASETYPEPTR LIBBASE)
         csd->rgbconvertfuncs[src] = DefaultRGBConversionRow(src);
 
     D(bug("[HiddGfx] %s: Creating std pixelfmts\n", __func__));
-    create_std_pixfmts(csd);
+    if (!create_std_pixfmts(csd))
+        return FALSE;
 
     D(bug("[HiddGfx] %s: Prepairing Gfx HW Root\n", __func__));
     hwroot = OOP_NewObject(NULL, CLID_HW_Root, NULL);

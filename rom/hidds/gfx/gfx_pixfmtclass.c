@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2017, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2027, The AROS Development Team. All rights reserved.
 
     Desc: Pixelformat class
 */
@@ -122,13 +122,9 @@ static const BYTE hidd2cgx_pixfmt[] =
 
 VOID PF__Root__Get(OOP_Class *cl, OOP_Object *o, struct pRoot_Get *msg)
 {
-    HIDDT_PixelFormat   *pf;
-    struct pixfmt_data  *data;
-    ULONG               idx;
+    HIDDT_PixelFormat *pf = OOP_INST_DATA(cl, o);
+    ULONG idx;
 
-    data = OOP_INST_DATA(cl, o);
-    pf = &data->pf;
-    
     if (IS_PIXFMT_ATTR(msg->attrID, idx))
     {
         switch (idx)

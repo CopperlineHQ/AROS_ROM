@@ -1,4 +1,4 @@
-# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+# Copyright (C) 2026-2027, The AROS Development Team. All rights reserved.
 
 include $(SRCDIR)/config/aros.cfg
 USER_LDFLAGS := -static
@@ -6,6 +6,6 @@ USER_LDFLAGS := -static
 #MM test-hidd-gfx-romdispatch : includes linklibs
 
 %build_progs mmake=test-hidd-gfx-romdispatch \
-    files="dispatchtest rgbdispatch" targetdir=$(AROS_TESTS)/hidds/gfx/romdispatch
+    files="dispatchtest rgbdispatch pixformats" targetdir=$(AROS_TESTS)/hidds/gfx/romdispatch
 
 %common

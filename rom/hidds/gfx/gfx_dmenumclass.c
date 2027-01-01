@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 2016-2026, The AROS Development Team. All rights reserved.
+    Copyright (C) 2016-2027, The AROS Development Team. All rights reserved.
 
     Desc: Graphics display-mode enumerator class implementation.
 */
@@ -1271,7 +1271,16 @@ OOP_Object *DMEnum__Internal__RegisterPixFmt(OOP_Class *cl, struct TagItem *pixF
           , PF(&cmp_pf)->depth
           , PF(&cmp_pf)->stdpixfmt));
 
-    retpf = find_pixfmt(&cmp_pf, CSD(cl));
+    /* Match exactly as before, including when tags omit StdPixFmt.
+     * A planar driver can use the same format number at several depths. */
+    for (ULONG i = 0; i < num_Hidd_StdPixFmt; i++)
+    {
+        HIDDT_PixelFormat *standard = data->std_pixfmts[i];
+        if (cmp_pfs(&cmp_pf, standard))
+            return (OOP_Object *)standard;
+    }
+
+    retpf = find_pixfmt(&cmp_pf, data);
 
     DPF(bug("Found matching pixelformat: 0x%p\n", retpf));
     if (retpf)
@@ -1324,6 +1333,10 @@ VOID DMEnum__Internal__ReleasePixFmt(OOP_Class *cl, OOP_Object *pf)
     DPF(bug("release_pixfmt 0x%p\n", pixfmt));
 
     data = CSD(cl);
+
+    /* A standard object has no list node or reference count. */
+    if ((IPTR)pf - (IPTR)data->std_pixfmts[0] < num_Hidd_StdPixFmt * sizeof(struct standard_pixfmt))
+        return;
 
     ObtainSemaphore(&data->pfsema);
 
