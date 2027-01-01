@@ -2,8 +2,8 @@
 
 File: handler.h
 Author: Neil Cafferkey
-Copyright (C) 2001-2008 Neil Cafferkey
-Copyright (C) 2011-2026 The AROS Development Team
+Copyright (C) 2001-2027 Neil Cafferkey
+Copyright (C) 2011-2027 The AROS Development Team
 
 This file is free software; you can redistribute it and/or modify it
 under the terms of the GNU Lesser General Public License as
@@ -75,8 +75,6 @@ static inline UPINT MemBlocks(UPINT size)
 #define MAX_NAME_SIZE (sizeof(((struct FileInfoBlock *)NULL)->fib_FileName))
 #define MIN_BLOCK_SIZE 64
 #define MAX_BLOCK_SIZE 0x8000
-#define CLEAR_PUDDLE_SIZE (8 * 1024)
-#define CLEAR_PUDDLE_THRESH (4 * 1024)
 #define MUDDY_PUDDLE_SIZE (16 * 1024)
 #define MUDDY_PUDDLE_THRESH (8 * 1024)
 #define PUBLIC_PUDDLE_SIZE (4 * 1024)
@@ -161,7 +159,6 @@ struct Handler
    struct MinList notifications;
    UPINT notification_count;
    struct MinList examinations;
-   APTR clear_pool;
    APTR muddy_pool;
    APTR public_pool;
 

@@ -2,8 +2,8 @@
 
 File: commands.c
 Author: Neil Cafferkey
-Copyright (C) 2008-2026 The AROS Dev Team
-Copyright (C) 2001-2026 Neil Cafferkey
+Copyright (C) 2008-2027 The AROS Dev Team
+Copyright (C) 2001-2027 Neil Cafferkey
 
 This file is free software; you can redistribute it and/or modify it
 under the terms of the GNU Lesser General Public License as
@@ -113,12 +113,10 @@ BOOL CmdStartup(struct Handler *handler, STRPTR name, struct DeviceNode *dev_nod
       /* Publish before allocating: DOS clears this if startup fails. */
       dev_node->dn_Task = proc_port;
 
-      /* Create pools for zeroed, non-zeroed and public zeroed memory */
+      /* Give each directory entry its own allocation so a long-lived file
+         cannot retain an entire pool block. Share cleared storage for locks,
+         openings, directory scans and notification messages. */
 
-      handler->clear_pool = CreatePool(MEMF_CLEAR, CLEAR_PUDDLE_SIZE,
-         CLEAR_PUDDLE_THRESH);
-      if(handler->clear_pool == NULL)
-         error = ERROR_NO_FREE_STORE;
       handler->muddy_pool = CreatePool(MEMF_ANY, MUDDY_PUDDLE_SIZE,
          MUDDY_PUDDLE_THRESH);
       if(handler->muddy_pool == NULL)
@@ -458,7 +456,7 @@ BOOL CmdFHFromLock(struct Handler *handler, struct FileHandle *handle,
 
    if(error == 0)
    {
-      opening = AllocPooled(handler->clear_pool, sizeof(struct Opening));
+      opening = AllocPooled(handler->public_pool, sizeof(struct Opening));
       if(opening != NULL)
       {
          opening->file = file;
@@ -538,7 +536,7 @@ BOOL CmdEnd(struct Handler *handler, struct Opening *opening)
    /* Close releases the opening even if metadata updates are prohibited. */
    Remove((APTR)opening);
    CmdFreeLock(handler, lock);
-   FreePooled(handler->clear_pool, opening, sizeof(struct Opening));
+   FreePooled(handler->public_pool, opening, sizeof(struct Opening));
 
    /* Return success indicator */
 
@@ -1376,7 +1374,7 @@ BOOL CmdExamineNext(struct Handler *handler, struct Lock *lock,
       /* This is done only for ExNext calls, doing it for every Examine call would
          leave a growing list of abandoned and not freed examinations, as there is
          no quarantee that ExNext will be called after Examine */
-      examination = AllocPooled(handler->clear_pool, sizeof(struct Examination));
+      examination = AllocPooled(handler->public_pool, sizeof(struct Examination));
       if(examination == NULL)
       {
          SetIoErr(ERROR_NO_FREE_STORE);
@@ -1406,7 +1404,7 @@ BOOL CmdExamineNext(struct Handler *handler, struct Lock *lock,
       /* no more entries */
       info->fib_DiskKey = 0;
       Remove((APTR)examination);
-      FreePooled(handler->clear_pool, examination, sizeof(struct Examination));
+      FreePooled(handler->public_pool, examination, sizeof(struct Examination));
    }
 
    return result;
@@ -1593,7 +1591,7 @@ BOOL CmdExamineAll(struct Handler *handler, struct Lock *lock,
 
    if(error == 0 && examination == NULL)
    {
-      examination = AllocPooled(handler->clear_pool, sizeof(struct Examination));
+      examination = AllocPooled(handler->public_pool, sizeof(struct Examination));
       if(examination != NULL)
          AddTail((APTR)&handler->examinations, (APTR)examination);
       else
@@ -1659,7 +1657,7 @@ VOID CmdExamineAllEnd(struct Handler *handler, struct Lock *lock,
    if(examination != NULL)
    {
       Remove((APTR)examination);
-      FreePooled(handler->clear_pool, examination,
+      FreePooled(handler->public_pool, examination,
          sizeof(struct Examination));
       control->eac_LastKey = 0;
    }
