@@ -1,13 +1,14 @@
 /*
-    Copyright (C) 2026, The AROS Development Team. All rights reserved.
+    Copyright (C) 2026-2027, The AROS Development Team. All rights reserved.
 
-    Native compatibility for CD32 loaders with undeclared workspace.
+    Native DOS stack placement and compatibility for CD32 loaders.
     Kingpin, Syndicate and Project-X need adjacent storage. Total Carnage
     needs a larger sample buffer and one relocated reference to it.
 */
 
 #include <exec/execbase.h>
 #include <exec/memory.h>
+#include <exec/memheaderext.h>
 #include <proto/exec.h>
 #include <dos/dos.h>
 #include "dos_platform.h"
@@ -250,6 +251,8 @@ static APTR playerSampleEnd(BPTR seg)
     return (UBYTE *)AROS_SEG_DATA(seg) + AROS_SEG_DATALEN(seg);
 }
 
+static ULONG commandStackFlags(void);
+
 APTR dos_AllocCommandStack(BPTR segList, ULONG stacksize)
 {
     APTR sampleEnd;
@@ -264,13 +267,59 @@ APTR dos_AllocCommandStack(BPTR segList, ULONG stacksize)
     if (sampleEnd)
         return guardedStack(sampleEnd, MEM_BLOCKMASK + 1, stacksize);
 
+    return AllocMem(stacksize, commandStackFlags());
+}
+
+static ULONG commandStackFlags(void)
+{
     /* Use the high space left by the boot stack on small machines.
      * On a 512+512 KiB A500 a command stack can split Slow RAM and
      * force a later public allocation into scarce Chip RAM. Keep the
      * normal bank priority and only change placement within the bank. */
     ULONG total = AvailMem(MEMF_PUBLIC | MEMF_TOTAL);
-    return AllocMem(stacksize, total <= 1024 * 1024 && SysBase->MaxLocMem <= 512 * 1024
-                               ? MEMF_REVERSE : MEMF_ANY);
+    return total <= 1024 * 1024 && SysBase->MaxLocMem <= 512 * 1024
+        ? MEMF_REVERSE : MEMF_ANY;
+}
+
+/* A long-lived CLI process can strand free space at either end of a bank.
+ * Use the smallest suitable gap in the first eligible bank, so a future
+ * large public allocation is less likely to spill into Chip RAM. */
+APTR dos_AllocCLIStack(ULONG size)
+{
+    struct MemHeader *mh;
+    APTR stack = NULL;
+
+    if (commandStackFlags() != MEMF_ANY)
+    {
+        /* Keep the native Exec memory list stable until AllocAbs claims
+         * the range. Let Exec handle managed banks and allocation failure. */
+        Forbid();
+        ForeachNode(&SysBase->MemList, mh)
+        {
+            struct MemChunk *chunk, *best = NULL;
+
+            if (!(mh->mh_Attributes & MEMF_PUBLIC))
+                continue;
+            if (IsManagedMem(mh))
+                break;
+            if (mh->mh_Free < size)
+                continue;
+
+            for (chunk = mh->mh_First; chunk; chunk = chunk->mc_Next)
+            {
+                if (chunk->mc_Bytes >= size &&
+                    (!best || chunk->mc_Bytes < best->mc_Bytes))
+                    best = chunk;
+            }
+            if (best)
+            {
+                stack = AllocAbs(size, best);
+                break;
+            }
+        }
+        Permit();
+    }
+    return stack ? stack : AllocMem(size, MEMF_PUBLIC);
 }
 
 void dos_FreeCommandStack(APTR stack, ULONG stacksize)

@@ -1,7 +1,7 @@
 #ifndef DOS_PLATFORM_H
 #define DOS_PLATFORM_H
 
-/* Copyright (C) 2026, The AROS Development Team. All rights reserved. */
+/* Copyright (C) 2026-2027, The AROS Development Team. All rights reserved. */
 
 struct IntuitionBase;
 BOOL dos_PrivateDisplay(struct IntuitionBase *ibase);
@@ -9,6 +9,9 @@ BOOL dos_PrivateDisplay(struct IntuitionBase *ibase);
 
 LONG dos_PreferredHunk(const ULONG *sizes, ULONG count);
 #define DOS_PREFERRED_HUNK dos_PreferredHunk
+
+APTR dos_AllocCLIStack(ULONG size);
+#define DOS_ALLOC_CLI_STACK(size) dos_AllocCLIStack(size)
 
 APTR dos_AllocCommandStack(BPTR segList, ULONG stacksize);
 void dos_FreeCommandStack(APTR stack, ULONG stacksize);

@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2027, The AROS Development Team. All rights reserved.
 
     Desc: Internal types and stuff for dos
 */
@@ -97,6 +97,10 @@ struct DAList
 #ifndef PROC_STACKSIZE
 #define PROC_STACKSIZE AROS_STACKSIZE
 #endif
+#ifndef DOS_ALLOC_CLI_STACK
+#define DOS_ALLOC_CLI_STACK(size) AllocMem((size), MEMF_PUBLIC)
+#endif
+
 #ifndef PROC_MINSTACKSIZE
 #define PROC_MINSTACKSIZE(cli, requested) PROC_STACKSIZE
 #endif

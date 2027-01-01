@@ -1,5 +1,5 @@
 /*
-    Copyright (C) 1995-2026, The AROS Development Team. All rights reserved.
+    Copyright (C) 1995-2027, The AROS Development Team. All rights reserved.
 
     Desc: Create a new process
 */
@@ -270,7 +270,10 @@ void internal_ChildFree(APTR tid, struct DosLibrary * DOSBase);
     if (process->pr_StackSize < minimum)
         process->pr_StackSize = minimum;
 
-    stack = AllocMem(process->pr_StackSize, MEMF_PUBLIC);
+    if (defaults[13].ti_Data /* NP_Cli */)
+        stack = DOS_ALLOC_CLI_STACK(process->pr_StackSize);
+    else
+        stack = AllocMem(process->pr_StackSize, MEMF_PUBLIC);
     ENOMEM_IF(stack == NULL);
 
     namesize = strlen((STRPTR)defaults[10].ti_Data) + 1;
