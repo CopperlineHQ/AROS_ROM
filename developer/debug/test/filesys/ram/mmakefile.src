@@ -1,9 +1,9 @@
-# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+# Copyright (C) 2026-2027, The AROS Development Team. All rights reserved.
 include $(SRCDIR)/config/aros.cfg
 
 #MM test-filesys-ram : includes linklibs
 USER_LDFLAGS := -static
-%build_prog mmake=test-filesys-ram \
-    files=ramnotify progname=ramnotify targetdir=$(AROS_TESTS)/filesys/ram
+%build_progs mmake=test-filesys-ram \
+    files="ramnotify ramstorage" targetdir=$(AROS_TESTS)/filesys/ram
 
 %common

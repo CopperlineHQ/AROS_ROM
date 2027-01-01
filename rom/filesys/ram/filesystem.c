@@ -2,8 +2,8 @@
 
 File: filesystem.c
 Author: Neil Cafferkey
-Copyright (C) 2001-2008 Neil Cafferkey
-Copyright (C) 2011-2026 The AROS Development Team
+Copyright (C) 2001-2027 Neil Cafferkey
+Copyright (C) 2011-2027 The AROS Development Team
 
 This file is free software; you can redistribute it and/or modify it
 under the terms of the GNU Lesser General Public License as
@@ -90,7 +90,6 @@ VOID DeleteHandler(struct Handler *handler)
 
       DeletePool(handler->public_pool);
       DeletePool(handler->muddy_pool);
-      DeletePool(handler->clear_pool);
 
       DeleteMsgPort(handler->notify_port);
 
@@ -164,7 +163,7 @@ struct Object *CreateObject(struct Handler *handler, const TEXT *name,
 
    /* Create a new object structure */
 
-   object = AllocPooled(handler->clear_pool, sizeof(struct Object));
+   object = AllocMem(sizeof(*object), MEMF_CLEAR);
    if(object == NULL)
       error = ERROR_DISK_FULL;
 
@@ -419,7 +418,7 @@ VOID DeleteObject(struct Handler *handler, struct Object *object)
       SetString(handler, &object->comment, NULL);
       SetString(handler, &object->soft_link_target, NULL);
       handler->block_count -= object->block_count;
-      FreePooled(handler->clear_pool, object, sizeof(struct Object));
+      FreeMem(object, sizeof(*object));
       if(object_type == ST_LINKDIR)
          RematchNotifyRequests(handler);
    }
