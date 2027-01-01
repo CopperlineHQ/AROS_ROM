@@ -1,4 +1,4 @@
-# Copyright (C) 2026, The AROS Development Team. All rights reserved.
+# Copyright (C) 2026-2027, The AROS Development Team. All rights reserved.
 
 include $(SRCDIR)/config/aros.cfg
 USER_LDFLAGS := -static
@@ -6,6 +6,6 @@ USER_LDFLAGS := -static
 #MM test-filesys-console : includes linklibs
 
 %build_progs mmake=test-filesys-console \
-    files="consolehistory bootconsole" targetdir=$(AROS_TESTS)/filesys/console
+    files="consolehistory bootconsole consolelife" targetdir=$(AROS_TESTS)/filesys/console
 
 %common
